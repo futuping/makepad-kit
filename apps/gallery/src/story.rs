@@ -6,14 +6,16 @@ pub enum StoryGroup {
     FoundationAndActions,
     LayoutAndContainers,
     InputsAndForms,
+    OverlaysAndMenus,
 }
 
 impl StoryGroup {
     #[cfg(test)]
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
         Self::FoundationAndActions,
         Self::LayoutAndContainers,
         Self::InputsAndForms,
+        Self::OverlaysAndMenus,
     ];
 
     pub const fn title(self) -> &'static str {
@@ -21,6 +23,7 @@ impl StoryGroup {
             Self::FoundationAndActions => "Foundation & Actions",
             Self::LayoutAndContainers => "Layout & Containers",
             Self::InputsAndForms => "Inputs & Forms",
+            Self::OverlaysAndMenus => "Overlays & Menus",
         }
     }
 }
@@ -80,6 +83,20 @@ pub enum StoryKind {
         label_before: bool,
         controlled: bool,
         enabled: bool,
+    },
+    Select {
+        size: SelectSize,
+        placeholder: &'static str,
+        selected_id: &'static str,
+        invalid: bool,
+        enabled: bool,
+    },
+    Tooltip {
+        text: &'static str,
+        placement: TooltipPlacement,
+    },
+    Dialog {
+        destructive: bool,
     },
 }
 
@@ -182,8 +199,13 @@ impl Story {
             | StoryKind::TextInput { enabled, .. }
             | StoryKind::Field { enabled, .. }
             | StoryKind::CheckBox { enabled, .. }
-            | StoryKind::Switch { enabled, .. } => enabled,
-            StoryKind::Label { .. } | StoryKind::Icon { .. } | StoryKind::Divider { .. } => true,
+            | StoryKind::Switch { enabled, .. }
+            | StoryKind::Select { enabled, .. } => enabled,
+            StoryKind::Label { .. }
+            | StoryKind::Icon { .. }
+            | StoryKind::Divider { .. }
+            | StoryKind::Tooltip { .. }
+            | StoryKind::Dialog { .. } => true,
         }
     }
 
@@ -220,7 +242,7 @@ impl Story {
                     template, self.label, icon, state
                 );
                 if let Some(tip) = tipped {
-                    format!(r#"Tip{{ text: "{tip}" {inner} }}"#)
+                    format!(r#"KitTooltip{{ text: "{tip}" {inner} }}"#)
                 } else {
                     inner
                 }
@@ -369,6 +391,53 @@ impl Story {
                     fields.push("enabled: false".to_owned());
                 }
                 format!("{}{{ {} }}", size.template(), fields.join(" "))
+            }
+            StoryKind::Select {
+                size,
+                placeholder,
+                selected_id,
+                invalid,
+                enabled,
+            } => {
+                let mut fields = vec![format!(r#"a11y_name: "{}""#, self.label)];
+                if !placeholder.is_empty() {
+                    fields.push(format!(r#"placeholder: "{placeholder}""#));
+                }
+                if !selected_id.is_empty() {
+                    fields.push(format!(r#"selected_id: "{selected_id}""#));
+                }
+                if invalid {
+                    fields.push("invalid: true".to_owned());
+                }
+                if !enabled {
+                    fields.push("enabled: false".to_owned());
+                }
+                format!("{}{{ {} }}", size.template(), fields.join(" "))
+            }
+            StoryKind::Tooltip { text, placement } => {
+                let side = match placement {
+                    TooltipPlacement::Top => "Top",
+                    TooltipPlacement::Bottom => "Bottom",
+                    TooltipPlacement::Left => "Left",
+                    TooltipPlacement::Right => "Right",
+                };
+                format!(
+                    r#"{}{{ text: "{text}" placement: KitTooltipSide.{side} KitButtonOutline{{ text: "{}" }} }}"#,
+                    TooltipMetrics::TEMPLATE,
+                    self.label
+                )
+            }
+            StoryKind::Dialog { destructive } => {
+                let danger = if destructive {
+                    " destructive: true"
+                } else {
+                    ""
+                };
+                format!(
+                    r#"{}{{ title: "{}"{danger} }}"#,
+                    DialogMetrics::TEMPLATE,
+                    self.label
+                )
             }
         }
     }
@@ -959,6 +1028,116 @@ pub const STORIES: &[Story] = &[
             enabled: false,
         },
     },
+    // K-010 Select (Inputs & Forms)
+    Story {
+        widget: Some(ids!(select_default)),
+        group: StoryGroup::InputsAndForms,
+        id: "select/default",
+        label: "Deployment region",
+        kind: StoryKind::Select {
+            size: SelectSize::Default,
+            placeholder: "Select region",
+            selected_id: "us-east",
+            invalid: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(select_reorder_btn)),
+        group: StoryGroup::InputsAndForms,
+        id: "select/reorder",
+        label: "Reorder regions",
+        kind: StoryKind::Button {
+            variant: ButtonVariant::Outline,
+            size: ButtonSize::Small,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(select_sm)),
+        group: StoryGroup::InputsAndForms,
+        id: "select/sm",
+        label: "Release channel",
+        kind: StoryKind::Select {
+            size: SelectSize::Small,
+            placeholder: "Select channel",
+            selected_id: "stable",
+            invalid: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(select_invalid)),
+        group: StoryGroup::InputsAndForms,
+        id: "select/invalid",
+        label: "Missing runtime",
+        kind: StoryKind::Select {
+            size: SelectSize::Default,
+            placeholder: "Choose runtime...",
+            selected_id: "",
+            invalid: true,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(select_disabled)),
+        group: StoryGroup::InputsAndForms,
+        id: "select/disabled",
+        label: "Locked tier",
+        kind: StoryKind::Select {
+            size: SelectSize::Default,
+            placeholder: "Enterprise",
+            selected_id: "enterprise",
+            invalid: false,
+            enabled: false,
+        },
+    },
+    // K-011 Tooltip (Overlays & Menus)
+    Story {
+        widget: Some(ids!(tooltip_default_btn)),
+        group: StoryGroup::OverlaysAndMenus,
+        id: "tooltip/default",
+        label: "Hover or focus",
+        kind: StoryKind::Tooltip {
+            text: "Revealed on hover or keyboard focus",
+            placement: TooltipPlacement::Top,
+        },
+    },
+    Story {
+        widget: Some(ids!(tooltip_bottom_btn)),
+        group: StoryGroup::OverlaysAndMenus,
+        id: "tooltip/bottom",
+        label: "Bottom flip",
+        kind: StoryKind::Tooltip {
+            text: "Flips upward near viewport bottom",
+            placement: TooltipPlacement::Bottom,
+        },
+    },
+    Story {
+        widget: Some(ids!(tooltip_side_btn)),
+        group: StoryGroup::OverlaysAndMenus,
+        id: "tooltip/side",
+        label: "Right edge",
+        kind: StoryKind::Tooltip {
+            text: "Clamps inboard near window edge",
+            placement: TooltipPlacement::Right,
+        },
+    },
+    // K-012 Dialog (Overlays & Menus)
+    Story {
+        widget: Some(ids!(dialog_open_btn)),
+        group: StoryGroup::OverlaysAndMenus,
+        id: "dialog/default",
+        label: "Open rollout dialog",
+        kind: StoryKind::Dialog { destructive: false },
+    },
+    Story {
+        widget: Some(ids!(dialog_danger_btn)),
+        group: StoryGroup::OverlaysAndMenus,
+        id: "dialog/destructive",
+        label: "Delete environment",
+        kind: StoryKind::Dialog { destructive: true },
+    },
 ];
 
 #[cfg(test)]
@@ -997,6 +1176,9 @@ mod tests {
             "field/default",
             "check-box/default",
             "switch/default",
+            "select/default",
+            "tooltip/default",
+            "dialog/default",
         ] {
             assert!(ids.contains(required), "missing default story {required}");
         }
@@ -1066,5 +1248,14 @@ mod tests {
                 StoryKind::Switch { size, .. } if size == sz
             )));
         }
+        for sz in SelectSize::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Select { size, .. } if size == sz
+            )));
+        }
+        assert!(STORIES
+            .iter()
+            .any(|s| matches!(s.kind, StoryKind::Dialog { destructive: true })));
     }
 }

@@ -6,6 +6,7 @@ These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/luc
 |---|---|---|
 | `mod.kit.icons.plus` | `plus.svg` | `plus` |
 | `mod.kit.icons.check` | `check.svg` | `check` |
+| `mod.kit.icons.chevron_down` | `chevron-down.svg` | `chevron-down` |
 | `mod.kit.icons.chevron_right` | `chevron-right.svg` | `chevron-right` |
 | `mod.kit.icons.search` | `search.svg` | `search` |
 | `mod.kit.icons.settings` | `settings.svg` | `settings` |

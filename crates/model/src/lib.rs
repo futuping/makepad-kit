@@ -404,6 +404,226 @@ impl SwitchSize {
     }
 }
 
+/// Stable option model for `KitSelect`. Selection follows `id`, never bare position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectOption {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+}
+
+impl SelectOption {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            enabled: true,
+        }
+    }
+
+    pub fn disabled(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            enabled: false,
+        }
+    }
+}
+
+/// Resolves `selected_id` against `options` by stable `id` across reordering.
+pub fn resolve_selected_option<'a>(
+    options: &'a [SelectOption],
+    selected_id: &str,
+) -> Option<(usize, &'a SelectOption)> {
+    if selected_id.is_empty() {
+        return None;
+    }
+    options
+        .iter()
+        .enumerate()
+        .find(|(_, opt)| opt.id == selected_id)
+}
+
+/// Returns `true` only when `candidate_id` matches an existing, enabled option.
+pub fn can_commit_select_option(options: &[SelectOption], candidate_id: &str) -> bool {
+    resolve_selected_option(options, candidate_id).is_some_and(|(_, opt)| opt.enabled)
+}
+
+/// Steps forward (`delta > 0`) or backward (`delta < 0`) across enabled options,
+/// skipping disabled entries and wrapping around. Returns `None` if none are enabled.
+pub fn step_enabled_option_index(
+    options: &[SelectOption],
+    current: Option<usize>,
+    delta: isize,
+) -> Option<usize> {
+    let len = options.len();
+    if len == 0 || !options.iter().any(|opt| opt.enabled) {
+        return None;
+    }
+    let forward = delta >= 0;
+    let mut idx = match current.filter(|&i| i < len) {
+        Some(cur) => cur,
+        None => {
+            return if forward {
+                options.iter().position(|opt| opt.enabled)
+            } else {
+                options.iter().rposition(|opt| opt.enabled)
+            };
+        }
+    };
+    for _ in 0..len {
+        idx = if forward {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        if options[idx].enabled {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+/// Trigger and popup CSS dimensions for `KitSelect`, aligned with shadcn/ui Base Select.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectMetrics {
+    pub height: u8,
+    pub radius: u8,
+    pub padding_left: u8,
+    pub padding_right: u8,
+    pub gap_px: u8,
+    pub chevron_px: u8,
+    pub font_px: f32,
+    pub popup_radius_px: u8,
+    pub popup_padding_px: u8,
+    pub popup_gap_px: u8,
+    pub popup_min_width_px: u16,
+    pub item_height_px: u8,
+    pub item_radius_px: u8,
+    pub item_pad_left_px: u8,
+    pub item_pad_right_px: u8,
+    pub item_font_px: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SelectSize {
+    Small,
+    #[default]
+    Default,
+}
+
+impl SelectSize {
+    pub const ALL: [Self; 2] = [Self::Small, Self::Default];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Small => "KitSelectSm",
+            Self::Default => "KitSelect",
+        }
+    }
+
+    pub const fn metrics(self) -> SelectMetrics {
+        let (height, radius, font_px) = match self {
+            Self::Small => (28, 8, 12.8),
+            Self::Default => (32, 10, 14.0),
+        };
+        SelectMetrics {
+            height,
+            radius,
+            padding_left: 10,
+            padding_right: 8,
+            gap_px: 6,
+            chevron_px: 16,
+            font_px,
+            popup_radius_px: 10,
+            popup_padding_px: 4,
+            popup_gap_px: 4,
+            popup_min_width_px: 144,
+            item_height_px: 28,
+            item_radius_px: 8,
+            item_pad_left_px: 8,
+            item_pad_right_px: 28,
+            item_font_px: 14.0,
+        }
+    }
+}
+
+/// Preferred side for `KitTooltip`, flipping to `opposite()` near viewport edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TooltipPlacement {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl TooltipPlacement {
+    pub const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
+
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+}
+
+/// Bubble dimensions for `KitTooltip`, aligned with shadcn/ui Base Tooltip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TooltipMetrics {
+    pub radius_px: u8,
+    pub pad_x_px: u8,
+    pub pad_y_px: u8,
+    pub gap_px: u8,
+    pub viewport_margin_px: u8,
+    pub max_width_px: u16,
+    pub font_px: f32,
+}
+
+impl TooltipMetrics {
+    pub const TEMPLATE: &'static str = "KitTooltip";
+    pub const DEFAULT: Self = Self {
+        radius_px: 8,
+        pad_x_px: 12,
+        pad_y_px: 6,
+        gap_px: 6,
+        viewport_margin_px: 4,
+        max_width_px: 260,
+        font_px: 12.0,
+    };
+}
+
+/// Modal card dimensions for `KitDialog` and per-window `KitHost`, aligned with shadcn/ui Base Dialog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DialogMetrics {
+    pub width_px: u16,
+    pub viewport_margin_px: u8,
+    pub radius_px: u8,
+    pub padding_px: u8,
+    pub gap_px: u8,
+    pub footer_gap_px: u8,
+    pub title_font_px: f32,
+    pub description_font_px: f32,
+}
+
+impl DialogMetrics {
+    pub const TEMPLATE: &'static str = "KitDialog";
+    pub const HOST_TEMPLATE: &'static str = "KitHost";
+    pub const DEFAULT: Self = Self {
+        width_px: 420,
+        viewport_margin_px: 16,
+        radius_px: 14,
+        padding_px: 20,
+        gap_px: 16,
+        footer_gap_px: 8,
+        title_font_px: 16.0,
+        description_font_px: 14.0,
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +660,14 @@ mod tests {
         let switches = SwitchSize::ALL.map(SwitchSize::template);
         assert!(switches.iter().all(|n| n.starts_with("KitSwitch")));
         assert_eq!(switches.into_iter().collect::<HashSet<_>>().len(), 2);
+
+        let selects = SelectSize::ALL.map(SelectSize::template);
+        assert!(selects.iter().all(|n| n.starts_with("KitSelect")));
+        assert_eq!(selects.into_iter().collect::<HashSet<_>>().len(), 2);
+
+        assert!(TooltipMetrics::TEMPLATE.starts_with("KitTooltip"));
+        assert!(DialogMetrics::TEMPLATE.starts_with("KitDialog"));
+        assert!(DialogMetrics::HOST_TEMPLATE.starts_with("KitHost"));
     }
 
     #[test]
@@ -491,5 +719,57 @@ mod tests {
             assert_eq!(sw.thumb_px + 2 * sw.inset_px, sw.track_height);
             assert!(sw.thumb_px + 2 * sw.inset_px < sw.track_width);
         }
+
+        let select_metrics = SelectSize::ALL.map(SelectSize::metrics);
+        assert!(select_metrics
+            .windows(2)
+            .all(|w| w[0].height < w[1].height && w[0].radius <= w[1].radius));
+        assert_eq!(
+            SelectSize::default().metrics().height,
+            ButtonSize::default().metrics().height
+        );
+
+        let tip = std::hint::black_box(TooltipMetrics::DEFAULT);
+        assert_eq!(tip.radius_px, 8);
+        assert!(tip.max_width_px >= 160);
+        for side in TooltipPlacement::ALL {
+            assert_eq!(side.opposite().opposite(), side);
+        }
+
+        let dlg = std::hint::black_box(DialogMetrics::DEFAULT);
+        assert_eq!(dlg.width_px, 420);
+        assert_eq!(dlg.radius_px, 14);
+    }
+
+    #[test]
+    fn select_options_preserve_id_across_reorder_and_skip_disabled_commits() {
+        let mut options = vec![
+            SelectOption::new("us-east", "US East"),
+            SelectOption::disabled("gov-west", "GovCloud (Unsupported)"),
+            SelectOption::new("eu-central", "EU Central"),
+            SelectOption::new("ap-tokyo", "AP Tokyo"),
+        ];
+        let selected_id = "eu-central";
+        assert_eq!(
+            resolve_selected_option(&options, selected_id).map(|(i, o)| (i, o.label.as_str())),
+            Some((2, "EU Central"))
+        );
+
+        // Reorder options (reverse + insert a new leading item): selected_id still resolves to EU Central.
+        options.reverse();
+        options.insert(0, SelectOption::new("sa-east", "South America"));
+        assert_eq!(
+            resolve_selected_option(&options, selected_id).map(|(i, o)| (i, o.label.as_str())),
+            Some((2, "EU Central"))
+        );
+
+        // Disabled option cannot be committed and is skipped during keyboard stepping.
+        assert!(!can_commit_select_option(&options, "gov-west"));
+        assert!(!can_commit_select_option(&options, "nonexistent"));
+        assert!(can_commit_select_option(&options, "ap-tokyo"));
+
+        // options order is now: [0: sa-east, 1: ap-tokyo, 2: eu-central, 3: gov-west (disabled), 4: us-east]
+        assert_eq!(step_enabled_option_index(&options, Some(2), 1), Some(4));
+        assert_eq!(step_enabled_option_index(&options, Some(4), -1), Some(2));
     }
 }

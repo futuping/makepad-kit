@@ -113,7 +113,7 @@ script_mod! {
                             a11y_name: "More info"
                             draw_icon.svg: mod.kit.icons.info
                         }
-                        Tip{
+                        KitTooltip{
                             text: "Shortcut: Cmd+K"
                             tipped_search_btn := KitIconButtonOutline{
                                 a11y_name: "Search workspace"
@@ -137,7 +137,7 @@ script_mod! {
                         status := KitLabelMuted{text: "Ready"}
                     }
 
-                    layers := OverlayLayers{}
+                    host := KitHost{}
                 }
             }
         }

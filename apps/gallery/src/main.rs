@@ -195,7 +195,7 @@ script_mod! {
                                     Box{
                                         ExampleRow{
                                             spacing: 18
-                                            Tip{
+                                            KitTooltip{
                                                 text: "Shortcut: Cmd+K"
                                                 icon_tipped_btn := KitIconButtonOutline{
                                                     a11y_name: "Search workspace"
@@ -600,6 +600,160 @@ script_mod! {
                                     }
                                 }
                             }
+
+                            // Group 3: Inputs & Forms — K-010 Select
+                            View{height: 40 width: Fill}
+                            SectionTitle{text: "Select"}
+                            View{height: 6 width: Fill}
+                            Copy{text: "Stable option IDs preserved across reordering, non-committable disabled options and Escape focus restoration." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 18
+                                View{
+                                    width: 384 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Stable ID & Reorder"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "select/default"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down padding: 20 spacing: 12
+                                            View{
+                                                width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
+                                                select_default := KitSelect{
+                                                    width: 210
+                                                    a11y_name: "Deployment region"
+                                                    placeholder: "Select region"
+                                                    option_ids: ["us-east", "gov-restricted", "eu-central", "ap-tokyo"]
+                                                    options: ["US East (Virginia)", "GovCloud (Unsupported)", "EU Central (Frankfurt)", "AP Northeast (Tokyo)"]
+                                                    disabled_ids: ["gov-restricted"]
+                                                    selected_id: "us-east"
+                                                }
+                                                select_reorder_btn := KitButtonOutline{
+                                                    height: 28
+                                                    text: "Reorder regions"
+                                                }
+                                            }
+                                            select_sm := KitSelectSm{
+                                                width: 210
+                                                a11y_name: "Release channel"
+                                                placeholder: "Select channel"
+                                                option_ids: ["stable", "beta", "nightly-locked"]
+                                                options: ["Stable", "Beta", "Nightly (Locked)"]
+                                                disabled_ids: ["nightly-locked"]
+                                                selected_id: "stable"
+                                            }
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 384 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Validation & Disabled"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "invalid & tab skip"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down padding: 20 spacing: 12
+                                            select_invalid := KitSelect{
+                                                width: Fill
+                                                a11y_name: "Missing runtime"
+                                                placeholder: "Choose runtime..."
+                                                invalid: true
+                                                option_ids: ["node-22", "rust-stable"]
+                                                options: ["Node.js 22 LTS", "Rust Stable"]
+                                            }
+                                            select_disabled := KitSelect{
+                                                width: Fill
+                                                a11y_name: "Locked tier"
+                                                enabled: false
+                                                option_ids: ["enterprise"]
+                                                options: ["Enterprise Dedicated"]
+                                                selected_id: "enterprise"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Group 4: Overlays & Menus — K-011 Tooltip & K-012 Dialog
+                            View{height: 44 width: Fill}
+                            KitDivider{text: "Overlays & Menus"}
+                            View{height: 28 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 18
+                                View{
+                                    width: 384 height: Fit flow: Down
+                                    SectionTitle{text: "Tooltip"}
+                                    View{height: 6 width: Fill}
+                                    Copy{
+                                        width: Fill
+                                        text: "Hover or keyboard-focus bubbles with automatic edge flipping."
+                                        draw_text.text_style.font_size: 11.25
+                                    }
+                                    View{height: 16 width: Fill}
+                                    TitleBar{
+                                        Heading{text: "Placements"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "tooltip/default"}
+                                    }
+                                    Box{
+                                        ExampleRow{
+                                            spacing: 10
+                                            KitTooltip{
+                                                text: "Revealed on hover or keyboard focus"
+                                                placement: KitTooltipSide.Top
+                                                tooltip_default_btn := KitButtonOutline{
+                                                    text: "Hover or focus"
+                                                }
+                                            }
+                                            KitTooltip{
+                                                text: "Flips upward near viewport bottom"
+                                                placement: KitTooltipSide.Bottom
+                                                tooltip_bottom_btn := KitButtonSecondary{
+                                                    text: "Bottom flip"
+                                                }
+                                            }
+                                            KitTooltip{
+                                                text: "Clamps inboard near window edge"
+                                                placement: KitTooltipSide.Right
+                                                tooltip_side_btn := KitButtonGhost{
+                                                    text: "Right edge"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 384 height: Fit flow: Down
+                                    SectionTitle{text: "Dialog"}
+                                    View{height: 6 width: Fill}
+                                    Copy{
+                                        width: Fill
+                                        text: "Modal Tab trap, nested Select Escape unwinding and zero click-through."
+                                        draw_text.text_style.font_size: 11.25
+                                    }
+                                    View{height: 16 width: Fill}
+                                    TitleBar{
+                                        Heading{text: "Modal & Destructive"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "dialog/default"}
+                                    }
+                                    Box{
+                                        ExampleRow{
+                                            spacing: 12
+                                            dialog_open_btn := KitButton{
+                                                text: "Open rollout dialog"
+                                            }
+                                            dialog_danger_btn := KitButtonDestructive{
+                                                text: "Delete environment"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             View{height: 12 width: Fill}
                         }
                     }
@@ -641,7 +795,37 @@ script_mod! {
                             }
                         }
                     }
-                    layers := OverlayLayers{}
+                    rollout_dialog := KitDialog{
+                        title: "Configure rollout"
+                        description: "Press Escape inside the open Select menu to return here first; press Escape again to close the dialog."
+                        confirm_text: "Save rollout"
+                        cancel_text: "Cancel"
+                        card +: {
+                            body +: {
+                                dlg_region_select := KitSelect{
+                                    width: Fill
+                                    a11y_name: "Rollout target"
+                                    option_ids: ["us-east", "gov-locked", "eu-central"]
+                                    options: ["US East (Primary)", "GovCloud (Unsupported)", "EU Central (Failover)"]
+                                    disabled_ids: ["gov-locked"]
+                                    selected_id: "us-east"
+                                }
+                                dlg_note_input := KitTextInput{
+                                    width: Fill
+                                    a11y_name: "Release note"
+                                    empty_text: "Deployment summary..."
+                                }
+                            }
+                        }
+                    }
+                    danger_dialog := KitDialog{
+                        title: "Delete staging environment?"
+                        description: "All preview deployments and logs will be permanently removed."
+                        destructive: true
+                        confirm_text: "Delete environment"
+                        cancel_text: "Cancel"
+                    }
+                    host := KitHost{}
                 }
             }
         }
@@ -656,6 +840,8 @@ pub struct App {
     current: usize,
     #[rust]
     clicks: usize,
+    #[rust]
+    regions_reversed: bool,
 }
 impl App {
     fn update(&self, cx: &mut Cx) {
@@ -684,7 +870,26 @@ impl App {
         self.ui.button(cx, ids!(theme_toggle)).set_text(cx, next);
     }
 
-    fn reset_forms(&self, cx: &mut Cx) {
+    fn default_region_options(reversed: bool) -> Vec<SelectOption> {
+        let mut opts = vec![
+            SelectOption::new("us-east", "US East (Virginia)"),
+            SelectOption::disabled("gov-restricted", "GovCloud (Unsupported)"),
+            SelectOption::new("eu-central", "EU Central (Frankfurt)"),
+            SelectOption::new("ap-tokyo", "AP Northeast (Tokyo)"),
+        ];
+        if reversed {
+            opts.reverse();
+        }
+        opts
+    }
+
+    fn reset_forms(&mut self, cx: &mut Cx) {
+        self.regions_reversed = false;
+        self.ui
+            .kit_select(cx, ids!(select_default))
+            .set_options(cx, Self::default_region_options(false));
+        self.ui.kit_dialog(cx, ids!(rollout_dialog)).close(cx);
+        self.ui.kit_dialog(cx, ids!(danger_dialog)).close(cx);
         for story in STORIES {
             let Some(widget) = story.widget else {
                 continue;
@@ -704,19 +909,44 @@ impl App {
                 StoryKind::Switch { checked, .. } => {
                     self.ui.kit_switch(cx, widget).set_checked(cx, checked);
                 }
+                StoryKind::Select { selected_id, .. } => {
+                    let _ = self
+                        .ui
+                        .kit_select(cx, widget)
+                        .set_selected_id(cx, selected_id);
+                }
                 _ => {}
             }
         }
     }
 
-    fn story_activated(&self, cx: &mut Cx, actions: &Actions) -> Option<usize> {
+    fn story_activated(&mut self, cx: &mut Cx, actions: &Actions) -> Option<usize> {
         for (index, story) in STORIES.iter().enumerate() {
             let Some(widget) = story.widget else {
                 continue;
             };
             match story.kind {
-                StoryKind::Button { .. } | StoryKind::IconButton { .. } => {
+                StoryKind::Button { .. }
+                | StoryKind::IconButton { .. }
+                | StoryKind::Tooltip { .. } => {
                     if self.ui.button(cx, widget).clicked(actions) {
+                        if story.id == "select/reorder" {
+                            self.regions_reversed = !self.regions_reversed;
+                            self.ui.kit_select(cx, ids!(select_default)).set_options(
+                                cx,
+                                Self::default_region_options(self.regions_reversed),
+                            );
+                        }
+                        return Some(index);
+                    }
+                }
+                StoryKind::Dialog { destructive } => {
+                    if self.ui.button(cx, widget).clicked(actions) {
+                        if destructive {
+                            self.ui.kit_dialog(cx, ids!(danger_dialog)).open(cx);
+                        } else {
+                            self.ui.kit_dialog(cx, ids!(rollout_dialog)).open(cx);
+                        }
                         return Some(index);
                     }
                 }
@@ -753,6 +983,11 @@ impl App {
                 }
                 StoryKind::Switch { .. }
                     if self.ui.kit_switch(cx, widget).changed(actions).is_some() =>
+                {
+                    return Some(index);
+                }
+                StoryKind::Select { .. }
+                    if self.ui.kit_select(cx, widget).changed(actions).is_some() =>
                 {
                     return Some(index);
                 }

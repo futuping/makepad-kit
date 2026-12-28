@@ -256,9 +256,11 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
         raise AssertionError(
             f"Tooltip overwrote IconButton accessible name: expected 'Search workspace', got {tipped['name']!r}"
         )
-    tips = [n for n in nodes if n["role"] == "tooltip" and n.get("class") == "Tip"]
+    tips = [n for n in nodes if n.get("class") == "KitTooltip"]
     if len(tips) != 1 or tips[0]["bounds"] != tipped["bounds"]:
-        raise AssertionError(f"Expected Tip wrapper aligned to tipped_search_btn, found {tips}")
+        raise AssertionError(
+            f"Expected KitTooltip wrapper aligned to tipped_search_btn, found {tips}"
+        )
 
 
 def run_scale(scale):

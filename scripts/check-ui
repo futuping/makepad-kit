@@ -38,6 +38,8 @@ foundation = runpy.run_path("tests/scenarios/foundation.py")
 foundation["main"]()
 forms = runpy.run_path("tests/scenarios/forms.py")
 forms["main"]()
+overlays = runpy.run_path("tests/scenarios/overlays.py")
+overlays["main"]()
 # Run both comparisons even if one fails, including in zero-tolerance mode.
 result = 0
 for args in [(folder,), ("--captions", captions)]:

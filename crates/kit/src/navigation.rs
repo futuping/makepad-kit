@@ -2,7 +2,9 @@
 //! register stops even when disabled. Hide unavailable Kit stops from the *existing*
 //! navigation pass, so Window still owns traversal, scroll targets and traps.
 use crate::{
-    components::{check_box::KitCheckBox, switch::KitSwitch, text_input::KitTextInput},
+    components::{
+        check_box::KitCheckBox, select::KitSelect, switch::KitSwitch, text_input::KitTextInput,
+    },
     makepad_widgets::{
         makepad_draw::nav::{CxNavTreeRc, NavItem},
         widget::WidgetWeakRef,
@@ -31,6 +33,7 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
     if item.borrow::<KitTextInput>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
+        || item.borrow::<KitSelect>().is_some()
     {
         return true;
     }
@@ -64,6 +67,10 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
     false
 }
 
+pub(crate) fn is_unavailable_kit(cx: &Cx, item: &WidgetRef) -> bool {
+    unavailable_kit_area(cx, item).is_some()
+}
+
 fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     if let Some(input) = item.borrow::<KitTextInput>() {
         return (!input.enabled()).then(|| input.area());
@@ -73,6 +80,9 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     }
     if let Some(sw) = item.borrow::<KitSwitch>() {
         return (!sw.enabled()).then(|| sw.area());
+    }
+    if let Some(sel) = item.borrow::<KitSelect>() {
+        return (!sel.enabled()).then(|| sel.area());
     }
     if let Some(button) = item.borrow::<Button>() {
         if (!button.enabled() || button.loading()) && is_kit(cx, item) {

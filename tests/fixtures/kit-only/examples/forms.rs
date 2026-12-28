@@ -178,7 +178,7 @@ script_mod! {
                         toggle_status := KitLabelMuted{text: "Toggle: Idle"}
                     }
 
-                    layers := OverlayLayers{}
+                    host := KitHost{}
                 }
             }
         }

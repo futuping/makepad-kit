@@ -37,6 +37,12 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     switch_off: #xe5e5e5
                     switch_thumb_off: #xffffff
                     switch_thumb_on: #xffffff
+                    popover: #xffffff
+                    popover_stroke: #xe5e5e5
+                    popover_hover: #xf5f5f5
+                    tooltip_bg: #x000000
+                    tooltip_ink: #xffffff
+                    scrim: vec4(0.0,0.0,0.0,0.36)
                     destructive: vec4(231. / 255.,0.,11. / 255.,0.1)
                     destructive_hover: vec4(231. / 255.,0.,11. / 255.,0.2)
                     destructive_ink: #xe7000b
@@ -77,6 +83,12 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     switch_off: vec4(1.0,1.0,1.0,0.12)
                     switch_thumb_off: vec4(0.980254,0.980263,0.980195,1.0)
                     switch_thumb_on: vec4(0.090527,0.0905283,0.0905187,1.0)
+                    popover: #x171717
+                    popover_stroke: vec4(1.0,1.0,1.0,0.12)
+                    popover_hover: #x262626
+                    tooltip_bg: vec4(0.980254,0.980263,0.980195,1.0)
+                    tooltip_ink: #x0a0a0a
+                    scrim: vec4(0.0,0.0,0.0,0.58)
                     destructive: vec4(1.,100. / 255.,103. / 255.,0.2)
                     destructive_hover: vec4(1.,100. / 255.,103. / 255.,0.3)
                     destructive_ink: #xff6467

@@ -16,6 +16,7 @@ script_mod! {
     mod.kit.icons = {
         plus: crate_resource("self:resources/icons/plus.svg")
         check: crate_resource("self:resources/icons/check.svg")
+        chevron_down: crate_resource("self:resources/icons/chevron-down.svg")
         chevron_right: crate_resource("self:resources/icons/chevron-right.svg")
         search: crate_resource("self:resources/icons/search.svg")
         settings: crate_resource("self:resources/icons/settings.svg")

@@ -54,6 +54,15 @@ FORM_INPUTS = (
     "Automatic backups",
     "Compact telemetry",
     "Hardware 2FA required",
+    "Deployment region",
+    "Reorder regions",
+    "Release channel",
+    "Missing runtime",
+    "Hover or focus",
+    "Bottom flip",
+    "Right edge",
+    "Open rollout dialog",
+    "Delete environment",
 )
 
 
@@ -135,6 +144,7 @@ def exercise(socket, output, scenario):
             "text_field",
             "check_box",
             "switch",
+            "combo_box",
         ):
             raise AssertionError(f"Unexpected focus role: {selected}")
         return selected[0]["name"] if selected else None
@@ -183,7 +193,7 @@ def exercise(socket, output, scenario):
     def inspect_catalog():
         seen_ids = set()
         seen_groups = set()
-        for _ in range(58):
+        for _ in range(68):
             click("Next story")
             settle()
             labels = {
@@ -215,6 +225,12 @@ def exercise(socket, output, scenario):
             "switch/default",
             "switch/sm",
             "switch/controlled",
+            "select/default",
+            "select/sm",
+            "select/invalid",
+            "tooltip/default",
+            "dialog/default",
+            "dialog/destructive",
         ):
             if required not in seen_ids:
                 raise AssertionError(f"Inspector catalog missed {required}: {seen_ids}")
@@ -222,6 +238,7 @@ def exercise(socket, output, scenario):
             "Foundation & Actions",
             "Layout & Containers",
             "Inputs & Forms",
+            "Overlays & Menus",
         }:
             raise AssertionError(f"Unexpected story groups: {seen_groups}")
         click("Reset")
@@ -376,7 +393,7 @@ def main(scenario="button", window=None):
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=f"{scenario}-", dir=artifacts))
     print(f"Artifacts: {output}", flush=True)
-    geometry = window or ("1120x3020@2" if scenario == "gallery-full" else "1120x800@2")
+    geometry = window or ("1120x3620@2" if scenario == "gallery-full" else "1120x800@2")
     log = output / "gallery.log"
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
@@ -405,7 +422,7 @@ def main(scenario="button", window=None):
     if scenario == "navigation":
         print("PASS: independent Tab / Shift+Tab, dynamic disable and re-enable")
     elif scenario == "button":
-        print("PASS: variants, sizes, Batch A+B+C catalog, full Tab rings, disabled, themes, Inspector and Reset")
+        print("PASS: variants, sizes, Batch A+B+C+D catalog, full Tab rings, disabled, themes, Inspector and Reset")
     elif scenario == "gallery-full":
         print("PASS: full-canvas Gallery light and dark renders without runtime errors")
     return output

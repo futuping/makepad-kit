@@ -1,8 +1,8 @@
 # Makepad Kit
 
-A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline, v0.1 Batches A–C ship `KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch` and `KitField` with light and dark palettes inspired by [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
+A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline, v0.1 Batches A–D ship `KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog` and the per-window `KitHost` overlay host with light and dark palettes inspired by [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
 
-[Run the Gallery](#run-the-gallery) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
+[Run the Gallery](#run-the-gallery) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gallery-dark.png">
@@ -19,7 +19,7 @@ cd makepad-kit
 nix develop --command cargo run --locked -p makepad-kit-gallery
 ```
 
-With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `direnv exec . cargo run --locked`. Scroll through the **Foundation & Actions**, **Layout & Containers** and **Inputs & Forms** groups, interact with any button, input, field, checkbox or switch, or step with **Next story** to inspect its stable Story ID and copyable Makepad script. Try Tab, Shift+Tab, Space, Enter, Dark / Light and Reset.
+With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `direnv exec . cargo run --locked`. Scroll through the **Foundation & Actions**, **Layout & Containers**, **Inputs & Forms** and **Overlays & Menus** groups, interact with any control, tooltip or modal dialog, or step with **Next story** to inspect all 68 stable Story IDs and copyable Makepad script snippets. Try Tab, Shift+Tab, Space, Enter, Escape, Dark / Light and Reset.
 
 ## Use the components
 
@@ -87,9 +87,30 @@ slug := KitField{
 terms := KitCheckBox{text: "Accept terms"}
 all_scopes := KitCheckBox{text: "Select all scopes" indeterminate: true}
 backups := KitSwitch{width: Fill text: "Automatic backups" checked: true label_before: true}
+
+// K-010 Select, K-011 Tooltip, K-012 Dialog & per-window KitHost (mount once at end of Window.body)
+region := KitSelect{
+    a11y_name: "Deployment region"
+    option_ids: ["us-east", "gov-locked", "eu-central"]
+    options: ["US East", "GovCloud (Unsupported)", "EU Central"]
+    disabled_ids: ["gov-locked"]
+    selected_id: "us-east"
+}
+KitTooltip{
+    text: "Revealed on hover or keyboard focus"
+    placement: KitTooltipSide.Top
+    search_btn := KitIconButtonOutline{a11y_name: "Search" draw_icon.svg: mod.kit.icons.search}
+}
+rollout_dialog := KitDialog{
+    title: "Confirm rollout"
+    description: "Review target region before applying."
+    confirm_text: "Apply"
+    cancel_text: "Cancel"
+}
+host := KitHost{}
 ```
 
-`KitButton` and `KitIconButton` derive from Makepad’s `ButtonFlat` and preserve its native action API (`self.ui.button(cx, ids!(save)).clicked(actions)`). `KitTextInput` and `KitField` expose `changed(actions)` and `returned(actions)` over `TextInputAction`, guard IME candidate `Enter` from premature submission, and preserve selection and undo history across `set_text` / `sync_external_text` write-backs. `KitCheckBox` and `KitSwitch` expose `changed(actions) -> Option<bool>` over `CheckBoxAction`, report distinct `Role::CheckBox` (`Toggle::{Off, On, Mixed}`) and `Role::Switch` (`Toggle::{Off, On}`) semantics, and support both echo-free programmatic rollback and `controlled: true` value gating. Kit registration installs a [keyboard navigation filter](crates/kit/src/navigation.rs) that skips disabled Kit controls on Tab and Shift+Tab.
+`KitButton` and `KitIconButton` derive from Makepad’s `ButtonFlat` and preserve its native action API (`self.ui.button(cx, ids!(save)).clicked(actions)`). `KitTextInput` and `KitField` expose `changed(actions)` and `returned(actions)` over `TextInputAction`, guard IME candidate `Enter` from premature submission, and preserve selection and undo history across `set_text` / `sync_external_text` write-backs. `KitCheckBox` and `KitSwitch` expose `changed(actions) -> Option<bool>` over `CheckBoxAction`, report distinct `Role::CheckBox` (`Toggle::{Off, On, Mixed}`) and `Role::Switch` (`Toggle::{Off, On}`) semantics, and support both echo-free programmatic rollback and `controlled: true` value gating. `KitSelect` tracks options by stable `SelectOption::id` across reordering (`changed(actions) -> Option<String>`), blocks disabled options from committing, and cancels on `Escape` while restoring trigger focus. `KitTooltip` reveals on pointer hover or keyboard focus with automatic viewport edge flipping and immediate dismissal when its anchor hides or unmounts, without overwriting the anchor's `a11y_name`. `KitDialog` traps Tab focus inside the modal, yields the first `Escape` to any open `KitSelect` menu inside it before closing on the next `Escape`, and prevents backdrop click-through. Mount `KitHost{}` once as the last child of each `Window`'s `body` to host the window's single popup-menu layer and single tooltip layer. Kit registration installs a [keyboard navigation filter](crates/kit/src/navigation.rs) that skips disabled Kit controls on Tab and Shift+Tab.
 
 | Recipe family | Sizes (logical px) | Typography / Icon | Corner radius |
 | --- | --- | --- | --- |
@@ -102,6 +123,9 @@ backups := KitSwitch{width: Fill text: "Automatic backups" checked: true label_b
 | `KitCheckBox` | `16×16` box (`14×14` mark, `8px` gap) | Geist Medium `14` | `4` |
 | `KitSwitchSm` / `KitSwitch` | `24×14` (`12` thumb) / `32×18` (`16` thumb) | Geist Medium `14` (`8px` gap) | Pill (`7` / `9`) |
 | `KitField` | `Fill` × `Fit` (`6px` vertical gap) | `14px` Medium label + `32px` input + `14px` Regular description/error | `10` (input) |
+| `KitSelectSm` / `KitSelect` | Trigger `28` / `32`; item `28` (`4px` popup pad) | Geist Regular `12.8` / `14` + `16px` chevron | `8` / `10` (popup `10`, item `8`) |
+| `KitTooltip` | `Fit` (`12×6` pad, `6px` gap, max `260px`) | Geist Regular `12` | `8` |
+| `KitDialog` + `KitHost` | Card `420` (`20px` pad, `16px` gap); host `0×0` | `16px` SemiBold title + `14px` Regular description | `14` |
 
 See [theme mapping](crates/kit/src/theme.rs), [component modules](crates/kit/src/components), [KitText font strikes](crates/kit/resources/fonts/README.md) and [bundled Lucide icons](crates/kit/resources/icons/README.md). The [Button measurement protocol](tests/visual/README.md) documents 99.693% exact RGB matches on the original 14 resting-state regions and 99.738% on 22 independent ones at 2× on Apple Silicon.
 
@@ -113,12 +137,13 @@ nix develop --command cargo test --workspace --locked
 nix develop --command cargo clippy --workspace --all-targets --locked -- -D warnings
 nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example foundation
 nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example forms
+nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example overlays
 nix develop --command python3 -m unittest discover -s tests/visual
 nix develop --command scripts/check-ui
 ```
 
-Close interactive samples to continue. `scripts/check-ui` installs the matching Makepad Remote CLI under `target/tools` only and exercises the Gallery, full-canvas theme renders, isolated focus navigation, independent button captions, and the standalone `foundation` and `forms` consumers at both `2×` and `1.25×` scaling.
+Close interactive samples to continue. `scripts/check-ui` installs the matching Makepad Remote CLI under `target/tools` only and exercises the Gallery, full-canvas theme renders, isolated focus navigation, independent button captions, and the standalone `foundation`, `forms` and `overlays` consumers at both `2×` and `1.25×` scaling.
 
 ## Scope and licensing
 
-[Component backlog](docs/components.csv) tracks staged targets. Batches A, B and C (`K-001` through `K-009`) are implemented; `K-010` through `K-012` and v0.2+ remain planned. Original code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). [Geist](crates/kit/resources/fonts/OFL.txt) is covered by SIL OFL 1.1. Bundled icons from [Lucide](crates/kit/resources/icons/LICENSE-lucide) are ISC-licensed. The [reference UI](tests/visual/LICENSE-shadcn) is MIT-licensed.
+[Component backlog](docs/components.csv) tracks staged targets. Batches A, B, C and D (`K-001` through `K-012` plus per-window `KitHost`) are implemented; Batch E (end-to-end settings sample and compatibility matrix) and v0.2+ remain planned. Original code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). [Geist](crates/kit/resources/fonts/OFL.txt) is covered by SIL OFL 1.1. Bundled icons from [Lucide](crates/kit/resources/icons/LICENSE-lucide) are ISC-licensed. The [reference UI](tests/visual/LICENSE-shadcn) is MIT-licensed.

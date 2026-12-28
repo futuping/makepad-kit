@@ -14,11 +14,20 @@ pub mod prelude {
             CheckBoxMetrics, CheckBoxState, KitCheckBox, KitCheckBoxRef, KitCheckBoxWidgetExt,
             KitCheckBoxWidgetRefExt,
         },
+        dialog::{
+            DialogMetrics, KitDialog, KitDialogAction, KitDialogRef, KitDialogWidgetExt,
+            KitDialogWidgetRefExt,
+        },
         divider::DividerOrientation,
         field::{FieldMetrics, KitField, KitFieldRef, KitFieldWidgetExt, KitFieldWidgetRefExt},
+        host::{KitHost, KitHostRef, KitHostWidgetExt, KitHostWidgetRefExt},
         icon::{IconSize, KitIcon, KitIconRef, KitIconWidgetExt, KitIconWidgetRefExt},
         icon_button::{IconButtonMetrics, IconButtonSize, IconButtonVariant},
         label::{LabelMetrics, LabelVariant},
+        select::{
+            KitSelect, KitSelectAction, KitSelectRef, KitSelectWidgetExt, KitSelectWidgetRefExt,
+            SelectMetrics, SelectOption, SelectSize,
+        },
         switch::{
             KitSwitch, KitSwitchRef, KitSwitchWidgetExt, KitSwitchWidgetRefExt, SwitchMetrics,
             SwitchSize,
@@ -26,6 +35,10 @@ pub mod prelude {
         text_input::{
             KitTextInput, KitTextInputRef, KitTextInputWidgetExt, KitTextInputWidgetRefExt,
             TextInputMetrics, TextInputSize,
+        },
+        tooltip::{
+            KitTooltip, KitTooltipRef, KitTooltipSide, KitTooltipWidgetExt, KitTooltipWidgetRefExt,
+            TooltipMetrics, TooltipPlacement,
         },
     };
     pub use crate::makepad_widgets::*;
@@ -43,6 +56,10 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::field::script_mod(vm);
     components::check_box::script_mod(vm);
     components::switch::script_mod(vm);
+    components::select::script_mod(vm);
+    components::tooltip::script_mod(vm);
+    components::dialog::script_mod(vm);
+    components::host::script_mod(vm);
 }
 
 #[cfg(test)]
@@ -50,11 +67,102 @@ mod tests {
     use super::*;
     use crate::prelude::*;
     use makepad_widgets::makepad_draw::text::selection::{Cursor, Selection};
+    use std::cell::Cell;
 
     fn register_kit(vm: &mut ScriptVm) {
         set_base_theme(vm.cx_mut(), BaseTheme::Light);
         makepad_widgets::script_mod(vm);
         super::script_mod(vm);
+    }
+
+    struct HeadlessWindow {
+        pass: DrawPass,
+        draw_list: DrawList2d,
+        overlay: Overlay,
+        size: DVec2,
+    }
+
+    impl HeadlessWindow {
+        fn new(cx: &mut Cx, size: DVec2) -> Self {
+            let overlay = cx.with_vm(Overlay::script_new);
+            let pass = DrawPass::new(cx);
+            let draw_list = DrawList2d::new(cx);
+            Self {
+                pass,
+                draw_list,
+                overlay,
+                size,
+            }
+        }
+
+        fn draw(&mut self, cx: &mut Cx, root: &mut WidgetRef, dpi_factor: f64) {
+            cx.widget_tree().set_root_widget(root.clone());
+            self.pass.set_size(cx, self.size);
+            cx.passes[self.pass.draw_pass_id()].dpi_factor = Some(dpi_factor);
+            let event = DrawEvent::default();
+            let mut draw = CxDraw::new(cx, &event);
+            let mut cx2d = Cx2d::new(&mut draw);
+            cx2d.begin_pass(&self.pass, Some(dpi_factor));
+            self.draw_list.begin_always(&mut cx2d);
+            self.overlay.begin(&mut cx2d);
+            cx2d.begin_root_turtle(self.size, Layout::flow_down());
+            let walk = root.walk(cx2d.cx.cx);
+            let _ = root.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
+            cx2d.end_pass_sized_turtle();
+            self.overlay.end(&mut cx2d);
+            self.draw_list.end(&mut cx2d);
+            cx2d.end_pass(&self.pass);
+        }
+    }
+
+    fn mouse_down(abs: DVec2, time: f64) -> Event {
+        Event::MouseDown(MouseDownEvent {
+            abs,
+            button: MouseButton::PRIMARY,
+            window_id: WindowId(0, 1),
+            modifiers: KeyModifiers::default(),
+            handled: Cell::new(Area::Empty),
+            time,
+        })
+    }
+
+    fn mouse_up(abs: DVec2, time: f64) -> Event {
+        Event::MouseUp(MouseUpEvent {
+            abs,
+            button: MouseButton::PRIMARY,
+            window_id: WindowId(0, 1),
+            modifiers: KeyModifiers::default(),
+            time,
+        })
+    }
+
+    fn mouse_move(abs: DVec2, time: f64) -> Event {
+        Event::MouseMove(MouseMoveEvent {
+            abs,
+            window_id: WindowId(0, 1),
+            modifiers: KeyModifiers::default(),
+            handled: Cell::new(Area::Empty),
+            lock_delta: dvec2(0.0, 0.0),
+            time,
+        })
+    }
+
+    fn key_down(key_code: KeyCode, time: f64) -> Event {
+        Event::KeyDown(KeyEvent {
+            key_code,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time,
+        })
+    }
+
+    fn key_up(key_code: KeyCode, time: f64) -> Event {
+        Event::KeyUp(KeyEvent {
+            key_code,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time,
+        })
     }
 
     fn draw_headless(cx: &mut Cx, root: &mut WidgetRef, dpi_factor: f64) {
@@ -640,6 +748,464 @@ mod tests {
             let dis_sw_node = inspect_node::<KitSwitch>(&cx, &root.widget(&cx, ids!(sw_dis)));
             assert!(dis_sw_node.states.contains(a11y_tree::States::DISABLED));
             assert!(dis_sw_node.actions.is_empty());
+        });
+    }
+
+    #[test]
+    fn select_preserves_stable_id_on_reorder_rejects_disabled_commits_and_cancels_on_escape() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 480 flow: Down spacing: 12 padding: 20
+                        region := KitSelect{
+                            a11y_name: "Deployment region"
+                            placeholder: "Choose region"
+                            option_ids: ["us-east", "gov-west", "eu-central", "ap-tokyo"]
+                            options: ["US East", "GovCloud (Unsupported)", "EU Central", "AP Tokyo"]
+                            disabled_ids: ["gov-west"]
+                            selected_id: "us-east"
+                        }
+                        locked_sel := KitSelect{
+                            a11y_name: "Locked tier"
+                            enabled: false
+                            options: ["Enterprise"]
+                            selected_id: "Enterprise"
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let sel = root.kit_select(&cx, ids!(region));
+            let sel_w = root.widget(&cx, ids!(region));
+            let locked_w = root.widget(&cx, ids!(locked_sel));
+            let host = root.kit_host(&cx, ids!(host));
+
+            assert!(navigation::is_kit(&cx, &sel_w));
+            assert!(!navigation::is_unavailable_kit(&cx, &sel_w));
+            assert!(navigation::is_unavailable_kit(&cx, &locked_w));
+
+            let node = inspect_node::<KitSelect>(&cx, &sel_w);
+            assert_eq!(node.role, a11y_tree::Role::ComboBox);
+            assert_eq!(node.name, "Deployment region");
+            assert_eq!(node.value, "US East");
+            assert!(node.states.contains(a11y_tree::States::HAS_POPUP));
+            assert!(node.states.contains(a11y_tree::States::COLLAPSED));
+
+            // Focus and open with Space.
+            sel.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            root.handle_event(&mut cx, &key_down(KeyCode::Space, 0.1), &mut Scope::empty());
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(sel.is_open(&cx));
+            assert!(host.has_open_menu(&cx));
+            let open_node = inspect_node::<KitSelect>(&cx, &sel_w);
+            assert!(open_node.states.contains(a11y_tree::States::EXPANDED));
+
+            let mut parts = Vec::new();
+            root.widget(&cx, ids!(host))
+                .borrow::<KitHost>()
+                .expect("KitHost")
+                .semantics_parts(&cx, &mut parts);
+            assert_eq!(parts.len(), 5, "expected 1 ListBox + 4 Option parts");
+            assert_eq!(parts[0].2.role, a11y_tree::Role::ListBox);
+            assert_eq!(parts[2].2.role, a11y_tree::Role::Option);
+            assert_eq!(parts[2].2.value, "gov-west");
+            assert!(parts[2].2.states.contains(a11y_tree::States::DISABLED));
+
+            // Clicking the disabled option ("gov-west", index 1) must NOT commit or close.
+            let dis_row = host.open_menu_row_rect(1).expect("disabled row rect");
+            let dis_center = dis_row.pos + dis_row.size * 0.5;
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(dis_center, 0.2), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(dis_center, 0.22), &mut Scope::empty());
+            });
+            assert_eq!(sel.changed(&actions), None);
+            assert!(
+                sel.is_open(&cx),
+                "disabled option click must leave menu open"
+            );
+            assert_eq!(sel.selected_id().as_deref(), Some("us-east"));
+
+            // Programmatically selecting a disabled option is also rejected.
+            assert!(!sel.set_selected_id(&mut cx, "gov-west"));
+            assert_eq!(sel.selected_id().as_deref(), Some("us-east"));
+
+            // ArrowDown from "us-east" (index 0) must skip disabled "gov-west" (index 1) -> "eu-central" (index 2).
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowDown, 0.3),
+                &mut Scope::empty(),
+            );
+            win.draw(&mut cx, &mut root, 2.0);
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.35), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(sel.changed(&actions).as_deref(), Some("eu-central"));
+            assert!(!sel.is_open(&cx));
+            assert_eq!(sel.selected_id().as_deref(), Some("eu-central"));
+            assert_eq!(sel.selected_label().as_deref(), Some("EU Central"));
+            assert_eq!(cx.key_focus(), sel_w.area());
+
+            // Reorder options (reverse + insert a new leading item): selected_id stays "eu-central" with zero echo actions.
+            let reorder_actions = cx.capture_actions(|cx| {
+                sel.set_options(
+                    cx,
+                    vec![
+                        SelectOption::new("sa-east", "South America"),
+                        SelectOption::new("ap-tokyo", "AP Tokyo"),
+                        SelectOption::new("eu-central", "EU Central"),
+                        SelectOption::disabled("gov-west", "GovCloud (Unsupported)"),
+                        SelectOption::new("us-east", "US East"),
+                    ],
+                );
+            });
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(sel.changed(&reorder_actions), None);
+            assert_eq!(sel.selected_id().as_deref(), Some("eu-central"));
+            assert_eq!(sel.selected_label().as_deref(), Some("EU Central"));
+
+            // Re-open, move highlight with ArrowDown, then press Escape: cancels without changing ID and returns focus.
+            root.handle_event(&mut cx, &key_down(KeyCode::Space, 0.4), &mut Scope::empty());
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(sel.is_open(&cx));
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowDown, 0.45),
+                &mut Scope::empty(),
+            );
+            let esc_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 0.5), &mut Scope::empty());
+                root.handle_event(cx, &key_up(KeyCode::Escape, 0.52), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(sel.changed(&esc_actions), None);
+            assert!(!sel.is_open(&cx));
+            assert_eq!(sel.selected_id().as_deref(), Some("eu-central"));
+            assert_eq!(cx.key_focus(), sel_w.area());
+        });
+    }
+
+    #[test]
+    fn tooltip_flips_at_edges_shows_on_hover_or_focus_and_hides_when_anchor_disappears() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 480 flow: Down padding: 2
+                        top_tip := KitTooltip{
+                            text: "Top edge action"
+                            placement: KitTooltipSide.Top
+                            top_btn := KitIconButtonOutline{
+                                a11y_name: "Pinned top button"
+                                draw_icon.svg: mod.kit.icons.search
+                            }
+                        }
+                        View{
+                            width: Fill height: 410 flow: Right align: Align{x: 1.0 y: 0.5}
+                            right_tip := KitTooltip{
+                                text: "Wide right-edge tooltip label"
+                                placement: KitTooltipSide.Right
+                                right_btn := KitIconButtonOutline{
+                                    a11y_name: "Pinned right button"
+                                    draw_icon.svg: mod.kit.icons.info
+                                }
+                            }
+                        }
+                        bottom_tip := KitTooltip{
+                            text: "Bottom edge action"
+                            placement: KitTooltipSide.Bottom
+                            bottom_btn := KitButtonOutline{
+                                text: "Bottom anchor"
+                            }
+                        }
+                        host_primary := KitHost{}
+                        host_duplicate := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let host_primary = root.kit_host(&cx, ids!(host_primary));
+            let host_duplicate = root.kit_host(&cx, ids!(host_duplicate));
+            assert!(
+                host_primary.is_active_host(),
+                "primary KitHost must own the window pass"
+            );
+            assert!(
+                !host_duplicate.is_active_host(),
+                "second KitHost in the same window must be deduplicated"
+            );
+
+            // 1. Hover near top edge flips Top -> Bottom without overwriting IconButton a11y_name.
+            let top_btn = root.widget(&cx, ids!(top_btn));
+            let top_rect = top_btn.area().rect(&cx);
+            root.handle_event(
+                &mut cx,
+                &mouse_move(top_rect.pos + top_rect.size * 0.5, 0.1),
+                &mut Scope::empty(),
+            );
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let (tip_text, bubble_rect, side) = host_primary
+                .active_tooltip()
+                .expect("hovered top button should show tooltip");
+            assert_eq!(tip_text, "Top edge action");
+            assert_eq!(
+                side,
+                TooltipPlacement::Bottom,
+                "top-edge tooltip must flip below"
+            );
+            assert!(bubble_rect.pos.y >= top_rect.pos.y + top_rect.size.y);
+            assert_eq!(
+                inspect_node::<Button>(&cx, &top_btn).name,
+                "Pinned top button",
+                "tooltip text must never replace anchor a11y_name"
+            );
+            assert!(
+                host_duplicate.active_tooltip().is_none(),
+                "duplicate KitHost must not render a second tooltip layer"
+            );
+
+            // Hover near right edge flips Right -> Left and clamps within [4..636].
+            let right_btn = root.widget(&cx, ids!(right_btn));
+            let right_rect = right_btn.area().rect(&cx);
+            root.handle_event(
+                &mut cx,
+                &mouse_move(right_rect.pos + right_rect.size * 0.5, 0.2),
+                &mut Scope::empty(),
+            );
+            win.draw(&mut cx, &mut root, 2.0);
+            let (_, right_bubble, right_side) = host_primary
+                .active_tooltip()
+                .expect("hovered right button should show tooltip");
+            assert_eq!(right_side, TooltipPlacement::Left);
+            assert!(right_bubble.pos.x + right_bubble.size.x <= right_rect.pos.x);
+            assert!(right_bubble.pos.x >= 4.0);
+
+            // Move pointer away -> tooltip dismisses.
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(300.0, 240.0), 0.25),
+                &mut Scope::empty(),
+            );
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(host_primary.active_tooltip().is_none());
+
+            // 2. Keyboard focus on bottom-edge anchor reveals tooltip flipped Bottom -> Top.
+            let bottom_btn = root.widget(&cx, ids!(bottom_btn));
+            let bottom_rect = bottom_btn.area().rect(&cx);
+            cx.set_key_focus(bottom_btn.area());
+            settle_focus(&mut cx, &root);
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let (bot_text, bot_bubble, bot_side) = host_primary
+                .active_tooltip()
+                .expect("keyboard focus must reveal tooltip");
+            assert_eq!(bot_text, "Bottom edge action");
+            assert_eq!(
+                bot_side,
+                TooltipPlacement::Top,
+                "bottom-edge tooltip must flip above"
+            );
+            assert!(bot_bubble.pos.y + bot_bubble.size.y <= bottom_rect.pos.y);
+
+            // 3. Anchor hides/destroys -> tooltip disappears immediately on the next frame.
+            bottom_btn.set_visible(&mut cx, false);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                host_primary.active_tooltip().is_none(),
+                "tooltip must vanish when its anchor disappears"
+            );
+        });
+    }
+
+    #[test]
+    fn dialog_traps_focus_unwinds_select_menu_before_dialog_on_escape_and_blocks_click_through() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 480 flow: Overlay
+                        under_trap := KitButton{
+                            width: Fill height: Fill
+                            text: "Underneath trap"
+                        }
+                        opener := KitButtonOutline{
+                            text: "Open settings"
+                        }
+                        dlg := KitDialog{
+                            title: "Rollout settings"
+                            description: "Select a region before applying."
+                            confirm_text: "Apply"
+                            cancel_text: "Cancel"
+                            card +: {
+                                body +: {
+                                    dlg_select := KitSelect{
+                                        a11y_name: "Dialog region"
+                                        option_ids: ["us-east", "eu-west"]
+                                        options: ["US East", "EU West"]
+                                        selected_id: "us-east"
+                                    }
+                                    dlg_disabled := KitButton{
+                                        text: "Locked action"
+                                        enabled: false
+                                    }
+                                }
+                            }
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let under_btn = root.button(&cx, ids!(under_trap));
+            let opener_w = root.widget(&cx, ids!(opener));
+            let dlg = root.kit_dialog(&cx, ids!(dlg));
+            let dlg_w = root.widget(&cx, ids!(dlg));
+            let dlg_sel = root.kit_select(&cx, ids!(dlg_select));
+            let dlg_sel_w = root.widget(&cx, ids!(dlg_select));
+
+            // While closed, dialog reports States::HIDDEN.
+            assert!(!dlg.is_open());
+            assert!(inspect_node::<KitDialog>(&cx, &dlg_w)
+                .states
+                .contains(a11y_tree::States::HIDDEN));
+
+            // Focus opener and open dialog.
+            cx.set_key_focus(opener_w.area());
+            settle_focus(&mut cx, &root);
+            dlg.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            settle_focus(&mut cx, &root);
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(dlg.is_open());
+            let dlg_node = inspect_node::<KitDialog>(&cx, &dlg_w);
+            assert_eq!(dlg_node.role, a11y_tree::Role::Dialog);
+            assert!(dlg_node.states.contains(a11y_tree::States::MODAL));
+            assert!(!dlg_node.states.contains(a11y_tree::States::HIDDEN));
+
+            // Initial focus moves to the first enabled control inside the dialog (`dlg_select`),
+            // and `CxDraw::nav_scope_stops` (with `navigation::on_event` Tab masking) traps
+            // Tab strictly inside the modal's enabled controls.
+            assert_eq!(cx.key_focus(), dlg_sel_w.area());
+            let tab_event = key_down(KeyCode::Tab, 0.05);
+            for idx in 0..cx.event_hooks.len() {
+                let hook = cx.event_hooks[idx];
+                hook(&mut cx, &tab_event);
+            }
+            let trapped_stops = CxDraw::nav_scope_stops(&mut cx, win.draw_list.id());
+            assert!(
+                trapped_stops.contains(&dlg_sel_w.area()),
+                "modal Tab stops must include inner enabled select"
+            );
+            assert!(
+                !trapped_stops.contains(&opener_w.area())
+                    && !trapped_stops.contains(&root.widget(&cx, ids!(under_trap)).area()),
+                "modal Tab trap must exclude background page stops"
+            );
+            assert!(
+                !trapped_stops.contains(&root.widget(&cx, ids!(dlg_disabled)).area()),
+                "modal Tab stops must mask disabled inner KitButton"
+            );
+            // Restore masked stops via a non-Tab hook turn.
+            let noop = mouse_move(dvec2(0.0, 0.0), 0.06);
+            for idx in 0..cx.event_hooks.len() {
+                let hook = cx.event_hooks[idx];
+                hook(&mut cx, &noop);
+            }
+
+            // Open `dlg_select` popup menu inside the open `KitDialog`.
+            root.handle_event(&mut cx, &key_down(KeyCode::Space, 0.1), &mut Scope::empty());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(dlg.is_open());
+            assert!(dlg_sel.is_open(&cx));
+
+            // Escape #1: closes ONLY the `KitSelect` menu, keeps `KitDialog` open,
+            // and restores focus to `dlg_select` inside `KitDialog`.
+            let esc1_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 0.2), &mut Scope::empty());
+                root.handle_event(cx, &key_up(KeyCode::Escape, 0.22), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(!dlg_sel.is_open(&cx), "first Escape must close Select menu");
+            assert!(dlg.is_open(), "first Escape must NOT close Dialog");
+            assert!(!dlg.dismissed(&esc1_actions));
+            assert_eq!(cx.key_focus(), dlg_sel_w.area());
+
+            // Escape #2: closes `KitDialog` and restores focus to `opener`.
+            let esc2_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 0.3), &mut Scope::empty());
+                root.handle_event(cx, &key_up(KeyCode::Escape, 0.32), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(!dlg.is_open(), "second Escape must close Dialog");
+            assert!(dlg.dismissed(&esc2_actions));
+            assert_eq!(
+                cx.key_focus(),
+                opener_w.area(),
+                "closing Dialog must restore focus to opener button"
+            );
+
+            // Re-open Dialog and click backdrop directly over `under_trap` at (24, 24):
+            // Dialog must dismiss and `under_trap` must NOT receive any click-through!
+            dlg.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(dlg.is_open());
+
+            let backdrop_pt = dvec2(24.0, 24.0);
+            let click_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(backdrop_pt, 0.4), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(backdrop_pt, 0.42), &mut Scope::empty());
+            });
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(!dlg.is_open(), "backdrop click must dismiss Dialog");
+            assert!(dlg.dismissed(&click_actions));
+            assert!(
+                !under_btn.clicked(&click_actions),
+                "backdrop dismissal must never click through to underlying controls"
+            );
         });
     }
 }

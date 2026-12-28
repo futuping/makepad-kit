@@ -1,0 +1,688 @@
+//! Single-selection combobox (`KitSelect` `32px` and `KitSelectSm` `28px`)
+//! aligned with shadcn/ui Base Select and hosted by the window's `KitHost`.
+//!
+//! Tracks selection by stable option ID rather than positional index so
+//! reordering options preserves the chosen value, blocks disabled options from
+//! committing, cancels cleanly on `Escape` while returning focus to the trigger,
+//! and skips disabled triggers during `Tab` / `Shift+Tab`.
+use crate::{
+    components::host::{KitHost, SelectMenuRequest},
+    makepad_widgets::{makepad_draw::nav::NavRole, *},
+};
+pub use makepad_kit_model::{
+    can_commit_select_option, resolve_selected_option, SelectMetrics, SelectOption, SelectSize,
+};
+use std::{cell::Cell, rc::Rc};
+
+const SM: SelectMetrics = SelectSize::Small.metrics();
+const MD: SelectMetrics = SelectSize::Default.metrics();
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum KitSelectAction {
+    #[default]
+    None,
+    Changed(String),
+    Opened,
+    Dismissed,
+}
+
+script_mod! {
+    use mod.prelude.widgets_internal.*
+    use mod.widgets.*
+    let p = mod.kit.palette
+
+    mod.kit.DrawKitSelectBase = #(DrawKitSelect::script_component(vm))
+    set_type_default() do #(DrawKitSelect::script_shader(vm)){
+        ..mod.draw.DrawQuad
+    }
+
+    mod.kit.KitSelectBase = #(KitSelect::register_widget(vm))
+    mod.kit.KitSelect = set_type_default() do mod.kit.KitSelectBase{
+        width: 200
+        height: #(MD.height as f64)
+        flow: Right
+        spacing: #(MD.gap_px as f64)
+        align: Align{x: 0.0 y: 0.5}
+        padding: Inset{
+            left: #(MD.padding_left as f64 + 1.0)
+            right: #(MD.padding_right as f64 + MD.chevron_px as f64 + MD.gap_px as f64)
+            top: 0.0
+            bottom: 0.0
+        }
+        clip_x: true
+        clip_y: true
+        enabled: true
+        invalid: false
+        controlled: false
+        options: []
+        option_ids: []
+        disabled_ids: []
+        selected_id: ""
+        placeholder: "Select an option"
+        placeholder_color: p.muted
+
+        draw_text +: {
+            color_dither: 0.0
+            color: p.foreground
+            text_style: mod.kit.regular{
+                font_size: #(MD.font_px * 0.75)
+                line_spacing: 1.0
+            }
+        }
+
+        draw_chrome +: {
+            radius: #(MD.radius as f32)
+            bg_color: uniform(p.input_bg)
+            disabled_bg: uniform(p.input_disabled_bg)
+            stroke_color: uniform(p.input_stroke)
+            focus_stroke: uniform(p.ring)
+            halo_color: uniform(p.halo)
+            invalid_stroke: uniform(p.invalid_stroke)
+            invalid_halo: uniform(p.destructive_ring)
+            chevron_color: uniform(p.muted)
+
+            vertex: fn() {
+                self.vertex_pos = self.clip_and_transform_vertex(
+                    self.rect_pos - vec2(3.0, 3.0),
+                    self.rect_size + vec2(6.0, 6.0)
+                )
+            }
+
+            pixel: fn() {
+                let q = self.pos * (self.rect_size + vec2(6.0, 6.0)) - vec2(3.0, 3.0)
+                let dpi = max(self.draw_pass.dpi_factor, 0.001)
+                let origin = self.rect_pos + self.draw_list.view_shift
+                let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+                let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+                let r = min(self.radius, min(hi.x - lo.x, hi.y - lo.y) * 0.5)
+                let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
+
+                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
+                let derivative = 1.0 / max(length(dFdx(q)), 0.001)
+                let aa = if abs(derivative - dpi) < 0.001 { dpi } else { derivative }
+
+                let outside = clamp(0.5 - dist * aa, 0.0, 1.0)
+                let inside = clamp(0.5 - (dist + 1.0) * aa, 0.0, 1.0)
+                let halo = clamp(0.5 - (dist - 3.0) * aa, 0.0, 1.0) - outside
+
+                let active_focus = max(self.focus, self.expanded)
+                let fill = mix(self.bg_color, self.disabled_bg, self.disabled)
+                let stroke = mix(
+                    mix(self.stroke_color, self.focus_stroke, active_focus),
+                    self.invalid_stroke,
+                    self.invalid
+                )
+                let ring = mix(self.halo_color, self.invalid_halo, self.invalid)
+                let show_ring = max(active_focus, self.invalid * (1.0 - self.disabled))
+
+                let base = Pal.premul(fill) * inside
+                    + Pal.premul(stroke) * (outside - inside)
+                    + Pal.premul(ring) * halo * show_ring
+
+                // Trailing 16px Lucide chevron-down centered 16px from the right border.
+                let s = Sdf2d.viewport(q)
+                let cx = hi.x - 16.0
+                let cy = (lo.y + hi.y) * 0.5
+                s.move_to(cx - 4.0, cy - 1.8)
+                s.line_to(cx, cy + 2.2)
+                s.line_to(cx + 4.0, cy - 1.8)
+                s.stroke(self.chevron_color, 1.5)
+                let chev = s.result * outside
+
+                let combined = chev + base * (1.0 - chev.a)
+                return combined * (1.0 - 0.5 * self.disabled)
+            }
+        }
+    }
+
+    mod.kit.KitSelectSm = mod.kit.KitSelect{
+        height: #(SM.height as f64)
+        padding: Inset{
+            left: #(SM.padding_left as f64 + 1.0)
+            right: #(SM.padding_right as f64 + SM.chevron_px as f64 + SM.gap_px as f64)
+            top: 0.0
+            bottom: 0.0
+        }
+        draw_text +: {
+            text_style: mod.kit.regular{
+                font_size: #(SM.font_px * 0.75)
+                line_spacing: 1.0
+            }
+        }
+        draw_chrome +: {
+            radius: #(SM.radius as f32)
+        }
+    }
+}
+
+#[derive(Script, ScriptHook)]
+#[repr(C)]
+pub struct DrawKitSelect {
+    #[deref]
+    draw_super: DrawQuad,
+    #[live(10.0)]
+    radius: f32,
+    #[live]
+    focus: f32,
+    #[live]
+    expanded: f32,
+    #[live]
+    disabled: f32,
+    #[live]
+    invalid: f32,
+}
+
+#[derive(Script, Widget)]
+pub struct KitSelect {
+    #[uid]
+    uid: WidgetUid,
+    #[source]
+    source: ScriptObjectRef,
+    #[walk]
+    walk: Walk,
+    #[layout]
+    layout: Layout,
+    #[redraw]
+    #[area]
+    area: Area,
+
+    #[live]
+    draw_chrome: DrawKitSelect,
+    #[live]
+    draw_text: DrawText,
+
+    #[live(true)]
+    #[visible]
+    pub visible: bool,
+    #[live(true)]
+    pub enabled: bool,
+    #[live(false)]
+    pub invalid: bool,
+    #[live(false)]
+    pub controlled: bool,
+    #[live]
+    pub options: Vec<String>,
+    #[live]
+    pub option_ids: Vec<String>,
+    #[live]
+    pub disabled_ids: Vec<String>,
+    #[live]
+    pub selected_id: String,
+    #[live]
+    pub placeholder: String,
+    #[live]
+    placeholder_color: Vec4f,
+    #[live]
+    pub a11y_name: ArcStringMut,
+
+    #[rust]
+    seeded: bool,
+    #[rust]
+    active_options: Vec<SelectOption>,
+    #[rust]
+    active_selected_id: String,
+    #[rust]
+    value_ink: Option<Vec4f>,
+    #[rust]
+    alive_token: Option<Rc<Cell<bool>>>,
+}
+
+impl Drop for KitSelect {
+    fn drop(&mut self) {
+        if let Some(tok) = &self.alive_token {
+            tok.set(false);
+        }
+    }
+}
+
+impl ScriptHook for KitSelect {
+    fn on_after_new(&mut self, _vm: &mut ScriptVm) {
+        self.alive_token = Some(Rc::new(Cell::new(true)));
+    }
+
+    fn on_after_apply(
+        &mut self,
+        _vm: &mut ScriptVm,
+        apply: &Apply,
+        _scope: &mut Scope,
+        _value: ScriptValue,
+    ) {
+        if apply.is_animate() {
+            return;
+        }
+        self.value_ink = Some(self.draw_text.color);
+        if !self.seeded && !apply.is_reload() {
+            self.seeded = true;
+            self.active_options = self.build_script_options();
+            self.active_selected_id = self.selected_id.clone();
+        } else {
+            self.selected_id = self.active_selected_id.clone();
+        }
+    }
+}
+
+impl KitSelect {
+    fn build_script_options(&self) -> Vec<SelectOption> {
+        self.options
+            .iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let id = self
+                    .option_ids
+                    .get(i)
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| label.clone());
+                let enabled = !self.disabled_ids.iter().any(|d| d == &id);
+                SelectOption {
+                    id,
+                    label: label.clone(),
+                    enabled,
+                }
+            })
+            .collect()
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn set_enabled(&mut self, cx: &mut Cx, enabled: bool) {
+        if self.enabled != enabled {
+            self.enabled = enabled;
+            if !enabled {
+                KitHost::close_select_menu(cx, Some(self.uid), false);
+            }
+            self.draw_chrome.redraw(cx);
+        }
+    }
+
+    pub fn options(&self) -> &[SelectOption] {
+        &self.active_options
+    }
+
+    /// Replaces the option list (including arbitrary reordering) while preserving
+    /// `selected_id` by its stable ID without emitting echo actions.
+    pub fn set_options(&mut self, cx: &mut Cx, options: Vec<SelectOption>) {
+        self.active_options = options;
+        if KitHost::is_select_menu_open(cx, self.uid) {
+            KitHost::sync_select_menu_anchor(
+                cx,
+                self.uid,
+                self.area,
+                self.area.rect(cx),
+                &self.active_options,
+                &self.active_selected_id,
+            );
+        }
+        self.draw_chrome.redraw(cx);
+    }
+
+    pub fn selected_id(&self) -> Option<&str> {
+        resolve_selected_option(&self.active_options, &self.active_selected_id)
+            .map(|(_, opt)| opt.id.as_str())
+    }
+
+    pub fn selected_label(&self) -> Option<&str> {
+        resolve_selected_option(&self.active_options, &self.active_selected_id)
+            .map(|(_, opt)| opt.label.as_str())
+    }
+
+    /// Programmatically sets `selected_id` without emitting actions.
+    /// Returns `false` and leaves the selection unchanged if `id` is non-empty
+    /// and either missing or disabled.
+    pub fn set_selected_id(&mut self, cx: &mut Cx, id: &str) -> bool {
+        if !id.is_empty() && !can_commit_select_option(&self.active_options, id) {
+            return false;
+        }
+        if self.active_selected_id != id {
+            self.active_selected_id.clear();
+            self.active_selected_id.push_str(id);
+            self.selected_id = self.active_selected_id.clone();
+            if KitHost::is_select_menu_open(cx, self.uid) {
+                KitHost::sync_select_menu_anchor(
+                    cx,
+                    self.uid,
+                    self.area,
+                    self.area.rect(cx),
+                    &self.active_options,
+                    &self.active_selected_id,
+                );
+            }
+            self.draw_chrome.redraw(cx);
+        }
+        true
+    }
+
+    pub fn is_open(&self, cx: &Cx) -> bool {
+        KitHost::is_select_menu_open(cx, self.uid)
+    }
+
+    pub fn open(&mut self, cx: &mut Cx) {
+        if !self.enabled || !self.visible || self.active_options.is_empty() {
+            return;
+        }
+        if !self.area.is_empty() {
+            cx.set_key_focus(self.area);
+        }
+        let owner_alive = self
+            .alive_token
+            .get_or_insert_with(|| Rc::new(Cell::new(true)))
+            .clone();
+        owner_alive.set(self.visible && self.enabled);
+        KitHost::open_select_menu(
+            cx,
+            SelectMenuRequest {
+                owner_uid: self.uid,
+                owner_alive: Some(Rc::downgrade(&owner_alive)),
+                trigger_area: self.area,
+                anchor_rect: self.area.rect(cx),
+                options: self.active_options.clone(),
+                selected_id: self.active_selected_id.clone(),
+                highlighted: None,
+            },
+        );
+        cx.widget_action(self.uid, KitSelectAction::Opened);
+        self.draw_chrome.redraw(cx);
+    }
+
+    pub fn close(&mut self, cx: &mut Cx) {
+        if self.is_open(cx) {
+            KitHost::close_select_menu(cx, Some(self.uid), true);
+            cx.widget_action(self.uid, KitSelectAction::Dismissed);
+            self.draw_chrome.redraw(cx);
+        }
+    }
+
+    pub fn focus(&self, cx: &mut Cx) {
+        if self.enabled && !self.area.is_empty() {
+            cx.set_key_focus(self.area);
+        }
+    }
+
+    pub fn changed(&self, actions: &Actions) -> Option<String> {
+        actions
+            .find_widget_action(self.uid)
+            .and_then(|wa| match wa.cast::<KitSelectAction>() {
+                KitSelectAction::Changed(id) => Some(id),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn commit_from_host(&mut self, cx: &mut Cx, id: &str) {
+        if !self.enabled || !can_commit_select_option(&self.active_options, id) {
+            return;
+        }
+        if !self.controlled {
+            self.active_selected_id.clear();
+            self.active_selected_id.push_str(id);
+            self.selected_id = self.active_selected_id.clone();
+        }
+        self.draw_chrome.redraw(cx);
+        cx.widget_action(self.uid, KitSelectAction::Changed(id.to_owned()));
+    }
+
+    fn accessible_label(&self) -> &str {
+        let explicit = self.a11y_name.as_ref().trim();
+        if !explicit.is_empty() {
+            explicit
+        } else if !self.placeholder.is_empty() {
+            self.placeholder.as_str()
+        } else {
+            "Select"
+        }
+    }
+}
+
+impl Widget for KitSelect {
+    fn is_interactive(&self) -> bool {
+        self.enabled
+    }
+
+    fn semantics(&self, cx: &Cx, node: &mut a11y_tree::Node) {
+        use a11y_tree::{Actions, Role, States};
+        node.role = Role::ComboBox;
+        makepad_platform::a11y::set_string(&mut node.name, self.accessible_label());
+        makepad_platform::a11y::set_string(&mut node.placeholder, &self.placeholder);
+        if let Some(label) = self.selected_label() {
+            makepad_platform::a11y::set_string(&mut node.value, label);
+        }
+        let open = self.is_open(cx);
+        node.states.insert(States::HAS_POPUP);
+        node.states.set(States::EXPANDED, open);
+        node.states.set(States::COLLAPSED, !open);
+        node.states.set(States::DISABLED, !self.enabled);
+        node.states.set(States::INVALID, self.invalid);
+        if self.enabled {
+            node.states.insert(States::FOCUSABLE);
+            node.actions = Actions::FOCUS | Actions::PRESS | Actions::EXPAND | Actions::COLLAPSE;
+        }
+    }
+
+    fn handle_action(
+        &mut self,
+        cx: &mut Cx,
+        action: &a11y_tree::ActionRequest,
+        _scope: &mut Scope,
+    ) -> a11y_tree::ActionResult {
+        use a11y_tree::{ActionArg, ActionResult, Actions as A};
+        if !self.enabled {
+            return ActionResult::Disabled;
+        }
+        match action.action {
+            A::FOCUS => {
+                self.focus(cx);
+                ActionResult::Handled
+            }
+            A::PRESS | A::EXPAND => {
+                self.open(cx);
+                ActionResult::Handled
+            }
+            A::COLLAPSE => {
+                self.close(cx);
+                ActionResult::Handled
+            }
+            A::SELECT | A::SET_VALUE => {
+                let ActionArg::Text(target) = &action.arg else {
+                    return ActionResult::Unsupported;
+                };
+                let matched = self
+                    .active_options
+                    .iter()
+                    .find(|o| o.id == *target || o.label == *target)
+                    .map(|o| (o.id.clone(), o.enabled));
+                match matched {
+                    Some((id, true)) => {
+                        self.commit_from_host(cx, &id);
+                        ActionResult::Handled
+                    }
+                    Some((_, false)) => ActionResult::Disabled,
+                    None => ActionResult::Unsupported,
+                }
+            }
+            _ => ActionResult::Unhandled,
+        }
+    }
+
+    fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
+        if !self.visible {
+            return;
+        }
+
+        if let Event::KeyFocus(kf) = event {
+            if kf.prev == self.area || kf.focus == self.area {
+                self.draw_chrome.redraw(cx);
+            }
+        }
+
+        if !self.enabled {
+            return;
+        }
+
+        if !self.is_open(cx)
+            && !KitHost::menu_just_closed_for(cx, self.uid)
+            && cx.has_key_focus(self.area)
+        {
+            if let Event::KeyDown(key) = event {
+                if !key.is_repeat
+                    && matches!(
+                        key.key_code,
+                        KeyCode::Space
+                            | KeyCode::ReturnKey
+                            | KeyCode::NumpadEnter
+                            | KeyCode::ArrowDown
+                            | KeyCode::ArrowUp
+                    )
+                {
+                    self.open(cx);
+                    return;
+                }
+            }
+        }
+
+        match event.hits(cx, self.area) {
+            Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                self.focus(cx);
+                if self.is_open(cx) {
+                    self.close(cx);
+                } else {
+                    self.open(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
+        if !self.visible {
+            if let Some(tok) = &self.alive_token {
+                tok.set(false);
+            }
+            return DrawStep::done();
+        }
+        if let Some(tok) = &self.alive_token {
+            tok.set(self.enabled);
+        }
+
+        let focused = self.enabled && cx.has_key_focus(self.area);
+        let open = self.is_open(cx.cx);
+        self.draw_chrome.focus = if focused { 1.0 } else { 0.0 };
+        self.draw_chrome.expanded = if open { 1.0 } else { 0.0 };
+        self.draw_chrome.disabled = if self.enabled { 0.0 } else { 1.0 };
+        self.draw_chrome.invalid = if self.invalid { 1.0 } else { 0.0 };
+
+        self.draw_chrome.begin(cx, walk, self.layout);
+
+        let val_ink = self.value_ink.unwrap_or(self.draw_text.color);
+        let muted_ink = self.placeholder_color;
+        let dim = if self.enabled { 1.0 } else { 0.5 };
+
+        if let Some(label) = self.selected_label() {
+            let label = label.to_owned();
+            self.draw_text.color = Vec4f {
+                x: val_ink.x,
+                y: val_ink.y,
+                z: val_ink.z,
+                w: val_ink.w * dim,
+            };
+            self.draw_text
+                .draw_walk(cx, Walk::fit(), Align { x: 0.0, y: 0.5 }, &label);
+        } else {
+            let ph = self.placeholder.clone();
+            self.draw_text.color = Vec4f {
+                x: muted_ink.x,
+                y: muted_ink.y,
+                z: muted_ink.z,
+                w: muted_ink.w * dim,
+            };
+            self.draw_text
+                .draw_walk(cx, Walk::fit(), Align { x: 0.0, y: 0.5 }, &ph);
+        }
+        self.draw_text.color = val_ink;
+
+        self.draw_chrome.end(cx);
+        self.area = self.draw_chrome.area();
+
+        if self.enabled {
+            cx.add_nav_stop(self.area, NavRole::DropDown, Inset::default());
+        }
+
+        if open {
+            let anchor_rect = self.area.rect(cx.cx);
+            KitHost::sync_select_menu_anchor(
+                cx.cx,
+                self.uid,
+                self.area,
+                anchor_rect,
+                &self.active_options,
+                &self.active_selected_id,
+            );
+        }
+
+        DrawStep::done()
+    }
+}
+
+impl KitSelectRef {
+    pub fn enabled(&self) -> bool {
+        self.borrow().is_some_and(|s| s.enabled())
+    }
+
+    pub fn set_enabled(&self, cx: &mut Cx, enabled: bool) {
+        if let Some(mut s) = self.borrow_mut() {
+            s.set_enabled(cx, enabled);
+        }
+    }
+
+    pub fn options(&self) -> Vec<SelectOption> {
+        self.borrow()
+            .map_or_else(Vec::new, |s| s.options().to_vec())
+    }
+
+    pub fn set_options(&self, cx: &mut Cx, options: Vec<SelectOption>) {
+        if let Some(mut s) = self.borrow_mut() {
+            s.set_options(cx, options);
+        }
+    }
+
+    pub fn selected_id(&self) -> Option<String> {
+        self.borrow()
+            .and_then(|s| s.selected_id().map(str::to_owned))
+    }
+
+    pub fn selected_label(&self) -> Option<String> {
+        self.borrow()
+            .and_then(|s| s.selected_label().map(str::to_owned))
+    }
+
+    pub fn set_selected_id(&self, cx: &mut Cx, id: &str) -> bool {
+        self.borrow_mut()
+            .is_some_and(|mut s| s.set_selected_id(cx, id))
+    }
+
+    pub fn is_open(&self, cx: &Cx) -> bool {
+        self.borrow().is_some_and(|s| s.is_open(cx))
+    }
+
+    pub fn open(&self, cx: &mut Cx) {
+        if let Some(mut s) = self.borrow_mut() {
+            s.open(cx);
+        }
+    }
+
+    pub fn close(&self, cx: &mut Cx) {
+        if let Some(mut s) = self.borrow_mut() {
+            s.close(cx);
+        }
+    }
+
+    pub fn focus(&self, cx: &mut Cx) {
+        if let Some(s) = self.borrow() {
+            s.focus(cx);
+        }
+    }
+
+    pub fn changed(&self, actions: &Actions) -> Option<String> {
+        self.borrow().and_then(|s| s.changed(actions))
+    }
+}
