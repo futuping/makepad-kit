@@ -1,12 +1,12 @@
 # Makepad Kit
 
-A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. M0 ships a live native Button gallery, six text variants, four sizes and light and dark palettes inspired by [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
+A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline, v0.1 Batch A ships `KitLabel`, `KitIcon`, `KitDivider`, `KitButton` and `KitIconButton` with light and dark palettes inspired by [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
 
-[Run the Gallery](#run-the-gallery) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
+[Run the Gallery](#run-the-gallery) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gallery-dark.png">
-  <img alt="Native Makepad Kit Gallery showing button variants, sizes and the script inspector" src="docs/gallery-light.png" width="100%">
+  <img alt="Native Makepad Kit Gallery showing grouped components, variants, sizes and the docked script inspector" src="docs/gallery-light.png" width="100%">
 </picture>
 
 ## Run the Gallery
@@ -19,9 +19,9 @@ cd makepad-kit
 nix develop --command cargo run --locked -p makepad-kit-gallery
 ```
 
-With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `direnv exec . cargo run --locked`. Select a button to see its Story ID, copyable Makepad script and click count. Try Tab, Space, Enter, Dark / Light and Reset.
+With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `direnv exec . cargo run --locked`. Scroll through the **Foundation & Actions** and **Layout & Containers** groups, click any interactive button or step with **Next story** to inspect its stable Story ID and copyable Makepad script. Try Tab, Shift+Tab, Space, Enter, Dark / Light and Reset.
 
-## Use a button
+## Use the components
 
 The [external consumer](tests/fixtures/kit-only) depends only on `makepad-kit`. In a sibling workspace use a path dependency. For a remote dependency, pin the tested Git revision. There is no crates.io release yet.
 
@@ -47,28 +47,45 @@ fn script_mod(vm: &mut ScriptVm) -> ScriptValue {
 }
 ```
 
-In `script_mod!`, import `use mod.kit.*` alongside `use mod.prelude.widgets.*`. Place these recipes under a view.
+In `script_mod!`, import `use mod.kit.*` alongside `use mod.prelude.widgets.*`.
 
 ```text
+// K-001 Label: shared baseline across Latin, CJK fallback and empty strings
+KitLabelTitle{text: "Workspace Settings"}
+KitLabel{text: "Email address"}
+KitLabelMuted{text: "Used for workspace alerts."}
+KitLabelCaption{text: "Updated 2m ago"}
+
+// K-002 Icon: decorative by default (hidden from a11y); missing SVGs render a placeholder
+KitIcon{draw_icon.svg: mod.kit.icons.settings}
+KitIcon{a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check}
+
+// K-003 Divider: device-pixel-snapped 1px horizontal, labelled and vertical separators
+KitDivider{}
+KitDivider{text: "OR"}
+KitDividerVertical{}
+
+// K-004 Button & K-005 IconButton: native ButtonRef / ButtonAction + disabled Tab skip
 save := KitButton{text: "Save"}
 KitButtonSecondary{text: "Later"}
 KitButtonOutline{text: "Cancel"}
 KitButtonGhost{text: "Close"}
 KitButtonDestructive{text: "Delete"}
 KitButtonLink{text: "Details"}
-KitButton{text: "Disabled" enabled: false}
+add := KitIconButtonOutline{a11y_name: "Add item" draw_icon.svg: mod.kit.icons.plus}
 ```
 
-These templates derive from Makepad’s `ButtonFlat` and preserve its native action API. Kit registration adds a [keyboard navigation filter](crates/kit/src/navigation.rs) that skips disabled Kit buttons on Tab and Shift+Tab. Handle the existing `self.ui.button(cx, ids!(save)).clicked(actions)` in your app. Link styling still emits a button click. The host decides what to open.
+`KitButton` and `KitIconButton` derive from Makepad’s `ButtonFlat` and preserve its native action API (`self.ui.button(cx, ids!(save)).clicked(actions)`). Kit registration adds a [keyboard navigation filter](crates/kit/src/navigation.rs) that skips disabled `KitButton` and `KitIconButton` stops on Tab and Shift+Tab. Wrapping an `IconButton` in `Tip{ text: "Shortcut: Cmd+K" ... }` (with `OverlayLayers{}` at the end of the window body) keeps its explicit `a11y_name` intact rather than overwriting it with tooltip copy.
 
-| Recipe | Height | Text | Corner radius |
-| --- | ---: | ---: | ---: |
-| KitButtonXs | 24 | 12 | 8 |
-| KitButtonSm | 28 | 12.8 | 8 |
-| KitButton | 32 | 14 | 10 |
-| KitButtonLg | 36 | 14 | 10 |
+| Recipe family | Sizes (logical px) | Typography / Icon | Corner radius |
+| --- | --- | --- | --- |
+| `KitButtonXs` / `Sm` / `KitButton` / `Lg` | Height `24` / `28` / `32` / `36` | Geist Medium `12` / `12.8` / `14` / `14` | `8` / `8` / `10` / `10` |
+| `KitIconButtonXs` / `Sm` / `KitIconButton` / `Lg` | Square `24` / `28` / `32` / `36` | Icon `12` / `16` / `16` / `16` | `8` / `8` / `10` / `10` |
+| `KitLabelCaption` / `KitLabel` / `Muted` / `Title` | `Fit` (`line_spacing: 1.0`) | Geist `12` (400) / `14` (500) / `14` (400) / `16` (600) | — |
+| `KitIconXs` / `Sm` / `KitIcon` / `Lg` | Square `12` / `14` / `16` / `20` | 24×24 Lucide stroke (`stroke-width="2"`) | — |
+| `KitDivider` / `KitDividerVertical` | `1px` hairline (`Fill` along axis) | Optional `12px` Geist Regular inline caption | — |
 
-All dimensions are logical pixels. The three size shortcuts apply to the default variant. The Gallery's other variants use the default size. See [theme mapping](crates/kit/src/theme.rs) and [Button recipes](crates/kit/src/components/button.rs). The [KitText resource](crates/kit/resources/fonts/README.md) stores reusable glyph coverage, with outlines for other sizes and characters. The [measurement protocol](tests/visual/README.md) documents 99.693% exact RGB matches on the original 14 resting-state regions and 99.738% on 22 independent ones at 2× on Apple Silicon. Strict zero-difference mode still reports residuals.
+See [theme mapping](crates/kit/src/theme.rs), [component modules](crates/kit/src/components), [KitText font strikes](crates/kit/resources/fonts/README.md) and [bundled Lucide icons](crates/kit/resources/icons/README.md). The [Button measurement protocol](tests/visual/README.md) documents 99.693% exact RGB matches on the original 14 resting-state regions and 99.738% on 22 independent ones at 2× on Apple Silicon.
 
 ## Verify
 
@@ -76,13 +93,13 @@ All dimensions are logical pixels. The three size shortcuts apply to the default
 nix flake check --no-update-lock-file
 nix develop --command cargo test --workspace --locked
 nix develop --command cargo clippy --workspace --all-targets --locked -- -D warnings
-nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml
+nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example foundation
 nix develop --command python3 -m unittest discover -s tests/visual
 nix develop --command scripts/check-ui
 ```
 
-Close the isolated sample to continue. The UI check installs the matching Makepad Remote CLI under `target/tools` only. It drives hidden native windows using a local socket. In the [keyboard example](tests/fixtures/kit-only/examples/navigation.rs), D toggles Continue so you can test dynamic disable and re-enable behavior.
+Close interactive samples to continue. `scripts/check-ui` installs the matching Makepad Remote CLI under `target/tools` only and exercises the Gallery, full-canvas theme renders, isolated focus navigation, independent button captions, and the Batch A `foundation` consumer at both `2×` and `1.25×` scaling.
 
 ## Scope and licensing
 
-[Component backlog](docs/components.csv) lists proposed work. Only Button has reached M0. This is an independent project. Original code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). [Geist](crates/kit/resources/fonts/OFL.txt) is covered by SIL OFL 1.1. The [reference UI](tests/visual/LICENSE-shadcn) is MIT-licensed.
+[Component backlog](docs/components.csv) tracks staged targets. Batch A (`K-001` through `K-005`) is implemented; `K-006` onward remain planned. Original code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). [Geist](crates/kit/resources/fonts/OFL.txt) is covered by SIL OFL 1.1. Bundled icons from [Lucide](crates/kit/resources/icons/LICENSE-lucide) are ISC-licensed. The [reference UI](tests/visual/LICENSE-shadcn) is MIT-licensed.

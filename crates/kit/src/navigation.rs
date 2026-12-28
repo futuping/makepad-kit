@@ -24,7 +24,7 @@ pub(crate) fn install(cx: &mut Cx) {
 
 // Both native and Kit controls have the concrete type Button. Use the script
 // prototype chain rather than a label, path, or application-specific ID.
-fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
+pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
     let Some(vm) = cx.script_vm.as_ref() else {
         return false;
     };

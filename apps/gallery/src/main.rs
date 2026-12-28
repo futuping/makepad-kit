@@ -33,6 +33,7 @@ script_mod! {
         width: Fill height: 42 flow: Right
         align: Align{y: 0.5}
     }
+    let SectionTitle = Heading{draw_text.text_style.font_size: 21.0}
     startup() do #(App::script_component(vm)){
         ui: Root{
             main_window := Window{
@@ -61,14 +62,17 @@ script_mod! {
                         Copy{text: "/"}
                         Copy{text: "Gallery"}
                         View{width: Fill height: 1}
+                        group_name := Copy{text: "Foundation & Actions"}
                         theme_toggle := KitButtonOutline{text: "Dark"}
                     }
                     Hairline{}
-                    ScrollXYView{
+                    gallery_scroll := ScrollXYView{
                         width: Fill height: Fill flow: Down align: Align{x: 0.5}
                         padding: Inset{top: 38 left: 20 right: 20 bottom: 32}
                         View{
                             width: 786 height: Fit flow: Down
+
+                            // Group 1: Foundation & Actions — K-004 Button (kept at M0 coordinates)
                             Heading{text: "Button" draw_text.text_style.font_size: 25.5}
                             View{height: 8 width: Fill}
                             Copy{text: "Choose a variant or size to inspect its Makepad script and test activation." draw_text.text_style.font_size: 12.0}
@@ -76,7 +80,7 @@ script_mod! {
                             TitleBar{
                                 Heading{text: "Variants"}
                                 View{width: Fill height: 1}
-                                Copy{text: "6 styles"}
+                                Copy{text: "Foundation & Actions · 6 styles"}
                             }
                             Box{
                                 ExampleRow{
@@ -112,26 +116,304 @@ script_mod! {
                                     }
                                 }
                             }
-                            View{height: 18 width: Fill}
+
+                            // Group 1: Foundation & Actions — K-005 IconButton
+                            View{height: 40 width: Fill}
+                            SectionTitle{text: "IconButton"}
+                            View{height: 6 width: Fill}
+                            Copy{text: "Square icon-only actions with explicit accessible names and non-overwriting tooltips." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
                             TitleBar{
+                                Heading{text: "Surface variants"}
+                                View{width: Fill height: 1}
+                                Copy{text: "icon-button/default · 5 styles"}
+                            }
+                            Box{
+                                ExampleRow{
+                                    spacing: 16
+                                    icon_default_btn := KitIconButton{
+                                        a11y_name: "Create item"
+                                        draw_icon.svg: mod.kit.icons.plus
+                                    }
+                                    icon_secondary_btn := KitIconButtonSecondary{
+                                        a11y_name: "Copy item"
+                                        draw_icon.svg: mod.kit.icons.copy
+                                    }
+                                    icon_outline_btn := KitIconButtonOutline{
+                                        a11y_name: "Open settings"
+                                        draw_icon.svg: mod.kit.icons.settings
+                                    }
+                                    icon_ghost_btn := KitIconButtonGhost{
+                                        a11y_name: "Close panel"
+                                        draw_icon.svg: mod.kit.icons.close
+                                    }
+                                    icon_destructive_btn := KitIconButtonDestructive{
+                                        a11y_name: "Delete item"
+                                        draw_icon.svg: mod.kit.icons.trash
+                                    }
+                                }
+                            }
+                            View{height: 14 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Sizes"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "24 · 28 · 32 · 36 px"}
+                                    }
+                                    Box{
+                                        ExampleRow{
+                                            spacing: 14
+                                            icon_xs_btn := KitIconButtonXs{
+                                                a11y_name: "Add tag"
+                                                draw_icon.svg: mod.kit.icons.plus
+                                            }
+                                            icon_sm_btn := KitIconButtonSm{
+                                                a11y_name: "Confirm edit"
+                                                draw_icon.svg: mod.kit.icons.check
+                                            }
+                                            icon_md_btn := KitIconButton{
+                                                a11y_name: "Next item"
+                                                draw_icon.svg: mod.kit.icons.chevron_right
+                                            }
+                                            icon_lg_btn := KitIconButtonLg{
+                                                a11y_name: "More info"
+                                                draw_icon.svg: mod.kit.icons.info
+                                            }
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 280 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Tooltip & Disabled"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "a11y name"}
+                                    }
+                                    Box{
+                                        ExampleRow{
+                                            spacing: 18
+                                            Tip{
+                                                text: "Shortcut: Cmd+K"
+                                                icon_tipped_btn := KitIconButtonOutline{
+                                                    a11y_name: "Search workspace"
+                                                    draw_icon.svg: mod.kit.icons.search
+                                                }
+                                            }
+                                            icon_disabled_btn := KitIconButton{
+                                                a11y_name: "Locked action"
+                                                enabled: false
+                                                draw_icon.svg: mod.kit.icons.plus
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Group 1: Foundation & Actions — K-001 Label
+                            View{height: 40 width: Fill}
+                            SectionTitle{text: "Label"}
+                            View{height: 6 width: Fill}
+                            Copy{text: "Geist typography with CJK fallback, shared typographic baselines and accessible single-line truncation." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
+                            TitleBar{
+                                Heading{text: "Hierarchy"}
+                                View{width: Fill height: 1}
+                                Copy{text: "label/default · 4 presets"}
+                            }
+                            Box{
+                                View{
+                                    width: Fill height: Fit flow: Right align: Align{y: 0.5}
+                                    padding: Inset{top: 24 bottom: 24 left: 24 right: 24} spacing: 28
+                                    label_title := KitLabelTitle{text: "Notifications"}
+                                    label_default := KitLabel{text: "Email address"}
+                                    label_muted := KitLabelMuted{text: "Used for workspace alerts."}
+                                    label_caption := KitLabelCaption{text: "Updated 2m ago"}
+                                }
+                            }
+                            View{height: 14 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Baseline consistency"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "EN · 中文 · mixed · empty"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: 84 flow: Right
+                                            align: Align{x: 0.0 y: 0.0}
+                                            padding: Inset{top: 34 left: 24 right: 24 bottom: 20}
+                                            spacing: 18
+                                            label_base_en := KitLabel{text: "Typography & Qgp"}
+                                            label_base_zh := KitLabel{text: "中文排版基线一致"}
+                                            label_base_mix := KitLabel{text: "Kit v0.1 混合"}
+                                            label_base_empty := KitLabel{text: ""}
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 266 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Single-line ellipsis"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "label/ellipsis"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: 84 flow: Down
+                                            padding: Inset{top: 20 left: 24 right: 24 bottom: 16}
+                                            spacing: 10
+                                            label_ellipsis_zh := KitLabel{
+                                                width: 210
+                                                max_lines: 1
+                                                text_overflow: TextOverflow.Ellipsis
+                                                text: "中文长标题在受限宽度容器内单行省略但无障碍语义树仍保留完整原文说明"
+                                            }
+                                            label_ellipsis_en := KitLabelMuted{
+                                                width: 210
+                                                max_lines: 1
+                                                text_overflow: TextOverflow.Ellipsis
+                                                text: "Long workspace heading truncated with an ellipsis while retaining its full accessible name"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Group 1: Foundation & Actions — K-002 Icon
+                            View{height: 40 width: Fill}
+                            SectionTitle{text: "Icon"}
+                            View{height: 6 width: Fill}
+                            Copy{width: Fill text: "24×24 Lucide stroke icons. Decorative icons hide from assistive trees; missing SVGs show a placeholder." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Sizes & Muted"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "icon/default · 12–20 px"}
+                                    }
+                                    Box{
+                                        ExampleRow{
+                                            spacing: 22
+                                            icon_xs := KitIconXs{draw_icon.svg: mod.kit.icons.search}
+                                            icon_sm := KitIconSm{draw_icon.svg: mod.kit.icons.search}
+                                            icon_default := KitIcon{draw_icon.svg: mod.kit.icons.search}
+                                            icon_lg := KitIconLg{draw_icon.svg: mod.kit.icons.search}
+                                            icon_muted := KitIconMuted{draw_icon.svg: mod.kit.icons.settings}
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 320 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Named & Missing fallback"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "icon/missing"}
+                                    }
+                                    Box{
+                                        ExampleRow{
+                                            spacing: 22
+                                            icon_named := KitIcon{
+                                                a11y_name: "Sync complete"
+                                                draw_icon.svg: mod.kit.icons.check
+                                            }
+                                            icon_missing_decorative := KitIcon{}
+                                            icon_missing_named := KitIconLg{
+                                                a11y_name: "Missing glyph"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Group 2: Layout & Containers — K-003 Divider
+                            View{height: 44 width: Fill}
+                            TitleBar{
+                                SectionTitle{text: "Divider"}
+                                View{width: Fill height: 1}
+                                Copy{text: "Layout & Containers · divider/default"}
+                            }
+                            Copy{text: "Device-pixel-snapped 1px separators across horizontal, labelled and vertical flex containers." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{Heading{text: "Horizontal & Labelled"}}
+                                    Box{
+                                        View{
+                                            width: Fill height: 120 flow: Down
+                                            padding: Inset{top: 18 bottom: 18 left: 24 right: 24}
+                                            spacing: 12
+                                            KitLabel{text: "Workspace general"}
+                                            divider_horizontal := KitDivider{}
+                                            KitLabelMuted{text: "Continue with another method"}
+                                            divider_labelled := KitDivider{text: "OR · 或"}
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 300 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Vertical"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "divider/vertical"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: 120 flow: Right
+                                            align: Align{x: 0.5 y: 0.5}
+                                            padding: Inset{top: 36 bottom: 36 left: 20 right: 20}
+                                            spacing: 16
+                                            KitLabel{text: "Overview"}
+                                            divider_vertical_a := KitDividerVertical{}
+                                            KitLabel{text: "Tokens"}
+                                            divider_vertical_b := KitDividerVertical{}
+                                            KitLabelMuted{text: "125%"}
+                                        }
+                                    }
+                                }
+                            }
+                            View{height: 12 width: Fill}
+                        }
+                    }
+                    Hairline{}
+                    View{
+                        width: Fill height: Fit flow: Down align: Align{x: 0.5}
+                        padding: Inset{top: 10 bottom: 14 left: 20 right: 20}
+                        View{
+                            width: 786 height: Fit flow: Down
+                            View{
+                                width: Fill height: 28 flow: Right align: Align{y: 0.5}
                                 Heading{text: "Inspector"}
                                 View{width: Fill height: 1}
                                 story_id := Copy{text: "button/default"}
                             }
                             Box{
                                 View{
-                                    width: Fill height: 68 flow: Right padding: Inset{left: 22 right: 18}
-                                    align: Align{y: 0.5}
+                                    width: Fill height: 52 flow: Right padding: Inset{left: 22 right: 18}
+                                    spacing: 10 align: Align{y: 0.5}
                                     snippet := Copy{
+                                        width: Fill
+                                        max_lines: 1
+                                        text_overflow: TextOverflow.Ellipsis
                                         text: "KitButton{}"
                                         draw_text +: {color: p.foreground text_style: theme.font_code{font_size: 10.5}}
                                     }
-                                    View{width: Fill height: 1}
+                                    next_story := KitButtonGhost{text: "Next story"}
                                     copy_code := KitButtonOutline{text: "Copy code"}
                                 }
                                 Hairline{}
                                 View{
-                                    width: Fill height: 54 flow: Right padding: Inset{left: 22 right: 18}
+                                    width: Fill height: 44 flow: Right padding: Inset{left: 22 right: 18}
                                     spacing: 16 align: Align{y: 0.5}
                                     Copy{text: "Last click"}
                                     activity := Copy{text: "No events" draw_text.color: p.foreground}
@@ -139,10 +421,9 @@ script_mod! {
                                     reset := KitButtonGhost{text: "Reset"}
                                 }
                             }
-                            View{height: 22 width: Fill}
-                            Copy{text: "Use Tab to move focus. Press Space or Enter to activate a button."}
                         }
                     }
+                    layers := OverlayLayers{}
                 }
             }
         }
@@ -161,6 +442,9 @@ pub struct App {
 impl App {
     fn update(&self, cx: &mut Cx) {
         let sample = &STORIES[self.current];
+        self.ui
+            .label(cx, ids!(group_name))
+            .set_text(cx, sample.group.title());
         self.ui.label(cx, ids!(story_id)).set_text(cx, sample.id);
         self.ui
             .label(cx, ids!(snippet))
@@ -196,17 +480,24 @@ impl MatchEvent for App {
             };
             set_base_theme(cx, next);
             cx.request_style_reload();
+        } else if self.ui.button(cx, ids!(next_story)).clicked(actions) {
+            self.current = (self.current + 1) % STORIES.len();
+            self.update(cx);
         } else if self.ui.button(cx, ids!(copy_code)).clicked(actions) {
             cx.copy_to_clipboard(&STORIES[self.current].snippet());
             self.ui.button(cx, ids!(copy_code)).set_text(cx, "Copied");
         } else if self.ui.button(cx, ids!(reset)).clicked(actions) {
             self.current = 0;
             self.clicks = 0;
+            self.ui
+                .view(cx, ids!(gallery_scroll))
+                .set_scroll_pos(cx, dvec2(0.0, 0.0));
             self.update(cx);
-        } else if let Some(index) = STORIES
-            .iter()
-            .position(|story| self.ui.button(cx, story.widget).clicked(actions))
-        {
+        } else if let Some(index) = STORIES.iter().position(|story| {
+            story
+                .widget
+                .is_some_and(|widget| self.ui.button(cx, widget).clicked(actions))
+        }) {
             self.current = index;
             self.clicks += 1;
             self.update(cx);

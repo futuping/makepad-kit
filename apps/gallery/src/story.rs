@@ -1,129 +1,645 @@
-//! Metadata shared by the live example, event log and snippet inspector.
+//! Metadata shared by the live Gallery groups, event log and snippet inspector.
 use makepad_kit::prelude::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoryGroup {
+    FoundationAndActions,
+    LayoutAndContainers,
+}
+
+impl StoryGroup {
+    #[cfg(test)]
+    pub const ALL: [Self; 2] = [Self::FoundationAndActions, Self::LayoutAndContainers];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::FoundationAndActions => "Foundation & Actions",
+            Self::LayoutAndContainers => "Layout & Containers",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum StoryKind {
+    Button {
+        variant: ButtonVariant,
+        size: ButtonSize,
+        enabled: bool,
+    },
+    IconButton {
+        variant: IconButtonVariant,
+        size: IconButtonSize,
+        icon: &'static str,
+        tipped: Option<&'static str>,
+        enabled: bool,
+    },
+    Label {
+        variant: LabelVariant,
+        extra: &'static str,
+    },
+    Icon {
+        size: IconSize,
+        muted: bool,
+        icon: Option<&'static str>,
+        a11y_name: Option<&'static str>,
+    },
+    Divider {
+        orientation: DividerOrientation,
+        caption: &'static str,
+    },
+}
+
 pub struct Story {
-    pub widget: &'static [LiveId],
+    pub widget: Option<&'static [LiveId]>,
+    pub group: StoryGroup,
     pub id: &'static str,
     pub label: &'static str,
-    pub variant: ButtonVariant,
-    pub size: ButtonSize,
-    pub enabled: bool,
+    pub kind: StoryKind,
 }
 
 impl Story {
-    const fn standard(
+    const fn button(
         widget: &'static [LiveId],
         id: &'static str,
         label: &'static str,
         variant: ButtonVariant,
     ) -> Self {
         Self {
-            enabled: true,
-            widget,
+            widget: Some(widget),
+            group: StoryGroup::FoundationAndActions,
             id,
             label,
-            variant,
-            size: ButtonSize::Default,
+            kind: StoryKind::Button {
+                variant,
+                size: ButtonSize::Default,
+                enabled: true,
+            },
         }
     }
-    const fn sized(
+
+    const fn button_sized(
         widget: &'static [LiveId],
         id: &'static str,
         label: &'static str,
         size: ButtonSize,
     ) -> Self {
         Self {
-            enabled: true,
-            widget,
+            widget: Some(widget),
+            group: StoryGroup::FoundationAndActions,
             id,
             label,
-            variant: ButtonVariant::Default,
-            size,
+            kind: StoryKind::Button {
+                variant: ButtonVariant::Default,
+                size,
+                enabled: true,
+            },
         }
     }
+
+    const fn icon_button(
+        widget: &'static [LiveId],
+        id: &'static str,
+        label: &'static str,
+        variant: IconButtonVariant,
+        icon: &'static str,
+    ) -> Self {
+        Self {
+            widget: Some(widget),
+            group: StoryGroup::FoundationAndActions,
+            id,
+            label,
+            kind: StoryKind::IconButton {
+                variant,
+                size: IconButtonSize::Default,
+                icon,
+                tipped: None,
+                enabled: true,
+            },
+        }
+    }
+
+    const fn icon_button_sized(
+        widget: &'static [LiveId],
+        id: &'static str,
+        label: &'static str,
+        size: IconButtonSize,
+        icon: &'static str,
+    ) -> Self {
+        Self {
+            widget: Some(widget),
+            group: StoryGroup::FoundationAndActions,
+            id,
+            label,
+            kind: StoryKind::IconButton {
+                variant: IconButtonVariant::Default,
+                size,
+                icon,
+                tipped: None,
+                enabled: true,
+            },
+        }
+    }
+
+    #[cfg(test)]
+    pub const fn enabled(&self) -> bool {
+        match self.kind {
+            StoryKind::Button { enabled, .. } | StoryKind::IconButton { enabled, .. } => enabled,
+            StoryKind::Label { .. } | StoryKind::Icon { .. } | StoryKind::Divider { .. } => true,
+        }
+    }
+
     pub fn snippet(&self) -> String {
-        let template = match self.size {
-            ButtonSize::ExtraSmall => "KitButtonXs",
-            ButtonSize::Small => "KitButtonSm",
-            ButtonSize::Default => self.variant.template(),
-            ButtonSize::Large => "KitButtonLg",
-        };
-        let state = if self.enabled { "" } else { " enabled: false" };
-        format!(r#"{}{{ text: "{}"{} }}"#, template, self.label, state)
+        match self.kind {
+            StoryKind::Button {
+                variant,
+                size,
+                enabled,
+            } => {
+                let template = match size {
+                    ButtonSize::ExtraSmall => "KitButtonXs",
+                    ButtonSize::Small => "KitButtonSm",
+                    ButtonSize::Default => variant.template(),
+                    ButtonSize::Large => "KitButtonLg",
+                };
+                let state = if enabled { "" } else { " enabled: false" };
+                format!(r#"{}{{ text: "{}"{} }}"#, template, self.label, state)
+            }
+            StoryKind::IconButton {
+                variant,
+                size,
+                icon,
+                tipped,
+                enabled,
+            } => {
+                let template = match size {
+                    IconButtonSize::Default => variant.template(),
+                    other => other.template(),
+                };
+                let state = if enabled { "" } else { " enabled: false" };
+                let inner = format!(
+                    r#"{}{{ a11y_name: "{}" draw_icon.svg: mod.kit.icons.{}{} }}"#,
+                    template, self.label, icon, state
+                );
+                if let Some(tip) = tipped {
+                    format!(r#"Tip{{ text: "{tip}" {inner} }}"#)
+                } else {
+                    inner
+                }
+            }
+            StoryKind::Label { variant, extra } => {
+                let suffix = if extra.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {extra}")
+                };
+                format!(
+                    r#"{}{{ text: "{}"{} }}"#,
+                    variant.template(),
+                    self.label,
+                    suffix
+                )
+            }
+            StoryKind::Icon {
+                size,
+                muted,
+                icon,
+                a11y_name,
+            } => {
+                let template = if muted {
+                    "KitIconMuted"
+                } else {
+                    size.template()
+                };
+                let mut fields = Vec::new();
+                if let Some(name) = a11y_name {
+                    fields.push(format!(r#"a11y_name: "{name}""#));
+                }
+                if let Some(icon) = icon {
+                    fields.push(format!("draw_icon.svg: mod.kit.icons.{icon}"));
+                }
+                if fields.is_empty() {
+                    format!("{template}{{}}")
+                } else {
+                    format!("{template}{{ {} }}", fields.join(" "))
+                }
+            }
+            StoryKind::Divider {
+                orientation,
+                caption,
+            } => {
+                let template = orientation.template();
+                if caption.is_empty() {
+                    format!("{template}{{}}")
+                } else {
+                    format!(r#"{template}{{ text: "{caption}" }}"#)
+                }
+            }
+        }
     }
 }
 
 pub const STORIES: &[Story] = &[
-    Story::standard(
+    // K-004 Button (Foundation & Actions)
+    Story::button(
         ids!(default_btn),
         "button/default",
         "Default",
         ButtonVariant::Default,
     ),
-    Story::standard(
+    Story::button(
         ids!(secondary_btn),
         "button/secondary",
         "Secondary",
         ButtonVariant::Secondary,
     ),
-    Story::standard(
+    Story::button(
         ids!(outline_btn),
         "button/outline",
         "Outline",
         ButtonVariant::Outline,
     ),
-    Story::standard(
+    Story::button(
         ids!(ghost_btn),
         "button/ghost",
         "Ghost",
         ButtonVariant::Ghost,
     ),
-    Story::standard(
+    Story::button(
         ids!(destructive_btn),
         "button/destructive",
         "Destructive",
         ButtonVariant::Destructive,
     ),
-    Story::standard(ids!(link_btn), "button/link", "Link", ButtonVariant::Link),
-    Story::sized(
+    Story::button(ids!(link_btn), "button/link", "Link", ButtonVariant::Link),
+    Story::button_sized(
         ids!(xs_btn),
         "button/xs",
         "Extra Small",
         ButtonSize::ExtraSmall,
     ),
-    Story::sized(ids!(sm_btn), "button/sm", "Small", ButtonSize::Small),
-    Story::sized(ids!(md_btn), "button/md", "Medium", ButtonSize::Default),
-    Story::sized(ids!(lg_btn), "button/lg", "Large", ButtonSize::Large),
-    // Listen to this example too, so a disabled activation would fail the UI check.
+    Story::button_sized(ids!(sm_btn), "button/sm", "Small", ButtonSize::Small),
+    Story::button_sized(ids!(md_btn), "button/md", "Medium", ButtonSize::Default),
+    Story::button_sized(ids!(lg_btn), "button/lg", "Large", ButtonSize::Large),
+    // Listen to disabled controls too, so an accidental activation fails UI checks.
     Story {
-        enabled: false,
-        ..Story::standard(
-            ids!(disabled_btn),
-            "button/disabled",
-            "Disabled",
-            ButtonVariant::Default,
-        )
+        widget: Some(ids!(disabled_btn)),
+        group: StoryGroup::FoundationAndActions,
+        id: "button/disabled",
+        label: "Disabled",
+        kind: StoryKind::Button {
+            variant: ButtonVariant::Default,
+            size: ButtonSize::Default,
+            enabled: false,
+        },
+    },
+    // K-005 IconButton (Foundation & Actions)
+    Story::icon_button(
+        ids!(icon_default_btn),
+        "icon-button/default",
+        "Create item",
+        IconButtonVariant::Default,
+        "plus",
+    ),
+    Story::icon_button(
+        ids!(icon_secondary_btn),
+        "icon-button/secondary",
+        "Copy item",
+        IconButtonVariant::Secondary,
+        "copy",
+    ),
+    Story::icon_button(
+        ids!(icon_outline_btn),
+        "icon-button/outline",
+        "Open settings",
+        IconButtonVariant::Outline,
+        "settings",
+    ),
+    Story::icon_button(
+        ids!(icon_ghost_btn),
+        "icon-button/ghost",
+        "Close panel",
+        IconButtonVariant::Ghost,
+        "close",
+    ),
+    Story::icon_button(
+        ids!(icon_destructive_btn),
+        "icon-button/destructive",
+        "Delete item",
+        IconButtonVariant::Destructive,
+        "trash",
+    ),
+    Story::icon_button_sized(
+        ids!(icon_xs_btn),
+        "icon-button/xs",
+        "Add tag",
+        IconButtonSize::ExtraSmall,
+        "plus",
+    ),
+    Story::icon_button_sized(
+        ids!(icon_sm_btn),
+        "icon-button/sm",
+        "Confirm edit",
+        IconButtonSize::Small,
+        "check",
+    ),
+    Story::icon_button_sized(
+        ids!(icon_md_btn),
+        "icon-button/md",
+        "Next item",
+        IconButtonSize::Default,
+        "chevron_right",
+    ),
+    Story::icon_button_sized(
+        ids!(icon_lg_btn),
+        "icon-button/lg",
+        "More info",
+        IconButtonSize::Large,
+        "info",
+    ),
+    Story {
+        widget: Some(ids!(icon_tipped_btn)),
+        group: StoryGroup::FoundationAndActions,
+        id: "icon-button/tipped",
+        label: "Search workspace",
+        kind: StoryKind::IconButton {
+            variant: IconButtonVariant::Outline,
+            size: IconButtonSize::Default,
+            icon: "search",
+            tipped: Some("Shortcut: Cmd+K"),
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(icon_disabled_btn)),
+        group: StoryGroup::FoundationAndActions,
+        id: "icon-button/disabled",
+        label: "Locked action",
+        kind: StoryKind::IconButton {
+            variant: IconButtonVariant::Default,
+            size: IconButtonSize::Default,
+            icon: "plus",
+            tipped: None,
+            enabled: false,
+        },
+    },
+    // K-001 Label (Foundation & Actions)
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "label/default",
+        label: "Email address",
+        kind: StoryKind::Label {
+            variant: LabelVariant::Default,
+            extra: "",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "label/muted",
+        label: "Used for workspace alerts.",
+        kind: StoryKind::Label {
+            variant: LabelVariant::Muted,
+            extra: "",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "label/caption",
+        label: "Updated 2m ago",
+        kind: StoryKind::Label {
+            variant: LabelVariant::Caption,
+            extra: "",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "label/title",
+        label: "Notifications",
+        kind: StoryKind::Label {
+            variant: LabelVariant::Title,
+            extra: "",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "label/baseline",
+        label: "中文排版基线一致",
+        kind: StoryKind::Label {
+            variant: LabelVariant::Default,
+            extra: "",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "label/ellipsis",
+        label: "中文长标题在受限宽度容器内单行省略但无障碍语义树仍保留完整原文说明",
+        kind: StoryKind::Label {
+            variant: LabelVariant::Default,
+            extra: "width: 210 max_lines: 1 text_overflow: TextOverflow.Ellipsis",
+        },
+    },
+    // K-002 Icon (Foundation & Actions)
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/default",
+        label: "Decorative search icon",
+        kind: StoryKind::Icon {
+            size: IconSize::Default,
+            muted: false,
+            icon: Some("search"),
+            a11y_name: None,
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/muted",
+        label: "Muted settings icon",
+        kind: StoryKind::Icon {
+            size: IconSize::Default,
+            muted: true,
+            icon: Some("settings"),
+            a11y_name: None,
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/xs",
+        label: "12px icon",
+        kind: StoryKind::Icon {
+            size: IconSize::ExtraSmall,
+            muted: false,
+            icon: Some("search"),
+            a11y_name: None,
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/sm",
+        label: "14px icon",
+        kind: StoryKind::Icon {
+            size: IconSize::Small,
+            muted: false,
+            icon: Some("search"),
+            a11y_name: None,
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/lg",
+        label: "20px icon",
+        kind: StoryKind::Icon {
+            size: IconSize::Large,
+            muted: false,
+            icon: Some("search"),
+            a11y_name: None,
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/named",
+        label: "Sync complete",
+        kind: StoryKind::Icon {
+            size: IconSize::Default,
+            muted: false,
+            icon: Some("check"),
+            a11y_name: Some("Sync complete"),
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::FoundationAndActions,
+        id: "icon/missing",
+        label: "Missing glyph",
+        kind: StoryKind::Icon {
+            size: IconSize::Large,
+            muted: false,
+            icon: None,
+            a11y_name: Some("Missing glyph"),
+        },
+    },
+    // K-003 Divider (Layout & Containers)
+    Story {
+        widget: None,
+        group: StoryGroup::LayoutAndContainers,
+        id: "divider/default",
+        label: "Horizontal separator",
+        kind: StoryKind::Divider {
+            orientation: DividerOrientation::Horizontal,
+            caption: "",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::LayoutAndContainers,
+        id: "divider/labelled",
+        label: "Labelled separator",
+        kind: StoryKind::Divider {
+            orientation: DividerOrientation::Horizontal,
+            caption: "OR · 或",
+        },
+    },
+    Story {
+        widget: None,
+        group: StoryGroup::LayoutAndContainers,
+        id: "divider/vertical",
+        label: "Vertical separator",
+        kind: StoryKind::Divider {
+            orientation: DividerOrientation::Vertical,
+            caption: "",
+        },
     },
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
     #[test]
     fn unique_story_ids_and_complete_variant_coverage() {
-        let mut ids = std::collections::HashSet::new();
-        let mut widgets = std::collections::HashSet::new();
+        let mut ids = HashSet::new();
+        let mut widgets = HashSet::new();
         for story in STORIES {
-            assert!(ids.insert(story.id));
-            assert!(widgets.insert(story.widget));
-            assert_eq!(story.snippet().contains("enabled: false"), !story.enabled);
-            assert!(story.snippet().contains(story.label));
+            assert!(ids.insert(story.id), "duplicate story id: {}", story.id);
+            assert!(story.id.contains('/'), "invalid story id: {}", story.id);
+            if let Some(widget) = story.widget {
+                assert!(
+                    widgets.insert(widget),
+                    "duplicate widget binding: {}",
+                    story.id
+                );
+            }
+            assert_eq!(
+                story.snippet().contains("enabled: false"),
+                !story.enabled(),
+                "disabled snippet mismatch for {}",
+                story.id
+            );
+        }
+        for required in [
+            "label/default",
+            "icon/default",
+            "divider/default",
+            "button/default",
+            "icon-button/default",
+        ] {
+            assert!(ids.contains(required), "missing default story {required}");
+        }
+        for group in StoryGroup::ALL {
+            assert!(STORIES.iter().any(|s| s.group == group));
         }
         for v in ButtonVariant::ALL {
-            assert!(STORIES.iter().any(|s| s.variant == v));
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Button { variant, .. } if variant == v
+            )));
         }
-        for s in ButtonSize::ALL {
-            assert!(STORIES.iter().any(|story| story.size == s));
+        for sz in ButtonSize::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Button { size, .. } if size == sz
+            )));
+        }
+        for v in IconButtonVariant::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::IconButton { variant, .. } if variant == v
+            )));
+        }
+        for sz in IconButtonSize::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::IconButton { size, .. } if size == sz
+            )));
+        }
+        for v in LabelVariant::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Label { variant, .. } if variant == v
+            )));
+        }
+        for sz in IconSize::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Icon { size, muted: false, .. } if size == sz
+            )));
+        }
+        for o in DividerOrientation::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Divider { orientation, .. } if orientation == o
+            )));
         }
     }
 }

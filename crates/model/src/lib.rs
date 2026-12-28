@@ -2,6 +2,98 @@
 //! Hover, key focus, pointer capture and activation belong to Makepad.
 #![forbid(unsafe_code)]
 
+/// Typography presets for `KitLabel`, aligned with shadcn/ui Base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LabelVariant {
+    #[default]
+    Default,
+    Muted,
+    Caption,
+    Title,
+}
+
+/// Logical typography metrics before Makepad's 0.75 pt/px conversion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LabelMetrics {
+    pub font_px: f32,
+    pub weight: u16,
+}
+
+impl LabelVariant {
+    pub const ALL: [Self; 4] = [Self::Default, Self::Muted, Self::Caption, Self::Title];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Default => "KitLabel",
+            Self::Muted => "KitLabelMuted",
+            Self::Caption => "KitLabelCaption",
+            Self::Title => "KitLabelTitle",
+        }
+    }
+
+    pub const fn metrics(self) -> LabelMetrics {
+        let (font_px, weight) = match self {
+            Self::Default => (14.0, 500),
+            Self::Muted => (14.0, 400),
+            Self::Caption => (12.0, 400),
+            Self::Title => (16.0, 600),
+        };
+        LabelMetrics { font_px, weight }
+    }
+}
+
+/// Square logical pixel presets for `KitIcon`, matching Lucide / shadcn scales.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconSize {
+    ExtraSmall,
+    Small,
+    #[default]
+    Default,
+    Large,
+}
+
+impl IconSize {
+    pub const ALL: [Self; 4] = [Self::ExtraSmall, Self::Small, Self::Default, Self::Large];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::ExtraSmall => "KitIconXs",
+            Self::Small => "KitIconSm",
+            Self::Default => "KitIcon",
+            Self::Large => "KitIconLg",
+        }
+    }
+
+    pub const fn px(self) -> u8 {
+        match self {
+            Self::ExtraSmall => 12,
+            Self::Small => 14,
+            Self::Default => 16,
+            Self::Large => 20,
+        }
+    }
+}
+
+/// Orientation presets for `KitDivider` (`1px` logical hairline).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DividerOrientation {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+impl DividerOrientation {
+    pub const THICKNESS_PX: u8 = 1;
+    pub const ALL: [Self; 2] = [Self::Horizontal, Self::Vertical];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Horizontal => "KitDivider",
+            Self::Vertical => "KitDividerVertical",
+        }
+    }
+}
+
 /// The six text button recipes, in gallery order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ButtonVariant {
@@ -74,20 +166,107 @@ impl ButtonSize {
     }
 }
 
+/// Surface recipes for square icon-only buttons (`size="icon*"` in shadcn/ui Base).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconButtonVariant {
+    #[default]
+    Default,
+    Secondary,
+    Outline,
+    Ghost,
+    Destructive,
+}
+
+impl IconButtonVariant {
+    pub const ALL: [Self; 5] = [
+        Self::Default,
+        Self::Secondary,
+        Self::Outline,
+        Self::Ghost,
+        Self::Destructive,
+    ];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Default => "KitIconButton",
+            Self::Secondary => "KitIconButtonSecondary",
+            Self::Outline => "KitIconButtonOutline",
+            Self::Ghost => "KitIconButtonGhost",
+            Self::Destructive => "KitIconButtonDestructive",
+        }
+    }
+}
+
+/// Square CSS border-box dimensions and inner icon side in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IconButtonMetrics {
+    pub side: u8,
+    pub radius: u8,
+    pub icon_px: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum IconButtonSize {
+    ExtraSmall,
+    Small,
+    #[default]
+    Default,
+    Large,
+}
+
+impl IconButtonSize {
+    pub const ALL: [Self; 4] = [Self::ExtraSmall, Self::Small, Self::Default, Self::Large];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::ExtraSmall => "KitIconButtonXs",
+            Self::Small => "KitIconButtonSm",
+            Self::Default => "KitIconButton",
+            Self::Large => "KitIconButtonLg",
+        }
+    }
+
+    pub const fn metrics(self) -> IconButtonMetrics {
+        let (side, radius, icon_px) = match self {
+            Self::ExtraSmall => (24, 8, 12),
+            Self::Small => (28, 8, 16),
+            Self::Default => (32, 10, 16),
+            Self::Large => (36, 10, 16),
+        };
+        IconButtonMetrics {
+            side,
+            radius,
+            icon_px,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
     #[test]
     fn templates_are_unique_and_namespaced() {
-        let names = ButtonVariant::ALL.map(ButtonVariant::template);
-        assert!(names.iter().all(|n| n.starts_with("KitButton")));
-        assert_eq!(
-            names
-                .into_iter()
-                .collect::<std::collections::HashSet<_>>()
-                .len(),
-            names.len()
-        );
+        let button = ButtonVariant::ALL.map(ButtonVariant::template);
+        assert!(button.iter().all(|n| n.starts_with("KitButton")));
+        assert_eq!(button.into_iter().collect::<HashSet<_>>().len(), 6);
+
+        let label = LabelVariant::ALL.map(LabelVariant::template);
+        assert!(label.iter().all(|n| n.starts_with("KitLabel")));
+        assert_eq!(label.into_iter().collect::<HashSet<_>>().len(), 4);
+
+        let icon = IconSize::ALL.map(IconSize::template);
+        assert!(icon.iter().all(|n| n.starts_with("KitIcon")));
+        assert_eq!(icon.into_iter().collect::<HashSet<_>>().len(), 4);
+
+        let divider = DividerOrientation::ALL.map(DividerOrientation::template);
+        assert!(divider.iter().all(|n| n.starts_with("KitDivider")));
+        assert_eq!(divider.into_iter().collect::<HashSet<_>>().len(), 2);
+
+        let icon_button = IconButtonVariant::ALL.map(IconButtonVariant::template);
+        assert!(icon_button.iter().all(|n| n.starts_with("KitIconButton")));
+        assert_eq!(icon_button.into_iter().collect::<HashSet<_>>().len(), 5);
     }
 
     #[test]
@@ -96,5 +275,20 @@ mod tests {
         assert!(sizes.windows(2).all(|w| w[0].height < w[1].height));
         assert_eq!(ButtonSize::default().metrics().height, 32);
         assert!(sizes.iter().all(|s| 2 * s.radius <= s.height));
+
+        let icon_sizes = IconSize::ALL.map(IconSize::px);
+        assert!(icon_sizes.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(IconSize::default().px(), 16);
+
+        let icon_buttons = IconButtonSize::ALL.map(IconButtonSize::metrics);
+        assert!(icon_buttons.windows(2).all(|w| w[0].side < w[1].side));
+        for (btn, icon_btn) in sizes.iter().zip(icon_buttons.iter()) {
+            assert_eq!(btn.height, icon_btn.side);
+            assert_eq!(btn.radius, icon_btn.radius);
+            assert!(icon_btn.icon_px < icon_btn.side);
+        }
+
+        assert_eq!(LabelVariant::default().metrics().font_px, 14.0);
+        assert_eq!(DividerOrientation::THICKNESS_PX, 1);
     }
 }

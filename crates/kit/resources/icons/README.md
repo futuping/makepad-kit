@@ -1,0 +1,19 @@
+# Bundled Lucide Icons
+
+These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/lucide) (`stroke-width="2"`, round caps and joins), the same icon set used by [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button). They are distributed under the [ISC License](LICENSE-lucide).
+
+| Handle (`mod.kit.icons.*`) | File | Lucide name |
+|---|---|---|
+| `mod.kit.icons.plus` | `plus.svg` | `plus` |
+| `mod.kit.icons.check` | `check.svg` | `check` |
+| `mod.kit.icons.chevron_right` | `chevron-right.svg` | `chevron-right` |
+| `mod.kit.icons.search` | `search.svg` | `search` |
+| `mod.kit.icons.settings` | `settings.svg` | `settings` |
+| `mod.kit.icons.trash` | `trash.svg` | `trash-2` |
+| `mod.kit.icons.close` | `x.svg` | `x` |
+| `mod.kit.icons.copy` | `copy.svg` | `copy` |
+| `mod.kit.icons.info` | `info.svg` | `info` |
+
+## ViewBox framing note
+
+Makepad's `DrawSvg` normalizes geometry by its computed shape bounding box rather than the `<svg viewBox>` alone. Each bundled file therefore includes a non-rendering `<rect width="24" height="24" fill="none" stroke="none"/>` so narrow or compact marks (such as `chevron-right` or `check`) preserve Lucide's 24×24 optical padding and consistent stroke weight across `12px`, `14px`, `16px` and `20px` slots.

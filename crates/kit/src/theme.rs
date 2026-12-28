@@ -14,6 +14,7 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     foreground: #x000000
                     muted: #x737373
                     border: #xe5e5e5
+                    separator: #xe5e5e5
                     ring: #xa1a1a1
                     halo: #xa1a1a180
                     ghost_hover: #xf5f5f5
@@ -44,6 +45,7 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     foreground: vec4(0.980254,0.980263,0.980195,1.0)
                     muted: #xa1a1a1
                     border: #x292929
+                    separator: vec4(1.0,1.0,1.0,0.10)
                     ring: #x737373
                     halo: #x73737380
                     ghost_hover: #x26262680

@@ -1,6 +1,6 @@
 """Exercise native windows using the matching Makepad Remote CLI.
 
-Run all three scenarios with direnv exec . scripts/check-ui.
+Run all UI scenarios with direnv exec . scripts/check-ui.
 Images, semantic snapshots and stderr go in a fresh target/scenarios directory.
 """
 
@@ -25,6 +25,18 @@ SIZES = {
     "Medium": ("md", 32, "KitButton"),
     "Large": ("lg", 36, "KitButtonLg"),
 }
+ICON_BUTTONS = (
+    "Create item",
+    "Copy item",
+    "Open settings",
+    "Close panel",
+    "Delete item",
+    "Add tag",
+    "Confirm edit",
+    "Next item",
+    "More info",
+    "Search workspace",
+)
 
 
 def wait_for_socket(proc, log):
@@ -78,6 +90,7 @@ def exercise(socket, output, scenario):
             n["path"].split(".")[-1]: n["name"] for n in nodes() if n["role"] == "static_text"
         }
         expected = {
+            "group_name": "Foundation & Actions",
             "activity": f"{label} · {count}" if count else "No events",
             "story_id": f"button/{story}",
             "snippet": f'{template}{{ text: "{label}" }}',
@@ -99,6 +112,8 @@ def exercise(socket, output, scenario):
         selected = [n for n in nodes() if "focused" in n["states"]]
         if len(selected) > 1 or any("disabled" in n["states"] for n in selected):
             raise AssertionError(f"Invalid focus target: {selected}")
+        if selected and selected[0]["role"] != "button":
+            raise AssertionError(f"Non-button received focus: {selected}")
         return selected[0]["name"] if selected else None
 
     def traverse(expected, reverse=False):
@@ -142,9 +157,50 @@ def exercise(socket, output, scenario):
         if not any(n["name"] == "Pressed Continue" for n in nodes()):
             raise AssertionError("Re-enabled button lost its normal action")
 
+    def inspect_catalog():
+        seen_ids = set()
+        seen_groups = set()
+        for _ in range(38):
+            click("Next story")
+            settle()
+            labels = {
+                n["path"].split(".")[-1]: n["name"]
+                for n in nodes()
+                if n["role"] == "static_text"
+            }
+            seen_ids.add(labels.get("story_id"))
+            seen_groups.add(labels.get("group_name"))
+        for required in (
+            "button/default",
+            "icon-button/default",
+            "icon-button/tipped",
+            "label/default",
+            "label/baseline",
+            "label/ellipsis",
+            "icon/default",
+            "icon/missing",
+            "divider/default",
+            "divider/vertical",
+        ):
+            if required not in seen_ids:
+                raise AssertionError(f"Inspector catalog missed {required}: {seen_ids}")
+        if seen_groups != {"Foundation & Actions", "Layout & Containers"}:
+            raise AssertionError(f"Unexpected story groups: {seen_groups}")
+        click("Reset")
+        inspect()
+
     def tab_ring():
         # Start at a real, pointer-focused button. Assert focus rather than
-        # relying on click counts: a disabled Button used to accept Tab only.
+        # relying on click counts: a disabled Button or IconButton must never focus.
+        expected_stops = {
+            *VARIANTS,
+            *SIZES,
+            *ICON_BUTTONS,
+            "Next story",
+            "Reset",
+            "Copy code",
+            "Dark",
+        }
         click("Link")
         settle()
         if "focused" not in button("Link")["states"]:
@@ -152,7 +208,7 @@ def exercise(socket, output, scenario):
         for reverse in (False, True):
             seen = set()
             order = []
-            for _ in range(len(VARIANTS) + len(SIZES) + 4):
+            for _ in range(len(expected_stops) + 2):
                 press("Tab", reverse)
                 current = focus()
                 if current is None:
@@ -163,8 +219,10 @@ def exercise(socket, output, scenario):
                 order.append(current)
                 if current == "Link":
                     break
-            if seen != {*VARIANTS, *SIZES, "Reset", "Copy code", "Dark"}:
-                raise AssertionError(f"Unexpected navigation cycle: {order}")
+            if seen != expected_stops:
+                raise AssertionError(
+                    f"Unexpected navigation cycle (diff={seen ^ expected_stops}): {order}"
+                )
             if not reverse:
                 forward = order
             elif order != list(reversed(forward[:-1])) + ["Link"]:
@@ -185,7 +243,12 @@ def exercise(socket, output, scenario):
         # A virtual clock sometimes needs its first tick to populate the tree.
         try:
             remote("step", "frames=2", "wait_loads=1")
-            path = {"button": "default_btn", "navigation": "original", "captions": "save"}[scenario]
+            path = {
+                "button": "default_btn",
+                "gallery-full": "default_btn",
+                "navigation": "original",
+                "captions": "save",
+            }[scenario]
             remote("ui", "wait", f"q=path={path}", "timeout_ms=750", "json=1")
             break
         except RuntimeError as error:
@@ -198,6 +261,13 @@ def exercise(socket, output, scenario):
         settle()
         capture("light")
         click("Toggle theme")
+        settle()
+        capture("dark")
+        return
+    if scenario == "gallery-full":
+        settle()
+        capture("light")
+        click("Dark")
         settle()
         capture("dark")
         return
@@ -236,6 +306,8 @@ def exercise(socket, output, scenario):
         inspect("Default", count)
     if "disabled" not in button("Disabled")["states"]:
         raise AssertionError("Disabled example is missing disabled semantics")
+    if "disabled" not in button("Locked action")["states"]:
+        raise AssertionError("Disabled IconButton is missing disabled semantics")
     click("Disabled")
     inspect("Default", 3)
     for count, name in enumerate((*VARIANTS[1:], *SIZES), start=4):
@@ -249,13 +321,15 @@ def exercise(socket, output, scenario):
     inspect("Large", 12)
     click("Reset")
     inspect()
+    inspect_catalog()
     click("Outline")
     inspect("Outline", 1)
     tab_ring()
 
 
-def main(scenario="button"):
-    app = GALLERY if scenario == "button" else TARGET / "debug/examples" / scenario
+def main(scenario="button", window=None):
+    is_gallery = scenario in ("button", "gallery-full")
+    app = GALLERY if is_gallery else TARGET / "debug/examples" / scenario
     for binary in (app, REMOTE):
         if not binary.is_file():
             raise SystemExit(f"Build {binary} first (or set GALLERY_BIN / MAKEPAD_REMOTE_BIN)")
@@ -263,10 +337,11 @@ def main(scenario="button"):
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=f"{scenario}-", dir=artifacts))
     print(f"Artifacts: {output}", flush=True)
+    geometry = window or ("1120x1960@2" if scenario == "gallery-full" else "1120x800@2")
     log = output / "gallery.log"
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [app, "--remote", "--virtual-clock", "--window", "1120x800@2", "--seed", "1"],
+            [app, "--remote", "--virtual-clock", "--window", geometry, "--seed", "1"],
             env=dict(os.environ, MAKEPAD_HIDE_WINDOWS="1", MAKEPAD_MUTE="1"),
             cwd=ROOT,
             start_new_session=True,
@@ -291,7 +366,9 @@ def main(scenario="button"):
     if scenario == "navigation":
         print("PASS: independent Tab / Shift+Tab, dynamic disable and re-enable")
     elif scenario == "button":
-        print("PASS: variants, sizes, full Tab rings, disabled, themes, Inspector and Reset")
+        print("PASS: variants, sizes, Batch A catalog, full Tab rings, disabled, themes, Inspector and Reset")
+    elif scenario == "gallery-full":
+        print("PASS: full-canvas Gallery light and dark renders without runtime errors")
     return output
 
 
