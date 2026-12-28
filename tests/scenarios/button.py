@@ -46,6 +46,14 @@ FORM_INPUTS = (
     "Display name",
     "Workspace slug",
     "Webhook endpoint",
+    "Accept terms and conditions",
+    "Send release digest",
+    "Select all workspace scopes",
+    "Locked audit retention",
+    "Airplane mode",
+    "Automatic backups",
+    "Compact telemetry",
+    "Hardware 2FA required",
 )
 
 
@@ -122,7 +130,12 @@ def exercise(socket, output, scenario):
         selected = [n for n in nodes() if "focused" in n["states"]]
         if len(selected) > 1 or any("disabled" in n["states"] for n in selected):
             raise AssertionError(f"Invalid focus target: {selected}")
-        if selected and selected[0]["role"] not in ("button", "text_field"):
+        if selected and selected[0]["role"] not in (
+            "button",
+            "text_field",
+            "check_box",
+            "switch",
+        ):
             raise AssertionError(f"Unexpected focus role: {selected}")
         return selected[0]["name"] if selected else None
 
@@ -170,7 +183,7 @@ def exercise(socket, output, scenario):
     def inspect_catalog():
         seen_ids = set()
         seen_groups = set()
-        for _ in range(48):
+        for _ in range(58):
             click("Next story")
             settle()
             labels = {
@@ -196,6 +209,12 @@ def exercise(socket, output, scenario):
             "field/default",
             "field/required",
             "field/error",
+            "check-box/default",
+            "check-box/mixed",
+            "check-box/controlled",
+            "switch/default",
+            "switch/sm",
+            "switch/controlled",
         ):
             if required not in seen_ids:
                 raise AssertionError(f"Inspector catalog missed {required}: {seen_ids}")
@@ -357,7 +376,7 @@ def main(scenario="button", window=None):
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=f"{scenario}-", dir=artifacts))
     print(f"Artifacts: {output}", flush=True)
-    geometry = window or ("1120x2700@2" if scenario == "gallery-full" else "1120x800@2")
+    geometry = window or ("1120x3020@2" if scenario == "gallery-full" else "1120x800@2")
     log = output / "gallery.log"
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
@@ -386,7 +405,7 @@ def main(scenario="button", window=None):
     if scenario == "navigation":
         print("PASS: independent Tab / Shift+Tab, dynamic disable and re-enable")
     elif scenario == "button":
-        print("PASS: variants, sizes, Batch A+B catalog, full Tab rings, disabled, themes, Inspector and Reset")
+        print("PASS: variants, sizes, Batch A+B+C catalog, full Tab rings, disabled, themes, Inspector and Reset")
     elif scenario == "gallery-full":
         print("PASS: full-canvas Gallery light and dark renders without runtime errors")
     return output

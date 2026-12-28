@@ -34,6 +34,9 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     selection: #x0000001f
                     selection_unfocused: #x00000012
                     invalid_stroke: #xe7000b
+                    switch_off: #xe5e5e5
+                    switch_thumb_off: #xffffff
+                    switch_thumb_on: #xffffff
                     destructive: vec4(231. / 255.,0.,11. / 255.,0.1)
                     destructive_hover: vec4(231. / 255.,0.,11. / 255.,0.2)
                     destructive_ink: #xe7000b
@@ -71,6 +74,9 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     selection: #xffffff2e
                     selection_unfocused: #xffffff1a
                     invalid_stroke: vec4(1.0,100. / 255.,103. / 255.,0.5)
+                    switch_off: vec4(1.0,1.0,1.0,0.12)
+                    switch_thumb_off: vec4(0.980254,0.980263,0.980195,1.0)
+                    switch_thumb_on: vec4(0.090527,0.0905283,0.0905187,1.0)
                     destructive: vec4(1.,100. / 255.,103. / 255.,0.2)
                     destructive_hover: vec4(1.,100. / 255.,103. / 255.,0.3)
                     destructive_ink: #xff6467

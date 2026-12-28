@@ -1,5 +1,5 @@
-//! Standalone external consumer exercising Batch B (`KitTextInput` and `KitField`)
-//! using only `makepad-kit`, with no dependency on `apps/gallery`.
+//! Standalone external consumer exercising Batch B (`KitTextInput`, `KitField`)
+//! and Batch C (`KitCheckBox`, `KitSwitch`) using only `makepad-kit`.
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 
@@ -17,7 +17,7 @@ script_mod! {
         ui: Root{
             main_window := Window{
                 window.title: "Kit v0.1 forms fixture"
-                window.inner_size: vec2(780, 620)
+                window.inner_size: vec2(780, 740)
                 pass.clear_color: mod.kit.palette.surface
                 body +: {
                     flow: Down
@@ -28,7 +28,7 @@ script_mod! {
                         width: Fill height: 36 flow: Right align: Align{y: 0.5} spacing: 12
                         KitLabelTitle{text: "Form Controls"}
                         KitDividerVertical{}
-                        KitLabelCaption{text: "v0.1 Batch B"}
+                        KitLabelCaption{text: "v0.1 Batch B & C"}
                         View{width: Fill height: 1}
                         toggle_error := KitButtonGhost{text: "Toggle error"}
                         reset_btn := KitButtonGhost{text: "Reset form"}
@@ -114,6 +114,59 @@ script_mod! {
 
                     KitDivider{}
 
+                    // K-007 CheckBox & K-008 Switch: tri-state, Space/Enter parity & controlled rollback
+                    KitDivider{text: "TOGGLES · 选择与开关"}
+                    View{
+                        width: Fill height: Fit flow: Right spacing: 24
+                        View{
+                            width: 350 height: Fit flow: Down spacing: 12
+                            cb_unchecked := KitCheckBox{
+                                text: "Accept terms"
+                            }
+                            cb_checked := KitCheckBox{
+                                text: "Weekly digest"
+                                checked: true
+                            }
+                            cb_mixed := KitCheckBox{
+                                text: "Select all scopes"
+                                indeterminate: true
+                            }
+                            cb_rollback := KitCheckBox{
+                                text: "Mandatory audit log"
+                                checked: true
+                            }
+                            cb_disabled := KitCheckBox{
+                                text: "Archived consent"
+                                checked: true
+                                enabled: false
+                            }
+                        }
+                        View{
+                            width: Fill height: Fit flow: Down spacing: 12
+                            sw_default := KitSwitch{
+                                text: "Airplane mode"
+                            }
+                            sw_small := KitSwitchSm{
+                                text: "Compact mode"
+                                checked: true
+                            }
+                            allow_2fa := KitCheckBox{
+                                text: "Key enrolled"
+                            }
+                            sw_rejected := KitSwitch{
+                                text: "Require hardware key"
+                                controlled: true
+                            }
+                            sw_disabled := KitSwitch{
+                                text: "Managed SSO"
+                                checked: true
+                                enabled: false
+                            }
+                        }
+                    }
+
+                    KitDivider{}
+
                     View{
                         width: Fill height: 28 flow: Right align: Align{y: 0.5} spacing: 16
                         change_status := KitLabel{text: "Changes: 0"}
@@ -121,6 +174,8 @@ script_mod! {
                         submit_status := KitLabel{text: "Submits: 0"}
                         KitDividerVertical{}
                         selection_status := KitLabelMuted{text: "Selected: "}
+                        KitDividerVertical{}
+                        toggle_status := KitLabelMuted{text: "Toggle: Idle"}
                     }
 
                     layers := OverlayLayers{}
@@ -144,6 +199,8 @@ pub struct App {
     show_error: bool,
     #[rust]
     pending_ime_preedit: bool,
+    #[rust]
+    last_toggle: String,
 }
 
 impl App {
@@ -166,6 +223,14 @@ impl App {
         self.ui
             .label(cx, ids!(selection_status))
             .set_text(cx, &format!("Selected: {selected}"));
+        let toggle_text = if self.last_toggle.is_empty() {
+            "Toggle: Idle".to_owned()
+        } else {
+            format!("Toggle: {}", self.last_toggle)
+        };
+        self.ui
+            .label(cx, ids!(toggle_status))
+            .set_text(cx, &toggle_text);
     }
 
     fn normalize_controlled(&self, cx: &mut Cx) {
@@ -228,6 +293,7 @@ impl MatchEvent for App {
             self.changes = 0;
             self.submits = 0;
             self.last_submit.clear();
+            self.last_toggle.clear();
             self.show_error = true;
             self.ui
                 .kit_text_input(cx, ids!(controlled_input))
@@ -239,6 +305,28 @@ impl MatchEvent for App {
                 .kit_field(cx, ids!(note_field))
                 .input()
                 .set_text_reset(cx, "");
+            self.ui
+                .kit_check_box(cx, ids!(cb_unchecked))
+                .set_checked(cx, false);
+            self.ui
+                .kit_check_box(cx, ids!(cb_checked))
+                .set_checked(cx, true);
+            self.ui
+                .kit_check_box(cx, ids!(cb_mixed))
+                .set_state(cx, CheckBoxState::Mixed);
+            self.ui
+                .kit_check_box(cx, ids!(cb_rollback))
+                .set_checked(cx, true);
+            self.ui
+                .kit_check_box(cx, ids!(allow_2fa))
+                .set_checked(cx, false);
+            self.ui
+                .kit_switch(cx, ids!(sw_default))
+                .set_checked(cx, false);
+            self.ui.kit_switch(cx, ids!(sw_small)).set_checked(cx, true);
+            self.ui
+                .kit_switch(cx, ids!(sw_rejected))
+                .set_checked(cx, false);
             self.refresh_status(cx);
             return;
         }
@@ -259,6 +347,55 @@ impl MatchEvent for App {
         if let Some((submitted, _)) = controlled.returned(actions) {
             self.submits += 1;
             self.last_submit = submitted;
+            self.refresh_status(cx);
+        }
+
+        for (id, label) in [
+            (ids!(cb_unchecked), "Accept terms"),
+            (ids!(cb_checked), "Weekly digest"),
+            (ids!(cb_mixed), "Select all scopes"),
+            (ids!(allow_2fa), "Key enrolled"),
+            (ids!(cb_disabled), "Archived consent"),
+        ] {
+            if let Some(next) = self.ui.kit_check_box(cx, id).changed(actions) {
+                self.last_toggle = format!("{label}={next}");
+                self.refresh_status(cx);
+            }
+        }
+
+        // Application-driven rollback on an uncontrolled CheckBox: refuse unchecking mandatory audit log.
+        let rollback_cb = self.ui.kit_check_box(cx, ids!(cb_rollback));
+        if let Some(next) = rollback_cb.changed(actions) {
+            if !next {
+                rollback_cb.set_checked(cx, true);
+                self.last_toggle = "RolledBack:audit".to_owned();
+            } else {
+                self.last_toggle = "Accepted:audit".to_owned();
+            }
+            self.refresh_status(cx);
+        }
+
+        for (id, label) in [
+            (ids!(sw_default), "Airplane mode"),
+            (ids!(sw_small), "Compact mode"),
+            (ids!(sw_disabled), "Managed SSO"),
+        ] {
+            if let Some(next) = self.ui.kit_switch(cx, id).changed(actions) {
+                self.last_toggle = format!("{label}={next}");
+                self.refresh_status(cx);
+            }
+        }
+
+        // Strict controlled Switch: only accept turning on when Key enrolled is checked.
+        let sw_rejected = self.ui.kit_switch(cx, ids!(sw_rejected));
+        if let Some(next) = sw_rejected.changed(actions) {
+            let key_enrolled = self.ui.kit_check_box(cx, ids!(allow_2fa)).checked();
+            if next && !key_enrolled {
+                self.last_toggle = "Rejected:2FA".to_owned();
+            } else {
+                sw_rejected.set_checked(cx, next);
+                self.last_toggle = format!("Accepted:2FA={next}");
+            }
             self.refresh_status(cx);
         }
     }

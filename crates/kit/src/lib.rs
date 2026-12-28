@@ -10,11 +10,19 @@ pub mod theme;
 pub mod prelude {
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
+        check_box::{
+            CheckBoxMetrics, CheckBoxState, KitCheckBox, KitCheckBoxRef, KitCheckBoxWidgetExt,
+            KitCheckBoxWidgetRefExt,
+        },
         divider::DividerOrientation,
         field::{FieldMetrics, KitField, KitFieldRef, KitFieldWidgetExt, KitFieldWidgetRefExt},
         icon::{IconSize, KitIcon, KitIconRef, KitIconWidgetExt, KitIconWidgetRefExt},
         icon_button::{IconButtonMetrics, IconButtonSize, IconButtonVariant},
         label::{LabelMetrics, LabelVariant},
+        switch::{
+            KitSwitch, KitSwitchRef, KitSwitchWidgetExt, KitSwitchWidgetRefExt, SwitchMetrics,
+            SwitchSize,
+        },
         text_input::{
             KitTextInput, KitTextInputRef, KitTextInputWidgetExt, KitTextInputWidgetRefExt,
             TextInputMetrics, TextInputSize,
@@ -33,6 +41,8 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::icon_button::script_mod(vm);
     components::text_input::script_mod(vm);
     components::field::script_mod(vm);
+    components::check_box::script_mod(vm);
+    components::switch::script_mod(vm);
 }
 
 #[cfg(test)]
@@ -476,6 +486,160 @@ mod tests {
             let locked_node = inspect_node::<KitTextInput>(&cx, &locked_input);
             assert!(locked_node.states.contains(a11y_tree::States::DISABLED));
             assert!(!locked_node.states.contains(a11y_tree::States::EDITABLE));
+        });
+    }
+
+    #[test]
+    fn check_box_and_switch_expose_toggle_semantics_space_activation_and_controlled_rollback() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 480 height: 220 flow: Down spacing: 12
+                        cb_off := KitCheckBox{text: "Accept terms"}
+                        cb_on := KitCheckBox{text: "Email alerts" checked: true}
+                        cb_mix := KitCheckBox{text: "Select all permissions" indeterminate: true}
+                        cb_ctrl := KitCheckBox{text: "Guarded policy" controlled: true}
+                        cb_dis := KitCheckBox{text: "Archived policy" enabled: false checked: true}
+                        sw_def := KitSwitch{text: "Airplane mode"}
+                        sw_lead := KitSwitch{width: Fill text: "Automatic backups" checked: true label_before: true}
+                        sw_sm := KitSwitchSm{a11y_name: "Compact toggle" checked: true}
+                        sw_ctrl := KitSwitch{text: "Require 2FA" controlled: true}
+                        sw_dis := KitSwitch{text: "Managed SSO" enabled: false}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            draw_headless(&mut cx, &mut root, 2.0);
+
+            // 1. CheckBox tri-state semantics & navigation recognition
+            for (id, expected_toggle) in [
+                (ids!(cb_off), a11y_tree::Toggle::Off),
+                (ids!(cb_on), a11y_tree::Toggle::On),
+                (ids!(cb_mix), a11y_tree::Toggle::Mixed),
+            ] {
+                let w = root.widget(&cx, id);
+                assert!(navigation::is_kit(&cx, &w));
+                let node = inspect_node::<KitCheckBox>(&cx, &w);
+                assert_eq!(node.role, a11y_tree::Role::CheckBox);
+                assert_eq!(node.toggle, expected_toggle);
+                assert!(node.actions.contains(a11y_tree::Actions::TOGGLE));
+            }
+
+            let dis_cb_node = inspect_node::<KitCheckBox>(&cx, &root.widget(&cx, ids!(cb_dis)));
+            assert!(dis_cb_node.states.contains(a11y_tree::States::DISABLED));
+            assert!(dis_cb_node.actions.is_empty());
+
+            // Pressing Space on Mixed resolves to Checked (Change(true)), and app rollback
+            // restores Mixed with zero echo actions.
+            let cb_mix = root.kit_check_box(&cx, ids!(cb_mix));
+            cb_mix.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let space = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::Space,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.1,
+            });
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &space, &mut Scope::empty());
+            });
+            assert_eq!(cb_mix.changed(&actions), Some(true));
+            assert_eq!(cb_mix.state(), CheckBoxState::Checked);
+
+            let rollback_actions = cx.capture_actions(|cx| {
+                cb_mix.set_state(cx, CheckBoxState::Mixed);
+            });
+            assert_eq!(cb_mix.changed(&rollback_actions), None);
+            assert_eq!(
+                inspect_node::<KitCheckBox>(&cx, &root.widget(&cx, ids!(cb_mix))).toggle,
+                a11y_tree::Toggle::Mixed
+            );
+
+            // Strict controlled CheckBox emits Change(true) without mutating until accepted.
+            let cb_ctrl = root.kit_check_box(&cx, ids!(cb_ctrl));
+            cb_ctrl.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &space, &mut Scope::empty());
+            });
+            assert_eq!(cb_ctrl.changed(&actions), Some(true));
+            assert!(!cb_ctrl.checked());
+
+            // 2. Switch Role::Switch, dimensions, Space/Enter parity & controlled rejection
+            let sw_def = root.kit_switch(&cx, ids!(sw_def));
+            let sw_sm = root.kit_switch(&cx, ids!(sw_sm));
+            let sw_ctrl = root.kit_switch(&cx, ids!(sw_ctrl));
+            assert!(sw_sm.checked());
+
+            let sw_def_node = inspect_node::<KitSwitch>(&cx, &root.widget(&cx, ids!(sw_def)));
+            assert_eq!(sw_def_node.role, a11y_tree::Role::Switch);
+            assert_eq!(sw_def_node.name, "Airplane mode");
+            assert_eq!(sw_def_node.toggle, a11y_tree::Toggle::Off);
+
+            let sw_sm_w = root.widget(&cx, ids!(sw_sm));
+            assert!(navigation::is_kit(&cx, &sw_sm_w));
+            let sw_sm_rect = sw_sm_w.area().rect(&cx);
+            assert_eq!((sw_sm_rect.size.x, sw_sm_rect.size.y), (24.0, 14.0));
+
+            let sw_lead_w = root.widget(&cx, ids!(sw_lead));
+            let sw_lead_rect = sw_lead_w.area().rect(&cx);
+            assert!((sw_lead_rect.size.x - 480.0).abs() <= 0.5);
+            let pill_rect = sw_lead_w
+                .borrow::<KitSwitch>()
+                .expect("KitSwitch")
+                .track_rect(&cx);
+            assert!(
+                (pill_rect.pos.x + pill_rect.size.x - (sw_lead_rect.pos.x + sw_lead_rect.size.x))
+                    .abs()
+                    <= 0.5,
+                "trailing switch pill overflowed container: pill={pill_rect:?}, row={sw_lead_rect:?}"
+            );
+            let sw_sm_node = inspect_node::<KitSwitch>(&cx, &sw_sm_w);
+            assert_eq!(sw_sm_node.role, a11y_tree::Role::Switch);
+            assert_eq!(sw_sm_node.name, "Compact toggle");
+            assert_eq!(sw_sm_node.toggle, a11y_tree::Toggle::On);
+
+            sw_def.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let enter = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.2,
+            });
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &space, &mut Scope::empty());
+            });
+            assert_eq!(sw_def.changed(&actions), Some(true));
+            assert!(sw_def.checked());
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &enter, &mut Scope::empty());
+            });
+            assert_eq!(sw_def.changed(&actions), Some(false));
+            assert!(!sw_def.checked());
+
+            // Controlled Switch rejected by host stays Off across both Space and a11y TOGGLE.
+            sw_ctrl.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &space, &mut Scope::empty());
+            });
+            assert_eq!(sw_ctrl.changed(&actions), Some(true));
+            assert!(!sw_ctrl.checked());
+            assert_eq!(
+                inspect_node::<KitSwitch>(&cx, &root.widget(&cx, ids!(sw_ctrl))).toggle,
+                a11y_tree::Toggle::Off
+            );
+
+            let dis_sw_node = inspect_node::<KitSwitch>(&cx, &root.widget(&cx, ids!(sw_dis)));
+            assert!(dis_sw_node.states.contains(a11y_tree::States::DISABLED));
+            assert!(dis_sw_node.actions.is_empty());
         });
     }
 }

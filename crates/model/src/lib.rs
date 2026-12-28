@@ -301,6 +301,109 @@ impl FieldMetrics {
     };
 }
 
+/// Tri-state value for `KitCheckBox` (`Off`, `On`, and `Mixed` / indeterminate).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CheckBoxState {
+    #[default]
+    Unchecked,
+    Checked,
+    Mixed,
+}
+
+impl CheckBoxState {
+    pub const ALL: [Self; 3] = [Self::Unchecked, Self::Checked, Self::Mixed];
+
+    pub const fn from_bool(checked: bool) -> Self {
+        if checked {
+            Self::Checked
+        } else {
+            Self::Unchecked
+        }
+    }
+
+    pub const fn is_checked(self) -> bool {
+        matches!(self, Self::Checked)
+    }
+
+    pub const fn is_mixed(self) -> bool {
+        matches!(self, Self::Mixed)
+    }
+
+    /// WAI-ARIA tri-state checkbox transition on user toggle:
+    /// `Unchecked -> true`, `Mixed -> true`, `Checked -> false`.
+    pub const fn next_bool(self) -> bool {
+        match self {
+            Self::Unchecked | Self::Mixed => true,
+            Self::Checked => false,
+        }
+    }
+}
+
+/// CSS box dimensions for `KitCheckBox`, aligned with shadcn/ui Base Checkbox (`16×16`, `r=4`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CheckBoxMetrics {
+    pub box_px: u8,
+    pub indicator_px: u8,
+    pub radius_px: u8,
+    pub label_gap_px: u8,
+    pub font_px: f32,
+}
+
+impl CheckBoxMetrics {
+    pub const TEMPLATE: &'static str = "KitCheckBox";
+    pub const DEFAULT: Self = Self {
+        box_px: 16,
+        indicator_px: 14,
+        radius_px: 4,
+        label_gap_px: 8,
+        font_px: 14.0,
+    };
+}
+
+/// Pill track and circular thumb dimensions for `KitSwitch`, aligned with shadcn/ui Base Switch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwitchMetrics {
+    pub track_width: u8,
+    pub track_height: u8,
+    pub thumb_px: u8,
+    pub inset_px: u8,
+    pub label_gap_px: u8,
+    pub font_px: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SwitchSize {
+    Small,
+    #[default]
+    Default,
+}
+
+impl SwitchSize {
+    pub const ALL: [Self; 2] = [Self::Small, Self::Default];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Small => "KitSwitchSm",
+            Self::Default => "KitSwitch",
+        }
+    }
+
+    pub const fn metrics(self) -> SwitchMetrics {
+        let (track_width, track_height, thumb_px) = match self {
+            Self::Small => (24, 14, 12),
+            Self::Default => (32, 18, 16),
+        };
+        SwitchMetrics {
+            track_width,
+            track_height,
+            thumb_px,
+            inset_px: 1,
+            label_gap_px: 8,
+            font_px: 14.0,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +435,11 @@ mod tests {
         assert!(text_input.iter().all(|n| n.starts_with("KitTextInput")));
         assert_eq!(text_input.into_iter().collect::<HashSet<_>>().len(), 3);
         assert!(FieldMetrics::TEMPLATE.starts_with("KitField"));
+        assert!(CheckBoxMetrics::TEMPLATE.starts_with("KitCheckBox"));
+
+        let switches = SwitchSize::ALL.map(SwitchSize::template);
+        assert!(switches.iter().all(|n| n.starts_with("KitSwitch")));
+        assert_eq!(switches.into_iter().collect::<HashSet<_>>().len(), 2);
     }
 
     #[test]
@@ -367,5 +475,21 @@ mod tests {
         assert_eq!(LabelVariant::default().metrics().font_px, 14.0);
         assert_eq!(DividerOrientation::THICKNESS_PX, 1);
         assert_eq!(FieldMetrics::DEFAULT.spacing_px, 6);
+
+        let cb = std::hint::black_box(CheckBoxMetrics::DEFAULT);
+        assert_eq!(cb.box_px, 16);
+        assert!(cb.indicator_px < cb.box_px);
+        assert!(CheckBoxState::Unchecked.next_bool());
+        assert!(CheckBoxState::Mixed.next_bool());
+        assert!(!CheckBoxState::Checked.next_bool());
+
+        let switch_metrics = SwitchSize::ALL.map(SwitchSize::metrics);
+        assert!(switch_metrics
+            .windows(2)
+            .all(|w| w[0].track_width < w[1].track_width && w[0].track_height < w[1].track_height));
+        for sw in switch_metrics {
+            assert_eq!(sw.thumb_px + 2 * sw.inset_px, sw.track_height);
+            assert!(sw.thumb_px + 2 * sw.inset_px < sw.track_width);
+        }
     }
 }

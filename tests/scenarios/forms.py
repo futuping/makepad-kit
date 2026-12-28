@@ -1,5 +1,5 @@
-"""Verify v0.1 Batch B (`TextInput` and `Field`) in the standalone `kit-only`
-consumer across Light/Dark themes and 200% / 125% display scales.
+"""Verify v0.1 Batch B (`TextInput`, `Field`) and Batch C (`CheckBox`, `Switch`)
+in the standalone `kit-only` consumer across Light/Dark themes and 200% / 125% scales.
 """
 
 from io import BytesIO
@@ -35,6 +35,14 @@ EXPECTED_TAB_STOPS = {
     "IME preedit",
     "Workspace slug",
     "Release note",
+    "Accept terms",
+    "Weekly digest",
+    "Select all scopes",
+    "Mandatory audit log",
+    "Airplane mode",
+    "Compact mode",
+    "Key enrolled",
+    "Require hardware key",
 }
 
 
@@ -71,7 +79,7 @@ def has_state(node, state):
 def check_pixels_and_semantics(image_path, nodes, scale, theme):
     img = srgb(image_path)
     expected_w = round(780 * scale)
-    expected_h = round(620 * scale)
+    expected_h = round(740 * scale)
     if img.size != (expected_w, expected_h):
         raise AssertionError(f"{theme}@{scale}: expected {expected_w}x{expected_h}, got {img.size}")
     pixels = img.load()
@@ -178,6 +186,44 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
     if not has_state(locked_input, "disabled") or has_state(locked_input, "editable"):
         raise AssertionError(f"locked_field.input must be disabled and non-editable: {locked_input}")
 
+    # 3. CheckBox (tri-state off/on/mixed + disabled) & Switch (32x18 default, 24x14 sm + disabled).
+    for suffix, expected_toggle in (
+        ("cb_unchecked", "off"),
+        ("cb_checked", "on"),
+        ("cb_mixed", "mixed"),
+        ("cb_rollback", "on"),
+        ("cb_disabled", "on"),
+    ):
+        cb = by_suffix(suffix)
+        if cb["role"] != "check_box" or cb.get("toggle") != expected_toggle:
+            raise AssertionError(
+                f"{theme}@{scale}: {suffix} expected check_box/{expected_toggle}, got {cb}"
+            )
+        box_bounds = [cb["bounds"][0], cb["bounds"][1], 16.0, cb["bounds"][3]]
+        if has_ink(box_bounds, min_delta=10) < 12:
+            raise AssertionError(f"{theme}@{scale}: {suffix} 16x16 mark box did not render")
+
+    if not has_state(by_suffix("cb_disabled"), "disabled") or by_suffix("cb_disabled")["actions"]:
+        raise AssertionError(f"cb_disabled must be disabled with no actions: {by_suffix('cb_disabled')}")
+
+    for suffix, expected_toggle, min_track_w in (
+        ("sw_default", "off", 32.0),
+        ("sw_small", "on", 24.0),
+        ("sw_rejected", "off", 32.0),
+        ("sw_disabled", "on", 32.0),
+    ):
+        sw = by_suffix(suffix)
+        if sw["role"] != "switch" or sw.get("toggle") != expected_toggle:
+            raise AssertionError(
+                f"{theme}@{scale}: {suffix} expected switch/{expected_toggle}, got {sw}"
+            )
+        pill_bounds = [sw["bounds"][0], sw["bounds"][1], min_track_w, sw["bounds"][3]]
+        if has_ink(pill_bounds, min_delta=10) < 16:
+            raise AssertionError(f"{theme}@{scale}: {suffix} pill track/thumb did not render")
+
+    if not has_state(by_suffix("sw_disabled"), "disabled") or by_suffix("sw_disabled")["actions"]:
+        raise AssertionError(f"sw_disabled must be disabled with no actions: {by_suffix('sw_disabled')}")
+
 
 def run_scale(scale):
     for binary in (APP, REMOTE):
@@ -192,7 +238,7 @@ def run_scale(scale):
 
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [APP, "--remote", "--virtual-clock", "--window", f"780x620@{scale}", "--seed", "1"],
+            [APP, "--remote", "--virtual-clock", "--window", f"780x740@{scale}", "--seed", "1"],
             env=dict(
                 os.environ,
                 MAKEPAD_HIDE_WINDOWS="1",
@@ -391,7 +437,78 @@ def run_scale(scale):
                     f"Plain ReturnKey after composition did not submit: {by_suffix('submit_status')}"
                 )
 
-            # 5. Full Tab & Shift+Tab traversal across buttons + TextInputs + Fields skips disabled stops.
+            # 5. CheckBox tri-state, Space activation, rollback, Switch click/Space/Enter parity
+            #    and controlled value rejection/acceptance.
+            click_node(by_suffix("cb_disabled"))
+            if focused_name() == "Archived consent" or by_suffix("toggle_status")["name"] != "Toggle: Idle":
+                raise AssertionError("Disabled CheckBox must not focus or toggle")
+            click_node(by_suffix("sw_disabled"))
+            if focused_name() == "Managed SSO" or by_suffix("toggle_status")["name"] != "Toggle: Idle":
+                raise AssertionError("Disabled Switch must not focus or toggle")
+
+            # Mixed CheckBox -> click resolves to On, Space toggles Off -> On.
+            if by_suffix("cb_mixed").get("toggle") != "mixed":
+                raise AssertionError("Expected cb_mixed to start mixed")
+            click_node(by_suffix("cb_mixed"))
+            if by_suffix("cb_mixed").get("toggle") != "on":
+                raise AssertionError(f"Mixed click did not resolve to on: {by_suffix('cb_mixed')}")
+            press("Space")
+            if by_suffix("cb_mixed").get("toggle") != "off":
+                raise AssertionError(f"Space did not uncheck cb_mixed: {by_suffix('cb_mixed')}")
+            press("Space")
+            if by_suffix("cb_mixed").get("toggle") != "on":
+                raise AssertionError(f"Space did not re-check cb_mixed: {by_suffix('cb_mixed')}")
+
+            # Application rollback on CheckBox: Space attempts to uncheck mandatory audit log,
+            # app rolls it back to checked without echo action.
+            click_node(by_suffix("cb_rollback"))
+            if by_suffix("cb_rollback").get("toggle") != "on" or by_suffix("toggle_status")["name"] != "Toggle: RolledBack:audit":
+                raise AssertionError(
+                    f"Click rollback failed on cb_rollback: {by_suffix('cb_rollback')} / {by_suffix('toggle_status')}"
+                )
+            press("Space")
+            if by_suffix("cb_rollback").get("toggle") != "on" or by_suffix("toggle_status")["name"] != "Toggle: RolledBack:audit":
+                raise AssertionError(
+                    f"Space rollback failed on cb_rollback: {by_suffix('cb_rollback')} / {by_suffix('toggle_status')}"
+                )
+
+            # Switch click, Space and ReturnKey parity.
+            click_node(by_suffix("sw_default"))
+            if by_suffix("sw_default").get("toggle") != "on":
+                raise AssertionError(f"Switch click failed: {by_suffix('sw_default')}")
+            press("Space")
+            if by_suffix("sw_default").get("toggle") != "off":
+                raise AssertionError(f"Switch Space failed: {by_suffix('sw_default')}")
+            press("ReturnKey")
+            if by_suffix("sw_default").get("toggle") != "on":
+                raise AssertionError(f"Switch ReturnKey failed: {by_suffix('sw_default')}")
+
+            # Controlled Switch rejection when Key enrolled is off, then acceptance once enrolled.
+            click_node(by_suffix("sw_rejected"))
+            if by_suffix("sw_rejected").get("toggle") != "off" or by_suffix("toggle_status")["name"] != "Toggle: Rejected:2FA":
+                raise AssertionError(
+                    f"Controlled Switch click was not rejected: {by_suffix('sw_rejected')} / {by_suffix('toggle_status')}"
+                )
+            press("Space")
+            if by_suffix("sw_rejected").get("toggle") != "off" or by_suffix("toggle_status")["name"] != "Toggle: Rejected:2FA":
+                raise AssertionError("Controlled Switch Space was not rejected")
+            press("ReturnKey")
+            if by_suffix("sw_rejected").get("toggle") != "off" or by_suffix("toggle_status")["name"] != "Toggle: Rejected:2FA":
+                raise AssertionError("Controlled Switch ReturnKey was not rejected")
+
+            click_node(by_suffix("allow_2fa"))
+            if by_suffix("allow_2fa").get("toggle") != "on":
+                raise AssertionError("Enrolling 2FA CheckBox failed")
+            click_node(by_suffix("sw_rejected"))
+            if by_suffix("sw_rejected").get("toggle") != "on" or by_suffix("toggle_status")["name"] != "Toggle: Accepted:2FA=true":
+                raise AssertionError(
+                    f"Controlled Switch was not accepted after enrolling key: {by_suffix('sw_rejected')}"
+                )
+            press("Space")
+            if by_suffix("sw_rejected").get("toggle") != "off" or by_suffix("toggle_status")["name"] != "Toggle: Accepted:2FA=false":
+                raise AssertionError("Controlled Switch Space off failed after enrolling key")
+
+            # 6. Full Tab & Shift+Tab traversal across buttons + TextInputs + Fields + CheckBoxes + Switches skips disabled stops.
             click_button("Reset form")
             for reverse in (False, True):
                 seen = set()
@@ -431,8 +548,8 @@ def run_scale(scale):
     ):
         raise AssertionError(f"Makepad logged a runtime or shader error in {log}")
     print(
-        f"PASS ({scale}x): TextInput sizes/selection/undo/IME-Enter, "
-        "Field label-focus/required/wrapped-error/Tab"
+        f"PASS ({scale}x): TextInput, Field, CheckBox (tri-state/Space/rollback) "
+        "& Switch (click/Space/Enter/controlled-reject/Tab)"
     )
     return output
 

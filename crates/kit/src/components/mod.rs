@@ -1,7 +1,9 @@
 pub mod button;
+pub mod check_box;
 pub mod divider;
 pub mod field;
 pub mod icon;
 pub mod icon_button;
 pub mod label;
+pub mod switch;
 pub mod text_input;

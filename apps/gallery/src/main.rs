@@ -518,6 +518,88 @@ script_mod! {
                                     }
                                 }
                             }
+                            // Group 3: Inputs & Forms — K-007 CheckBox & K-008 Switch
+                            View{height: 40 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{
+                                        SectionTitle{text: "CheckBox"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "check-box/default · tri-state"}
+                                    }
+                                    Copy{width: Fill text: "Off, On and Mixed states with Space activation and controlled rollback." draw_text.text_style.font_size: 11.25}
+                                    View{height: 14 width: Fill}
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down
+                                            padding: Inset{top: 20 bottom: 20 left: 24 right: 24}
+                                            spacing: 14
+                                            cb_default := KitCheckBox{
+                                                text: "Accept terms and conditions"
+                                            }
+                                            cb_checked := KitCheckBox{
+                                                text: "Send release digest"
+                                                checked: true
+                                            }
+                                            cb_mixed := KitCheckBox{
+                                                text: "Select all workspace scopes"
+                                                indeterminate: true
+                                            }
+                                            cb_controlled := KitCheckBox{
+                                                text: "Locked audit retention"
+                                                checked: true
+                                                controlled: true
+                                            }
+                                            cb_disabled := KitCheckBox{
+                                                text: "Enterprise compliance"
+                                                checked: true
+                                                enabled: false
+                                            }
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 372 height: Fit flow: Down
+                                    TitleBar{
+                                        SectionTitle{text: "Switch"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "switch/default · 32×18 & 24×14"}
+                                    }
+                                    Copy{width: Fill text: "Click, drag, Space and Enter parity with controlled value rejection." draw_text.text_style.font_size: 11.25}
+                                    View{height: 14 width: Fill}
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down
+                                            padding: Inset{top: 20 bottom: 20 left: 24 right: 24}
+                                            spacing: 14
+                                            sw_default := KitSwitch{
+                                                text: "Airplane mode"
+                                            }
+                                            sw_checked := KitSwitch{
+                                                width: Fill
+                                                text: "Automatic backups"
+                                                checked: true
+                                                label_before: true
+                                            }
+                                            sw_sm := KitSwitchSm{
+                                                text: "Compact telemetry"
+                                                checked: true
+                                            }
+                                            sw_controlled := KitSwitch{
+                                                text: "Hardware 2FA required"
+                                                controlled: true
+                                            }
+                                            sw_disabled := KitSwitch{
+                                                text: "Enforced SSO"
+                                                checked: true
+                                                enabled: false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             View{height: 12 width: Fill}
                         }
                     }
@@ -616,6 +698,12 @@ impl App {
                     field.input().set_text_reset(cx, value);
                     field.set_error(cx, error);
                 }
+                StoryKind::CheckBox { state, .. } => {
+                    self.ui.kit_check_box(cx, widget).set_state(cx, state);
+                }
+                StoryKind::Switch { checked, .. } => {
+                    self.ui.kit_switch(cx, widget).set_checked(cx, checked);
+                }
                 _ => {}
             }
         }
@@ -657,6 +745,16 @@ impl App {
                     if field.returned(actions).is_some() {
                         return Some(index);
                     }
+                }
+                StoryKind::CheckBox { .. }
+                    if self.ui.kit_check_box(cx, widget).changed(actions).is_some() =>
+                {
+                    return Some(index);
+                }
+                StoryKind::Switch { .. }
+                    if self.ui.kit_switch(cx, widget).changed(actions).is_some() =>
+                {
+                    return Some(index);
                 }
                 _ => {}
             }

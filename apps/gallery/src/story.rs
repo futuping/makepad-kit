@@ -69,6 +69,18 @@ pub enum StoryKind {
         required: bool,
         enabled: bool,
     },
+    CheckBox {
+        state: CheckBoxState,
+        controlled: bool,
+        enabled: bool,
+    },
+    Switch {
+        size: SwitchSize,
+        checked: bool,
+        label_before: bool,
+        controlled: bool,
+        enabled: bool,
+    },
 }
 
 pub struct Story {
@@ -168,7 +180,9 @@ impl Story {
             StoryKind::Button { enabled, .. }
             | StoryKind::IconButton { enabled, .. }
             | StoryKind::TextInput { enabled, .. }
-            | StoryKind::Field { enabled, .. } => enabled,
+            | StoryKind::Field { enabled, .. }
+            | StoryKind::CheckBox { enabled, .. }
+            | StoryKind::Switch { enabled, .. } => enabled,
             StoryKind::Label { .. } | StoryKind::Icon { .. } | StoryKind::Divider { .. } => true,
         }
     }
@@ -314,6 +328,47 @@ impl Story {
                     fields.push("enabled: false".to_owned());
                 }
                 format!("KitField{{ {} }}", fields.join(" "))
+            }
+            StoryKind::CheckBox {
+                state,
+                controlled,
+                enabled,
+            } => {
+                let mut fields = vec![format!(r#"text: "{}""#, self.label)];
+                match state {
+                    CheckBoxState::Unchecked => {}
+                    CheckBoxState::Checked => fields.push("checked: true".to_owned()),
+                    CheckBoxState::Mixed => fields.push("indeterminate: true".to_owned()),
+                }
+                if controlled {
+                    fields.push("controlled: true".to_owned());
+                }
+                if !enabled {
+                    fields.push("enabled: false".to_owned());
+                }
+                format!("{} {{ {} }}", CheckBoxMetrics::TEMPLATE, fields.join(" "))
+            }
+            StoryKind::Switch {
+                size,
+                checked,
+                label_before,
+                controlled,
+                enabled,
+            } => {
+                let mut fields = vec![format!(r#"text: "{}""#, self.label)];
+                if checked {
+                    fields.push("checked: true".to_owned());
+                }
+                if label_before {
+                    fields.push("label_before: true".to_owned());
+                }
+                if controlled {
+                    fields.push("controlled: true".to_owned());
+                }
+                if !enabled {
+                    fields.push("enabled: false".to_owned());
+                }
+                format!("{}{{ {} }}", size.template(), fields.join(" "))
             }
         }
     }
@@ -782,6 +837,128 @@ pub const STORIES: &[Story] = &[
             enabled: false,
         },
     },
+    // K-007 CheckBox (Inputs & Forms)
+    Story {
+        widget: Some(ids!(cb_default)),
+        group: StoryGroup::InputsAndForms,
+        id: "check-box/default",
+        label: "Accept terms and conditions",
+        kind: StoryKind::CheckBox {
+            state: CheckBoxState::Unchecked,
+            controlled: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(cb_checked)),
+        group: StoryGroup::InputsAndForms,
+        id: "check-box/checked",
+        label: "Send release digest",
+        kind: StoryKind::CheckBox {
+            state: CheckBoxState::Checked,
+            controlled: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(cb_mixed)),
+        group: StoryGroup::InputsAndForms,
+        id: "check-box/mixed",
+        label: "Select all workspace scopes",
+        kind: StoryKind::CheckBox {
+            state: CheckBoxState::Mixed,
+            controlled: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(cb_controlled)),
+        group: StoryGroup::InputsAndForms,
+        id: "check-box/controlled",
+        label: "Locked audit retention",
+        kind: StoryKind::CheckBox {
+            state: CheckBoxState::Checked,
+            controlled: true,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(cb_disabled)),
+        group: StoryGroup::InputsAndForms,
+        id: "check-box/disabled",
+        label: "Enterprise compliance",
+        kind: StoryKind::CheckBox {
+            state: CheckBoxState::Checked,
+            controlled: false,
+            enabled: false,
+        },
+    },
+    // K-008 Switch (Inputs & Forms)
+    Story {
+        widget: Some(ids!(sw_default)),
+        group: StoryGroup::InputsAndForms,
+        id: "switch/default",
+        label: "Airplane mode",
+        kind: StoryKind::Switch {
+            size: SwitchSize::Default,
+            checked: false,
+            label_before: false,
+            controlled: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(sw_checked)),
+        group: StoryGroup::InputsAndForms,
+        id: "switch/checked",
+        label: "Automatic backups",
+        kind: StoryKind::Switch {
+            size: SwitchSize::Default,
+            checked: true,
+            label_before: true,
+            controlled: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(sw_sm)),
+        group: StoryGroup::InputsAndForms,
+        id: "switch/sm",
+        label: "Compact telemetry",
+        kind: StoryKind::Switch {
+            size: SwitchSize::Small,
+            checked: true,
+            label_before: false,
+            controlled: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(sw_controlled)),
+        group: StoryGroup::InputsAndForms,
+        id: "switch/controlled",
+        label: "Hardware 2FA required",
+        kind: StoryKind::Switch {
+            size: SwitchSize::Default,
+            checked: false,
+            label_before: false,
+            controlled: true,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(sw_disabled)),
+        group: StoryGroup::InputsAndForms,
+        id: "switch/disabled",
+        label: "Enforced SSO",
+        kind: StoryKind::Switch {
+            size: SwitchSize::Default,
+            checked: true,
+            label_before: false,
+            controlled: false,
+            enabled: false,
+        },
+    },
 ];
 
 #[cfg(test)]
@@ -818,6 +995,8 @@ mod tests {
             "icon-button/default",
             "text-input/default",
             "field/default",
+            "check-box/default",
+            "switch/default",
         ] {
             assert!(ids.contains(required), "missing default story {required}");
         }
@@ -875,5 +1054,17 @@ mod tests {
         assert!(STORIES
             .iter()
             .any(|s| matches!(s.kind, StoryKind::Field { required: true, .. })));
+        for st in CheckBoxState::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::CheckBox { state, .. } if state == st
+            )));
+        }
+        for sz in SwitchSize::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::Switch { size, .. } if size == sz
+            )));
+        }
     }
 }
