@@ -1,10 +1,10 @@
 # Makepad Kit · M0 开发交接
 
-**接手入口**　[公开仓库](https://github.com/futuping/makepad-kit) · [M0 代码快照](https://github.com/futuping/makepad-kit/tree/f4dacda149310b8ab7255f787a9efcf1f8ce4232) · [组件清单](docs/components.csv) · [CI](https://github.com/futuping/makepad-kit/actions)
+**接手入口**　[公开仓库](https://github.com/futuping/makepad-kit) · [M0 代码快照](https://github.com/futuping/makepad-kit/tree/d79593a950e9546c92d1fac5619edc679785dfc2) · [组件清单](docs/components.csv) · [本轮 CI](https://github.com/futuping/makepad-kit/actions/runs/52207847346)
 
 ## 给 Gemini / Antigravity 的第一条任务
 
-> 在 Makepad Kit 的现有工作区继续开发。先阅读 HANDOFF.md、README.md、tests/visual/README.md 和 docs/components.csv，检查当前 Git 分支与用户改动，跑通原有 Button Gallery 和自动化场景。M0 已有一个能用的 Button 垂直切片。下一批只实现 v0.1 的 K-001 Label、K-002 Icon、K-003 Divider、K-005 IconButton，保留 K-004 Button 的公开模板、动作与基线。按 shadcn/ui Base 页面选定一套明确的视觉参照，先记录尺寸、颜色和字体再编码。优先派生原有控件，给每个新增组件补默认场景、关键边界场景、暗色、可访问语义与回归断言。保持独立消费者可以编译。完成后报告修改范围、测试结果、截图对比和未解决差异，更新交接文档。暂缓节点图、数据库和大规模拆包。
+> 在 Makepad Kit 的现有工作区继续开发。先阅读 HANDOFF.md、README.md、tests/visual/README.md 和 docs/components.csv，检查当前 Git 分支与用户改动，跑通原有 Button Gallery 和自动化场景。M0 的 Button、原生 Gallery 和独立消费者已打通。先用 `scripts/check-ui` 复查禁用焦点与两套视觉基准。不要替换原始浏览器参考图或放宽比较规则。下一批只实现 v0.1 的 K-001 Label、K-002 Icon、K-003 Divider、K-005 IconButton，保留 K-004 Button 的公开模板、动作与基线。按 shadcn/ui Base 页面选定一套明确的视觉参照，先记录尺寸、颜色和字体再编码。优先派生原有控件，给每个新增组件补默认场景、关键边界场景、暗色、可访问语义与回归断言。保持独立消费者可以编译。完成后报告修改范围、测试结果、截图对比和未解决差异，更新交接文档。暂缓节点图、数据库和大规模拆包。
 
 本机仓库位于 `~/makepad-kit`，远端是 `futuping/makepad-kit` 的 `main`。上述快照是代码起点，后续提交以仓库实际历史为准。不要用 reset 覆盖用户新增的代码。跨机器接手可以从远端克隆。
 
@@ -18,10 +18,13 @@
 | [crates/kit/src/theme.rs](crates/kit/src/theme.rs) | Light / Dark 中性语义色与三套 Geist 字重，跟随 Cx 的 BaseTheme |
 | [crates/kit/src/components/button.rs](crates/kit/src/components/button.rs) | 基于 ButtonFlat 的样式、SDF 圆角、焦点、按压与禁用绘制 |
 | [apps/gallery/src/main.rs](apps/gallery/src/main.rs) | 窗口、按钮实例、动作分发、主题重载、复制代码、重置 |
+| [apps/gallery/src/specimen.rs](apps/gallery/src/specimen.rs) | 示例单元独立居中，按 1/64 设备像素的网格计算剩余空间，不给特定文案写偏移 |
+| [crates/kit/src/navigation.rs](crates/kit/src/navigation.rs) | 针对上游 Button 注册 Tab 停靠点的兼容处理，升级 Makepad 时必须复查 |
 | [apps/gallery/src/story.rs](apps/gallery/src/story.rs) | 10 个可交互案例和 1 个禁用案例的稳定 ID、控件路径、变体、尺寸与 Inspector 代码片段 |
-| [tests/fixtures/kit-only](tests/fixtures/kit-only) | 独立 Cargo workspace，只依赖 Kit，验证原生与 Kit 按钮共存 |
+| [tests/fixtures/kit-only](tests/fixtures/kit-only) | 独立 Cargo workspace，只依赖 Kit，验证原生与 Kit 按钮共存。examples 下另有独立焦点与文案案例 |
 | [tests/scenarios/button.py](tests/scenarios/button.py) | 启动自己的隐藏窗口，按语义找控件、在真实区域点击、按键、保存截图，退出时回收实例 |
-| [tests/visual](tests/visual) | 官网截图、浏览器边界、比较脚本、许可、误差口径 |
+| [tests/visual](tests/visual) | 浏览器截图、采样范围、比较和自检脚本、许可与误差口径 |
+| [字体生成](scripts/build-button-font.py) · [字体说明](crates/kit/resources/fonts/README.md) | 可复现的字形生成工具，日常开发直接使用随仓库提供的资源 |
 | [docs/components.csv](docs/components.csv) | 10 类、56 个分期目标、8 个候选。按 K 编号追踪，不等于已实现清单 |
 
 ## 2. 用已有 Nix 环境复现
@@ -45,27 +48,59 @@ direnv exec . cargo clippy --workspace --all-targets --locked -- -D warnings
 direnv exec . cargo test --workspace --locked
 direnv exec . cargo build --workspace --locked
 direnv exec . cargo fmt --manifest-path tests/fixtures/kit-only/Cargo.toml -- --check
-direnv exec . cargo check --manifest-path tests/fixtures/kit-only/Cargo.toml --locked
+direnv exec . cargo check --manifest-path tests/fixtures/kit-only/Cargo.toml --all-targets --locked
+direnv exec . python3 -m unittest discover -s tests/visual -v
 direnv exec . scripts/check-ui
 ```
 
-独立消费者也要运行一次：
+用下面的命令直接运行独立消费者与焦点样例。
 
 ```sh
 direnv exec . cargo run --manifest-path tests/fixtures/kit-only/Cargo.toml --locked
+direnv exec . cargo run --manifest-path tests/fixtures/kit-only/Cargo.toml --example navigation --locked
 ```
 
-依次点击 Makepad 和 Kit，预期输出 Makepad 1、Kit 2。这验证了宿主同时使用上游模板与 Kit 模板时两条事件路径独立。不要用 Gallery 的依赖或默认特性掩盖这个小项目的错误。
+第一个窗口依次点击 Makepad 和 Kit，预期输出 Makepad 1、Kit 2。关闭窗口后运行第二个。在 Continue 聚焦时按 D 禁用，再按 D 恢复。这个程序只依赖 Kit，没有引入 Gallery 的组件或焦点代码。
 
-## 3. 已验证和仍待关闭的项目
+## 3. M0 第二轮验收 · 2026-12-28
 
-- 本机 Rust 1.101.0，Cargo 1.101.0。Nix 检查、格式、Clippy、3 项 Rust 测试、主工程构建及单依赖消费者通过。
-- 原生 Gallery 实际运行。已自动验证 6 种变体、4 档高度、禁用控件、Tab 从 Default 切换到 Secondary、Space / Return、Inspector 内容、重置、主题来回切换和状态保留。另有[亮色](docs/gallery-light.png)和[暗色](docs/gallery-dark.png)截图。
-- 首次执行 UI 检查会用同一 Makepad rev 将 Remote CLI 装入 `target/tools`。需要正常的桌面会话。进程使用本地 socket、虚拟时钟、1120 × 800 逻辑像素、2 倍像素密度。结果只写到 `target/scenarios/button-*`。若首帧未到，等语义节点出现再推进时钟。
-- 设计参照为 [shadcn/ui 的 Base Button](https://ui.shadcn.com/docs/components/base/button)。默认 32px 高、外半径 10px、1px 边框、水平内边距 10px、Geist Medium 14px。Makepad 文字以点为单位，14px 对应 10.5pt。默认填充只占边框内的 30px。舞台色和禁用态按中性背景校准。
-- **逐像素完全一致仍未达成**。本机 2× 静态对比覆盖 6 个变体和 Disabled 的亮暗两组共 14 个矩形。124,131 / 133,376 个像素的 RGB 三通道完全相同，约 93.068%，每通道平均绝对误差 1.496/255，尺寸最大差 0.021 逻辑像素。基线检查通过。运行 `direnv exec . python3 tests/visual/compare.py --strict` 应返回非零，保留此结果。优先分析字形抗锯齿、子像素定位和圆角边缘。不能以 Kit 输出替代官网基准、降低阈值或用静态图片替代控件。
-- 其他尺寸已测高度与交互，尚未对各尺寸 × 变体、悬停、焦点、按下、图标和非中性背景执行像素等价检查。复制按钮的系统剪贴板和读屏仍需人工验收。上游 Button 会为被禁用控件保留 Tab 停靠点。已确认点击 Disabled 不产生动作，完整 Tab 环中仍能聚焦该项。可先用独立用例验证，再评估在上游 [Button 导航注册处](https://github.com/makepad/makepad/blob/15cf31c3a0f67f762acf7c382b8322554b6415d3/widgets/core/src/button.rs#L2050)修正，避免在 Gallery 硬编码跳过某个 ID。固定宽度内容区在小窗口可滚动，完整窄屏布局留待后续。
-- [.github/workflows/ci.yml](.github/workflows/ci.yml) 覆盖 macOS 与 Ubuntu 构建，不代表两端实机视觉验收。Linux 已修复 Git 和宿主 glibc 混用。Windows 未设置构建环境。Web、iOS 和 Android 未验证。没有发布 crates.io 包、安装包或正式版本。
+### 视觉结果
+
+[设计参照](https://ui.shadcn.com/docs/components/base/button) 使用 shadcn/ui Base 的中性色和 Geist Medium。默认高度 32px，外圆角 10px，1px 边框，水平内边距 10px，字号 14px 对应 10.5pt。两套检查均为 macOS 27.0.1、Apple Silicon、2× 像素密度的静态按钮矩形。完整口径、截图和命令见[视觉测试](tests/visual/README.md)。
+
+| 指标 | 原 M0 | 本轮原基准 | 本轮新增独立文案 |
+|---|---:|---:|---:|
+| 取样区域 | 14 | 14 | 22 |
+| 严格 RGB 一致率 | 93.068% | **99.693%** | **99.738%** |
+| 不一致像素 | 9,245 | 409 | 623 |
+| 每通道平均绝对误差（0–255） | 1.49630 | 0.00247 | 0.00219 |
+| 最大单通道差 | 142 | 4 | 4 |
+
+- 原始图片与坐标未动，离线测试锁定了两个文件的 SHA-256。最初差异集中在文字带 8,686、圆角 537、其他边 22。本轮降至 150、259、0。409 个差异像素中有 395 个仅相差一个色阶。两组尺寸误差均小于 0.007 逻辑像素。
+- 组件保留任意文本、Makepad 排版与原生事件。新字体从锁定的可变 Geist 字体提取字形覆盖率，按四个水平子像素相位采样。字重在可变字体上求值，保留更精细的字宽。脚本使用语义色、Display P3 混色、圆角覆盖和单独的半透明描边裁剪。字体生成器不读取任何样例文案或对照图。KitText 约增加 1.24 MiB 资源。
+- 新增用例使用普通左对齐布局，包含 11 个不同文案及全部四个尺寸。它帮助定位 XS 的基线、Small 的 12.8px 分数尺寸与连字问题。两套分数独立统计，不代表整个窗口或所有屏幕。
+- **尚未逐像素完全一致**。两套严格检查目前都会返回非零。剩余差异主要是抗锯齿覆盖、半透明暗色 Outline 内侧、字形混色和 8 位取整。不要把测试图当运行时资源，不要在比较器中平移搜最优位置。若继续优化，优先核对 GPU 色彩转换和轮廓采样，并复查第二套用例。
+
+```sh
+direnv exec . python3 tests/visual/compare.py --strict
+direnv exec . python3 tests/visual/compare.py --captions --strict
+# 仅在 Apple Silicon 上验证随库提交的字体，日常构建无需运行
+nix develop .#fonts --no-update-lock-file --command python3 scripts/build-button-font.py --check
+```
+
+### 禁用焦点修复
+
+[上游 Button](https://github.com/makepad/makepad/blob/15cf31c3a0f67f762acf7c382b8322554b6415d3/widgets/core/src/button.rs#L2050) 即使在禁用时也会登记停靠点。Kit 在注册时每个 Cx 安装一次兼容处理。它用脚本原型识别 Kit 按钮，在普通 Tab 或 Shift+Tab 分发时暂时屏蔽不可用停靠点，下一事件到来时只恢复仍有效的记录。窗口、模态作用域和滚动定位继续由 Makepad 管理。当前聚焦按钮被动态禁用时，在绘制前清除仍指向它的焦点。原生 Button 的默认行为不变。
+
+- Gallery 测试实际读取完整正反向焦点顺序，核对可用控件只经过一次，Disabled 保持可见且点击不产生动作。测试还覆盖主题往返、Space、Return、计数、Inspector 和 Reset。
+- [独立样例](tests/fixtures/kit-only/examples/navigation.rs) 验证首尾及连续禁用、嵌套布局、与原生控件共存、动态禁用、恢复和重新激活。焦点过滤不依赖 Gallery 的路径。上游语义仍可能同时报告 focusable 和 disabled，测试以实际 focused 状态和动作结果为准。
+- 当前对 Tab 的过滤会遍历已挂载控件。未来大表格和弹窗接入时应测开销及模态焦点环。升级上游时先确认其是否已跳过禁用项目，再通过两个窗口的测试决定能否删除兼容模块。
+
+### 验证边界
+
+本机 Rust 1.101.0、Cargo 1.101.0，已通过 Nix 校验、格式、Clippy、4 项 Rust 测试、3 项比较器测试和原生窗口场景。首次 `scripts/check-ui` 会把匹配当前 Makepad 提交的 CLI 安装到 `target/tools`，需要桌面会话。截图和诊断均留在 `target/scenarios/`。另在 1×、1.25×、1.5× 和 3× 做了原生显示冒烟检查，未用这些倍率计算严格一致率。
+
+[桌面 CI](.github/workflows/ci.yml) 检查 macOS 和 Ubuntu 的工具链、构建、离线比对逻辑及独立消费者。图形和键盘回归在本机桌面执行。悬停色仅做抽查，焦点、按下、不同背景、其他文字系统、大量组件和读屏不在静态比较成绩内。Windows、Web、iOS、Android 尚未完成验证。未发布 crates.io 包或正式安装包。
 
 ## 4. 保持的架构约束
 

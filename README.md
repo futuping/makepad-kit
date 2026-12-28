@@ -59,7 +59,7 @@ KitButtonLink{text: "Details"}
 KitButton{text: "Disabled" enabled: false}
 ```
 
-These templates derive from Makepad's `ButtonFlat` and keep its action and focus semantics. Handle the existing `self.ui.button(cx, ids!(save)).clicked(actions)` in your app. Link styling still emits a button click. The host decides what to open.
+These templates derive from Makepad’s `ButtonFlat` and preserve its native action API. Kit registration adds a [keyboard navigation filter](crates/kit/src/navigation.rs) that skips disabled Kit buttons on Tab and Shift+Tab. Handle the existing `self.ui.button(cx, ids!(save)).clicked(actions)` in your app. Link styling still emits a button click. The host decides what to open.
 
 | Recipe | Height | Text | Corner radius |
 | --- | ---: | ---: | ---: |
@@ -68,7 +68,7 @@ These templates derive from Makepad's `ButtonFlat` and keep its action and focus
 | KitButton | 32 | 14 | 10 |
 | KitButtonLg | 36 | 14 | 10 |
 
-All dimensions are logical pixels. The three size shortcuts apply to the default variant. The Gallery's other variants use the default size. See [theme mapping](crates/kit/src/theme.rs) and [Button recipes](crates/kit/src/components/button.rs). Native glyph rendering can differ from browser output. The [measurement protocol](tests/visual/README.md) explains the exact comparison and its limits.
+All dimensions are logical pixels. The three size shortcuts apply to the default variant. The Gallery's other variants use the default size. See [theme mapping](crates/kit/src/theme.rs) and [Button recipes](crates/kit/src/components/button.rs). The [KitText resource](crates/kit/resources/fonts/README.md) stores reusable glyph coverage, with outlines for other sizes and characters. The [measurement protocol](tests/visual/README.md) documents 99.693% exact RGB matches on the original 14 resting-state regions and 99.738% on 22 independent ones at 2× on Apple Silicon. Strict zero-difference mode still reports residuals.
 
 ## Verify
 
@@ -77,10 +77,11 @@ nix flake check --no-update-lock-file
 nix develop --command cargo test --workspace --locked
 nix develop --command cargo clippy --workspace --all-targets --locked -- -D warnings
 nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml
+nix develop --command python3 -m unittest discover -s tests/visual
 nix develop --command scripts/check-ui
 ```
 
-Close the isolated sample to continue. The UI check installs the matching Makepad Remote CLI under `target/tools` only. It uses a local app socket and does not require a separate server.
+Close the isolated sample to continue. The UI check installs the matching Makepad Remote CLI under `target/tools` only. It drives hidden native windows using a local socket. In the [keyboard example](tests/fixtures/kit-only/examples/navigation.rs), D toggles Continue so you can test dynamic disable and re-enable behavior.
 
 ## Scope and licensing
 
