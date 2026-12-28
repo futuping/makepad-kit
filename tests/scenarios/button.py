@@ -37,6 +37,16 @@ ICON_BUTTONS = (
     "More info",
     "Search workspace",
 )
+FORM_INPUTS = (
+    "Filter tokens",
+    "Primary email",
+    "Project title",
+    "Invalid address",
+    "API key",
+    "Display name",
+    "Workspace slug",
+    "Webhook endpoint",
+)
 
 
 def wait_for_socket(proc, log):
@@ -112,8 +122,8 @@ def exercise(socket, output, scenario):
         selected = [n for n in nodes() if "focused" in n["states"]]
         if len(selected) > 1 or any("disabled" in n["states"] for n in selected):
             raise AssertionError(f"Invalid focus target: {selected}")
-        if selected and selected[0]["role"] != "button":
-            raise AssertionError(f"Non-button received focus: {selected}")
+        if selected and selected[0]["role"] not in ("button", "text_field"):
+            raise AssertionError(f"Unexpected focus role: {selected}")
         return selected[0]["name"] if selected else None
 
     def traverse(expected, reverse=False):
@@ -160,7 +170,7 @@ def exercise(socket, output, scenario):
     def inspect_catalog():
         seen_ids = set()
         seen_groups = set()
-        for _ in range(38):
+        for _ in range(48):
             click("Next story")
             settle()
             labels = {
@@ -181,21 +191,31 @@ def exercise(socket, output, scenario):
             "icon/missing",
             "divider/default",
             "divider/vertical",
+            "text-input/default",
+            "text-input/invalid",
+            "field/default",
+            "field/required",
+            "field/error",
         ):
             if required not in seen_ids:
                 raise AssertionError(f"Inspector catalog missed {required}: {seen_ids}")
-        if seen_groups != {"Foundation & Actions", "Layout & Containers"}:
+        if seen_groups != {
+            "Foundation & Actions",
+            "Layout & Containers",
+            "Inputs & Forms",
+        }:
             raise AssertionError(f"Unexpected story groups: {seen_groups}")
         click("Reset")
         inspect()
 
     def tab_ring():
         # Start at a real, pointer-focused button. Assert focus rather than
-        # relying on click counts: a disabled Button or IconButton must never focus.
+        # relying on click counts: disabled Buttons, IconButtons, TextInputs and Fields must never focus.
         expected_stops = {
             *VARIANTS,
             *SIZES,
             *ICON_BUTTONS,
+            *FORM_INPUTS,
             "Next story",
             "Reset",
             "Copy code",
@@ -337,7 +357,7 @@ def main(scenario="button", window=None):
     artifacts.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=f"{scenario}-", dir=artifacts))
     print(f"Artifacts: {output}", flush=True)
-    geometry = window or ("1120x1960@2" if scenario == "gallery-full" else "1120x800@2")
+    geometry = window or ("1120x2700@2" if scenario == "gallery-full" else "1120x800@2")
     log = output / "gallery.log"
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
@@ -366,7 +386,7 @@ def main(scenario="button", window=None):
     if scenario == "navigation":
         print("PASS: independent Tab / Shift+Tab, dynamic disable and re-enable")
     elif scenario == "button":
-        print("PASS: variants, sizes, Batch A catalog, full Tab rings, disabled, themes, Inspector and Reset")
+        print("PASS: variants, sizes, Batch A+B catalog, full Tab rings, disabled, themes, Inspector and Reset")
     elif scenario == "gallery-full":
         print("PASS: full-canvas Gallery light and dark renders without runtime errors")
     return output

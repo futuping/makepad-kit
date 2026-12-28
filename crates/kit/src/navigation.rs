@@ -1,10 +1,13 @@
-//! Compatibility for Makepad 15cf31c. Button::draw_walk registers every button,
-//! including disabled ones. Hide unavailable Kit stops from the *existing*
+//! Compatibility for Makepad 15cf31c. Button::draw_walk and TextInput::draw_walk
+//! register stops even when disabled. Hide unavailable Kit stops from the *existing*
 //! navigation pass, so Window still owns traversal, scroll targets and traps.
-use crate::makepad_widgets::{
-    makepad_draw::nav::{CxNavTreeRc, NavItem},
-    widget::WidgetWeakRef,
-    *,
+use crate::{
+    components::text_input::KitTextInput,
+    makepad_widgets::{
+        makepad_draw::nav::{CxNavTreeRc, NavItem},
+        widget::WidgetWeakRef,
+        *,
+    },
 };
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +28,9 @@ pub(crate) fn install(cx: &mut Cx) {
 // Both native and Kit controls have the concrete type Button. Use the script
 // prototype chain rather than a label, path, or application-specific ID.
 pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
+    if item.borrow::<KitTextInput>().is_some() {
+        return true;
+    }
     let Some(vm) = cx.script_vm.as_ref() else {
         return false;
     };
@@ -53,6 +59,18 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
         source = parent;
     }
     false
+}
+
+fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
+    if let Some(input) = item.borrow::<KitTextInput>() {
+        return (!input.enabled()).then(|| input.area());
+    }
+    if let Some(button) = item.borrow::<Button>() {
+        if (!button.enabled() || button.loading()) && is_kit(cx, item) {
+            return Some(button.area());
+        }
+    }
+    None
 }
 
 fn visit_widgets(cx: &Cx, mut visit: impl FnMut(&WidgetRef) -> bool) {
@@ -133,11 +151,7 @@ fn release_disabled_focus(cx: &mut Cx) {
         cx.get_global::<TabFilter>().focused = item.downgrade();
         item
     };
-    if item
-        .borrow::<Button>()
-        .is_some_and(|button| !button.enabled())
-        && is_kit(cx, &item)
-    {
+    if unavailable_kit_area(cx, &item).is_some() {
         cx.set_key_focus(Area::Empty);
     }
 }
@@ -148,11 +162,7 @@ fn mask_unavailable(cx: &mut Cx) {
     };
     let mut disabled = HashMap::<DrawListId, HashSet<Area>>::new();
     visit_widgets(cx, |item| {
-        let Some(button) = item.borrow::<Button>() else {
-            return true;
-        };
-        if (!button.enabled() || button.loading()) && is_kit(cx, item) {
-            let area = button.area();
+        if let Some(area) = unavailable_kit_area(cx, item) {
             if let Some(list) = area.draw_list_id().filter(|_| area.is_valid(cx)) {
                 disabled.entry(list).or_default().insert(area);
             }

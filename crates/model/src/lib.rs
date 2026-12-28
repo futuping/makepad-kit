@@ -241,6 +241,66 @@ impl IconButtonSize {
     }
 }
 
+/// Single-line CSS border-box dimensions for `KitTextInput`, aligned with shadcn/ui Base Input.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextInputMetrics {
+    pub height: u8,
+    pub radius: u8,
+    pub padding_x: u8,
+    pub font_px: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextInputSize {
+    Small,
+    #[default]
+    Default,
+    Large,
+}
+
+impl TextInputSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Default, Self::Large];
+
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Small => "KitTextInputSm",
+            Self::Default => "KitTextInput",
+            Self::Large => "KitTextInputLg",
+        }
+    }
+
+    pub const fn metrics(self) -> TextInputMetrics {
+        let (height, radius, padding_x, font_px) = match self {
+            Self::Small => (28, 8, 10, 12.8),
+            Self::Default => (32, 10, 10, 14.0),
+            Self::Large => (36, 10, 10, 14.0),
+        };
+        TextInputMetrics {
+            height,
+            radius,
+            padding_x,
+            font_px,
+        }
+    }
+}
+
+/// Vertical stack spacing for `KitField` (`FieldLabel` + control + `FieldDescription` + `FieldError`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldMetrics {
+    pub spacing_px: u8,
+    pub label_gap_px: u8,
+    pub helper_font_px: u8,
+}
+
+impl FieldMetrics {
+    pub const TEMPLATE: &'static str = "KitField";
+    pub const DEFAULT: Self = Self {
+        spacing_px: 6,
+        label_gap_px: 4,
+        helper_font_px: 14,
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +327,11 @@ mod tests {
         let icon_button = IconButtonVariant::ALL.map(IconButtonVariant::template);
         assert!(icon_button.iter().all(|n| n.starts_with("KitIconButton")));
         assert_eq!(icon_button.into_iter().collect::<HashSet<_>>().len(), 5);
+
+        let text_input = TextInputSize::ALL.map(TextInputSize::template);
+        assert!(text_input.iter().all(|n| n.starts_with("KitTextInput")));
+        assert_eq!(text_input.into_iter().collect::<HashSet<_>>().len(), 3);
+        assert!(FieldMetrics::TEMPLATE.starts_with("KitField"));
     }
 
     #[test]
@@ -288,7 +353,19 @@ mod tests {
             assert!(icon_btn.icon_px < icon_btn.side);
         }
 
+        let inputs = TextInputSize::ALL.map(TextInputSize::metrics);
+        assert!(inputs.windows(2).all(|w| w[0].height < w[1].height));
+        assert_eq!(
+            TextInputSize::default().metrics().height,
+            ButtonSize::default().metrics().height
+        );
+        assert_eq!(
+            TextInputSize::default().metrics().radius,
+            ButtonSize::default().metrics().radius
+        );
+
         assert_eq!(LabelVariant::default().metrics().font_px, 14.0);
         assert_eq!(DividerOrientation::THICKNESS_PX, 1);
+        assert_eq!(FieldMetrics::DEFAULT.spacing_px, 6);
     }
 }

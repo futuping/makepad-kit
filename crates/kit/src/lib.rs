@@ -11,9 +11,14 @@ pub mod prelude {
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
         divider::DividerOrientation,
+        field::{FieldMetrics, KitField, KitFieldRef, KitFieldWidgetExt, KitFieldWidgetRefExt},
         icon::{IconSize, KitIcon, KitIconRef, KitIconWidgetExt, KitIconWidgetRefExt},
         icon_button::{IconButtonMetrics, IconButtonSize, IconButtonVariant},
         label::{LabelMetrics, LabelVariant},
+        text_input::{
+            KitTextInput, KitTextInputRef, KitTextInputWidgetExt, KitTextInputWidgetRefExt,
+            TextInputMetrics, TextInputSize,
+        },
     };
     pub use crate::makepad_widgets::*;
 }
@@ -26,12 +31,15 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::divider::script_mod(vm);
     components::button::script_mod(vm);
     components::icon_button::script_mod(vm);
+    components::text_input::script_mod(vm);
+    components::field::script_mod(vm);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::prelude::*;
+    use makepad_widgets::makepad_draw::text::selection::{Cursor, Selection};
 
     fn register_kit(vm: &mut ScriptVm) {
         set_base_theme(vm.cx_mut(), BaseTheme::Light);
@@ -48,8 +56,9 @@ mod tests {
         let mut cx2d = Cx2d::new(&mut draw);
         cx2d.begin_pass(&pass, Some(dpi_factor));
         list.begin_always(&mut cx2d);
-        cx2d.begin_root_turtle(dvec2(640.0, 320.0), Layout::flow_down());
-        let _ = root.draw_walk(&mut cx2d, &mut Scope::empty(), Walk::fill());
+        cx2d.begin_root_turtle(dvec2(640.0, 480.0), Layout::flow_down());
+        let walk = root.walk(cx2d.cx.cx);
+        let _ = root.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
         cx2d.end_pass_sized_turtle();
         list.end(&mut cx2d);
         cx2d.end_pass(&pass);
@@ -61,6 +70,20 @@ mod tests {
         borrowed.semantics(cx, &mut node);
         makepad_widgets::semantics::apply_overrides(&*borrowed, None, cx, &mut node);
         node
+    }
+
+    fn settle_focus(cx: &mut Cx, root: &WidgetRef) {
+        let prev = cx.key_focus();
+        cx.action(());
+        cx.handle_actions();
+        let focus = cx.key_focus();
+        if focus != prev {
+            root.handle_event(
+                cx,
+                &Event::KeyFocus(KeyFocusEvent { prev, focus }),
+                &mut Scope::empty(),
+            );
+        }
     }
 
     #[test]
@@ -224,6 +247,235 @@ mod tests {
             assert_eq!(off_node.role, a11y_tree::Role::Button);
             assert_eq!(off_node.name, "Locked");
             assert!(off_node.states.contains(a11y_tree::States::DISABLED));
+        });
+    }
+
+    #[test]
+    fn text_input_ime_enter_does_not_submit_and_external_write_preserves_selection_and_undo() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 360 height: 80 flow: Down
+                        inp := KitTextInput{empty_text: "Handle"}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            draw_headless(&mut cx, &mut root, 2.0);
+            let input = root.kit_text_input(&cx, ids!(inp));
+            input.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            draw_headless(&mut cx, &mut root, 2.0);
+
+            // 1. Simulate Pinyin preedit ("nihao" uncommitted, replace_last = true).
+            let preedit = Event::TextInput(TextInputEvent {
+                input: "nihao".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &preedit, &mut Scope::empty());
+            });
+            assert!(input.is_composing());
+            assert_eq!(input.changed(&actions).as_deref(), Some("nihao"));
+
+            // Pressing Enter while composing must finalize preedit and NOT emit Returned.
+            let enter = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.1,
+            });
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &enter, &mut Scope::empty());
+            });
+            assert!(!input.is_composing());
+            assert_eq!(
+                input.returned(&actions),
+                None,
+                "IME candidate Enter must not submit"
+            );
+            assert_eq!(input.text(), "nihao");
+
+            // Advancing to a new frame and pressing Enter with no composition MUST submit.
+            cx.redraw_id += 1;
+            let actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &enter, &mut Scope::empty());
+            });
+            assert_eq!(
+                input.returned(&actions).map(|(t, _)| t).as_deref(),
+                Some("nihao")
+            );
+
+            // 2. External write-back: preserve selection and full undo chain.
+            input.set_text_reset(&mut cx, "");
+            input.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            for (ch, t) in [("hello", 0.2), (" world", 0.3)] {
+                let ev = Event::TextInput(TextInputEvent {
+                    input: (*ch).to_owned(),
+                    replace_last: false,
+                    was_paste: true,
+                    composition: None,
+                    full_state_sync: None,
+                    replace_range: None,
+                });
+                let _ = cx.capture_actions(|cx| {
+                    let _ = t;
+                    root.handle_event(cx, &ev, &mut Scope::empty());
+                });
+            }
+            assert_eq!(input.text(), "hello world");
+
+            // Select "hello" (0..5) and perform both an identical echo write-back
+            // and a controlled suffix normalization ("hello world" -> "hello_world").
+            let sel = Selection {
+                anchor: Cursor {
+                    index: 0,
+                    prefer_next_row: false,
+                },
+                cursor: Cursor {
+                    index: 5,
+                    prefer_next_row: false,
+                },
+            };
+            input.set_selection(&mut cx, sel);
+            root.widget(&cx, ids!(inp)).set_text(&mut cx, "hello world");
+            assert_eq!(
+                (
+                    input.selection().anchor.index,
+                    input.selection().cursor.index
+                ),
+                (0, 5)
+            );
+            assert_eq!(input.selected_text(), "hello");
+
+            let echo_actions = cx.capture_actions(|cx| {
+                root.widget(cx, ids!(inp)).set_text(cx, "hello_world");
+            });
+            assert_eq!(
+                input.changed(&echo_actions),
+                None,
+                "programmatic write-back must not echo Changed"
+            );
+            assert_eq!(input.text(), "hello_world");
+            assert_eq!(
+                (
+                    input.selection().anchor.index,
+                    input.selection().cursor.index
+                ),
+                (0, 5)
+            );
+            assert_eq!(input.selected_text(), "hello");
+
+            // Undo step 1 reverts external normalization; step 2 reverts " world"; step 3 reverts "hello".
+            assert!(input.undo(&mut cx));
+            assert_eq!(input.text(), "hello world");
+            assert!(input.undo(&mut cx));
+            assert_eq!(input.text(), "hello");
+            assert!(input.undo(&mut cx));
+            assert_eq!(input.text(), "");
+        });
+    }
+
+    #[test]
+    fn field_associates_label_required_and_multiline_error_without_shrinking_input() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 220 height: Fit flow: Down spacing: 12
+                        handle := KitField{
+                            label: "Workspace handle"
+                            placeholder: "acme-team"
+                            description: "Shown in public URLs."
+                            required: true
+                            error: "用户名已被占用，请改用仅包含小写字母、数字和连字符的唯一名称，且不少于三个字符。"
+                        }
+                        locked := KitField{
+                            label: "Organization ID"
+                            text: "org_01J9"
+                            enabled: false
+                        }
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            draw_headless(&mut cx, &mut root, 1.25);
+
+            let field = root.kit_field(&cx, ids!(handle));
+            let input_ref = root.widget(&cx, ids!(handle.input));
+            let label_uid = root.widget(&cx, ids!(handle.label_text)).widget_uid().0;
+            let desc_uid = root
+                .widget(&cx, ids!(handle.description_label))
+                .widget_uid()
+                .0;
+            let err_uid = root.widget(&cx, ids!(handle.error_label)).widget_uid().0;
+
+            let node = inspect_node::<KitTextInput>(&cx, &input_ref);
+            assert_eq!(node.role, a11y_tree::Role::TextField);
+            assert_eq!(node.name, "Workspace handle");
+            assert_eq!(node.placeholder, "acme-team");
+            assert!(node.states.contains(a11y_tree::States::REQUIRED));
+            assert!(node.states.contains(a11y_tree::States::INVALID));
+            assert_eq!(
+                node.relations.labelled_by,
+                vec![a11y_tree::NodeId::widget(label_uid)]
+            );
+            assert_eq!(
+                node.relations.error_message,
+                vec![a11y_tree::NodeId::widget(err_uid)]
+            );
+            assert!(node
+                .relations
+                .described_by
+                .contains(&a11y_tree::NodeId::widget(desc_uid)));
+            assert!(node
+                .relations
+                .described_by
+                .contains(&a11y_tree::NodeId::widget(err_uid)));
+
+            // Error label must wrap onto multiple lines inside 220px without shrinking the 32px input.
+            let input_rect = field.input().area().rect(&cx);
+            assert_eq!(input_rect.size.y, 32.0);
+            assert!((input_rect.size.x - 220.0).abs() <= 0.5);
+
+            let err_node = inspect_node::<Label>(&cx, &root.widget(&cx, ids!(handle.error_label)));
+            assert_eq!(err_node.live, a11y_tree::Live::Polite);
+            let err_lines = &err_node.text.expect("error layout").lines;
+            assert!(
+                err_lines.len() >= 2,
+                "expected long CJK error to wrap in 220px field, got {} line(s)",
+                err_lines.len()
+            );
+
+            // Clearing the error clears INVALID while preserving REQUIRED.
+            field.set_error(&mut cx, "");
+            draw_headless(&mut cx, &mut root, 1.25);
+            let cleared_node = inspect_node::<KitTextInput>(&cx, &input_ref);
+            assert!(!cleared_node.states.contains(a11y_tree::States::INVALID));
+            assert!(cleared_node.states.contains(a11y_tree::States::REQUIRED));
+
+            // Disabled field marks its input disabled and navigable-filter recognizable.
+            let locked_input = root.widget(&cx, ids!(locked.input));
+            assert!(navigation::is_kit(&cx, &locked_input));
+            let locked_node = inspect_node::<KitTextInput>(&cx, &locked_input);
+            assert!(locked_node.states.contains(a11y_tree::States::DISABLED));
+            assert!(!locked_node.states.contains(a11y_tree::States::EDITABLE));
         });
     }
 }

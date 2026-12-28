@@ -5,16 +5,22 @@ use makepad_kit::prelude::*;
 pub enum StoryGroup {
     FoundationAndActions,
     LayoutAndContainers,
+    InputsAndForms,
 }
 
 impl StoryGroup {
     #[cfg(test)]
-    pub const ALL: [Self; 2] = [Self::FoundationAndActions, Self::LayoutAndContainers];
+    pub const ALL: [Self; 3] = [
+        Self::FoundationAndActions,
+        Self::LayoutAndContainers,
+        Self::InputsAndForms,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::FoundationAndActions => "Foundation & Actions",
             Self::LayoutAndContainers => "Layout & Containers",
+            Self::InputsAndForms => "Inputs & Forms",
         }
     }
 }
@@ -46,6 +52,22 @@ pub enum StoryKind {
     Divider {
         orientation: DividerOrientation,
         caption: &'static str,
+    },
+    TextInput {
+        size: TextInputSize,
+        placeholder: &'static str,
+        value: &'static str,
+        invalid: bool,
+        read_only: bool,
+        enabled: bool,
+    },
+    Field {
+        placeholder: &'static str,
+        value: &'static str,
+        description: &'static str,
+        error: &'static str,
+        required: bool,
+        enabled: bool,
     },
 }
 
@@ -143,7 +165,10 @@ impl Story {
     #[cfg(test)]
     pub const fn enabled(&self) -> bool {
         match self.kind {
-            StoryKind::Button { enabled, .. } | StoryKind::IconButton { enabled, .. } => enabled,
+            StoryKind::Button { enabled, .. }
+            | StoryKind::IconButton { enabled, .. }
+            | StoryKind::TextInput { enabled, .. }
+            | StoryKind::Field { enabled, .. } => enabled,
             StoryKind::Label { .. } | StoryKind::Icon { .. } | StoryKind::Divider { .. } => true,
         }
     }
@@ -233,6 +258,62 @@ impl Story {
                 } else {
                     format!(r#"{template}{{ text: "{caption}" }}"#)
                 }
+            }
+            StoryKind::TextInput {
+                size,
+                placeholder,
+                value,
+                invalid,
+                read_only,
+                enabled,
+            } => {
+                let template = size.template();
+                let mut fields = vec![format!(r#"a11y_name: "{}""#, self.label)];
+                if !placeholder.is_empty() {
+                    fields.push(format!(r#"empty_text: "{placeholder}""#));
+                }
+                if !value.is_empty() {
+                    fields.push(format!(r#"text: "{value}""#));
+                }
+                if invalid {
+                    fields.push("invalid: true".to_owned());
+                }
+                if read_only {
+                    fields.push("is_read_only: true".to_owned());
+                }
+                if !enabled {
+                    fields.push("enabled: false".to_owned());
+                }
+                format!("{template}{{ {} }}", fields.join(" "))
+            }
+            StoryKind::Field {
+                placeholder,
+                value,
+                description,
+                error,
+                required,
+                enabled,
+            } => {
+                let mut fields = vec![format!(r#"label: "{}""#, self.label)];
+                if !placeholder.is_empty() {
+                    fields.push(format!(r#"placeholder: "{placeholder}""#));
+                }
+                if !value.is_empty() {
+                    fields.push(format!(r#"text: "{value}""#));
+                }
+                if !description.is_empty() {
+                    fields.push(format!(r#"description: "{description}""#));
+                }
+                if required {
+                    fields.push("required: true".to_owned());
+                }
+                if !error.is_empty() {
+                    fields.push(format!(r#"error: "{error}""#));
+                }
+                if !enabled {
+                    fields.push("enabled: false".to_owned());
+                }
+                format!("KitField{{ {} }}", fields.join(" "))
             }
         }
     }
@@ -559,6 +640,148 @@ pub const STORIES: &[Story] = &[
             caption: "",
         },
     },
+    // K-006 TextInput (Inputs & Forms)
+    Story {
+        widget: Some(ids!(input_default)),
+        group: StoryGroup::InputsAndForms,
+        id: "text-input/default",
+        label: "Primary email",
+        kind: StoryKind::TextInput {
+            size: TextInputSize::Default,
+            placeholder: "name@example.com",
+            value: "",
+            invalid: false,
+            read_only: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(input_sm)),
+        group: StoryGroup::InputsAndForms,
+        id: "text-input/sm",
+        label: "Filter tokens",
+        kind: StoryKind::TextInput {
+            size: TextInputSize::Small,
+            placeholder: "Filter tokens...",
+            value: "",
+            invalid: false,
+            read_only: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(input_lg)),
+        group: StoryGroup::InputsAndForms,
+        id: "text-input/lg",
+        label: "Project title",
+        kind: StoryKind::TextInput {
+            size: TextInputSize::Large,
+            placeholder: "Project title",
+            value: "",
+            invalid: false,
+            read_only: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(input_invalid)),
+        group: StoryGroup::InputsAndForms,
+        id: "text-input/invalid",
+        label: "Invalid address",
+        kind: StoryKind::TextInput {
+            size: TextInputSize::Default,
+            placeholder: "",
+            value: "bad..address",
+            invalid: true,
+            read_only: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(input_readonly)),
+        group: StoryGroup::InputsAndForms,
+        id: "text-input/read-only",
+        label: "API key",
+        kind: StoryKind::TextInput {
+            size: TextInputSize::Default,
+            placeholder: "",
+            value: "pk_live_01J9KIT",
+            invalid: false,
+            read_only: true,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(input_disabled)),
+        group: StoryGroup::InputsAndForms,
+        id: "text-input/disabled",
+        label: "Archived email",
+        kind: StoryKind::TextInput {
+            size: TextInputSize::Default,
+            placeholder: "",
+            value: "readonly@acme.dev",
+            invalid: false,
+            read_only: false,
+            enabled: false,
+        },
+    },
+    // K-009 Field (Inputs & Forms)
+    Story {
+        widget: Some(ids!(field_default)),
+        group: StoryGroup::InputsAndForms,
+        id: "field/default",
+        label: "Display name",
+        kind: StoryKind::Field {
+            placeholder: "Ada Lovelace",
+            value: "",
+            description: "Shown on commits and workspace activity.",
+            error: "",
+            required: false,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(field_required)),
+        group: StoryGroup::InputsAndForms,
+        id: "field/required",
+        label: "Workspace slug",
+        kind: StoryKind::Field {
+            placeholder: "acme-design",
+            value: "",
+            description: "Spaces normalize to hyphens while keeping selection and undo.",
+            error: "",
+            required: true,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(field_error)),
+        group: StoryGroup::InputsAndForms,
+        id: "field/error",
+        label: "Webhook endpoint",
+        kind: StoryKind::Field {
+            placeholder: "https://hooks.acme.dev",
+            value: "http://internal",
+            description: "",
+            error: "必须使用 HTTPS 协议并提供公网域名，长错误文案向下换行而不挤压 32px 输入框。",
+            required: true,
+            enabled: true,
+        },
+    },
+    Story {
+        widget: Some(ids!(field_disabled)),
+        group: StoryGroup::InputsAndForms,
+        id: "field/disabled",
+        label: "Organization ID",
+        kind: StoryKind::Field {
+            placeholder: "",
+            value: "org_01J9MAKEPAD",
+            description: "Managed by your enterprise identity provider.",
+            error: "",
+            required: false,
+            enabled: false,
+        },
+    },
 ];
 
 #[cfg(test)]
@@ -593,6 +816,8 @@ mod tests {
             "divider/default",
             "button/default",
             "icon-button/default",
+            "text-input/default",
+            "field/default",
         ] {
             assert!(ids.contains(required), "missing default story {required}");
         }
@@ -641,5 +866,14 @@ mod tests {
                 StoryKind::Divider { orientation, .. } if orientation == o
             )));
         }
+        for sz in TextInputSize::ALL {
+            assert!(STORIES.iter().any(|s| matches!(
+                s.kind,
+                StoryKind::TextInput { size, .. } if size == sz
+            )));
+        }
+        assert!(STORIES
+            .iter()
+            .any(|s| matches!(s.kind, StoryKind::Field { required: true, .. })));
     }
 }

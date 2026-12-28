@@ -2,7 +2,7 @@ pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 mod specimen;
 mod story;
-use story::STORIES;
+use story::{StoryKind, STORIES};
 
 app_main!(App);
 
@@ -382,6 +382,142 @@ script_mod! {
                                     }
                                 }
                             }
+                            // Group 3: Inputs & Forms — K-006 TextInput
+                            View{height: 44 width: Fill}
+                            TitleBar{
+                                SectionTitle{text: "TextInput"}
+                                View{width: Fill height: 1}
+                                Copy{text: "Inputs & Forms · text-input/default"}
+                            }
+                            Copy{width: Fill text: "IME-safe single-line inputs that preserve selection and undo history across controlled external write-backs." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Sizes"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "28 · 32 · 36 px"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down
+                                            padding: Inset{top: 18 bottom: 18 left: 24 right: 24}
+                                            spacing: 12
+                                            input_sm := KitTextInputSm{
+                                                a11y_name: "Filter tokens"
+                                                empty_text: "Filter tokens..."
+                                            }
+                                            input_default := KitTextInput{
+                                                a11y_name: "Primary email"
+                                                empty_text: "name@example.com"
+                                            }
+                                            input_lg := KitTextInputLg{
+                                                a11y_name: "Project title"
+                                                empty_text: "Project title"
+                                            }
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 340 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Invalid, Read-only & Disabled"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "states"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down
+                                            padding: Inset{top: 18 bottom: 18 left: 24 right: 24}
+                                            spacing: 12
+                                            input_invalid := KitTextInput{
+                                                a11y_name: "Invalid address"
+                                                text: "bad..address"
+                                                invalid: true
+                                            }
+                                            input_readonly := KitTextInput{
+                                                a11y_name: "API key"
+                                                text: "pk_live_01J9KIT"
+                                                is_read_only: true
+                                            }
+                                            input_disabled := KitTextInput{
+                                                a11y_name: "Archived email"
+                                                text: "readonly@acme.dev"
+                                                enabled: false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Group 3: Inputs & Forms — K-009 Field
+                            View{height: 40 width: Fill}
+                            TitleBar{
+                                SectionTitle{text: "Field"}
+                                View{width: Fill height: 1}
+                                Copy{text: "Inputs & Forms · field/default"}
+                            }
+                            Copy{width: Fill text: "Accessible label, required state, helper copy and downward-wrapping validation errors that never squeeze the 32px input." draw_text.text_style.font_size: 11.25}
+                            View{height: 16 width: Fill}
+                            View{
+                                width: Fill height: Fit flow: Right spacing: 16
+                                View{
+                                    width: Fill height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Default & Controlled slug"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "field/required"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down
+                                            padding: Inset{top: 18 bottom: 18 left: 24 right: 24}
+                                            spacing: 16
+                                            field_default := KitField{
+                                                label: "Display name"
+                                                placeholder: "Ada Lovelace"
+                                                description: "Shown on commits and workspace activity."
+                                            }
+                                            field_required := KitField{
+                                                label: "Workspace slug"
+                                                placeholder: "acme-design"
+                                                required: true
+                                                description: "Spaces normalize to hyphens while keeping selection and undo."
+                                            }
+                                        }
+                                    }
+                                }
+                                View{
+                                    width: 340 height: Fit flow: Down
+                                    TitleBar{
+                                        Heading{text: "Wrapping error & Disabled"}
+                                        View{width: Fill height: 1}
+                                        Copy{text: "field/error"}
+                                    }
+                                    Box{
+                                        View{
+                                            width: Fill height: Fit flow: Down
+                                            padding: Inset{top: 18 bottom: 18 left: 24 right: 24}
+                                            spacing: 16
+                                            field_error := KitField{
+                                                label: "Webhook endpoint"
+                                                placeholder: "https://hooks.acme.dev"
+                                                text: "http://internal"
+                                                required: true
+                                                error: "必须使用 HTTPS 协议并提供公网域名，长错误文案向下换行而不挤压 32px 输入框。"
+                                            }
+                                            field_disabled := KitField{
+                                                label: "Organization ID"
+                                                text: "org_01J9MAKEPAD"
+                                                description: "Managed by your enterprise identity provider."
+                                                enabled: false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             View{height: 12 width: Fill}
                         }
                     }
@@ -465,6 +601,68 @@ impl App {
         };
         self.ui.button(cx, ids!(theme_toggle)).set_text(cx, next);
     }
+
+    fn reset_forms(&self, cx: &mut Cx) {
+        for story in STORIES {
+            let Some(widget) = story.widget else {
+                continue;
+            };
+            match story.kind {
+                StoryKind::TextInput { value, .. } => {
+                    self.ui.kit_text_input(cx, widget).set_text_reset(cx, value);
+                }
+                StoryKind::Field { value, error, .. } => {
+                    let field = self.ui.kit_field(cx, widget);
+                    field.input().set_text_reset(cx, value);
+                    field.set_error(cx, error);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn story_activated(&self, cx: &mut Cx, actions: &Actions) -> Option<usize> {
+        for (index, story) in STORIES.iter().enumerate() {
+            let Some(widget) = story.widget else {
+                continue;
+            };
+            match story.kind {
+                StoryKind::Button { .. } | StoryKind::IconButton { .. } => {
+                    if self.ui.button(cx, widget).clicked(actions) {
+                        return Some(index);
+                    }
+                }
+                StoryKind::TextInput { .. } => {
+                    let input = self.ui.kit_text_input(cx, widget);
+                    if input.changed(actions).is_some() || input.returned(actions).is_some() {
+                        return Some(index);
+                    }
+                }
+                StoryKind::Field { .. } => {
+                    let field = self.ui.kit_field(cx, widget);
+                    if let Some(val) = field.changed(actions) {
+                        if story.id == "field/required" && !field.input().is_composing() {
+                            let normalized =
+                                val.trim_start().replace(' ', "-").to_ascii_lowercase();
+                            let _ = field.input().sync_external_text(cx, &normalized);
+                            let err = if !normalized.is_empty() && normalized.len() < 3 {
+                                "至少输入 3 个字符。"
+                            } else {
+                                ""
+                            };
+                            field.set_error(cx, err);
+                        }
+                        return Some(index);
+                    }
+                    if field.returned(actions).is_some() {
+                        return Some(index);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
 }
 
 impl MatchEvent for App {
@@ -489,15 +687,12 @@ impl MatchEvent for App {
         } else if self.ui.button(cx, ids!(reset)).clicked(actions) {
             self.current = 0;
             self.clicks = 0;
+            self.reset_forms(cx);
             self.ui
                 .view(cx, ids!(gallery_scroll))
                 .set_scroll_pos(cx, dvec2(0.0, 0.0));
             self.update(cx);
-        } else if let Some(index) = STORIES.iter().position(|story| {
-            story
-                .widget
-                .is_some_and(|widget| self.ui.button(cx, widget).clicked(actions))
-        }) {
+        } else if let Some(index) = self.story_activated(cx, actions) {
             self.current = index;
             self.clicks += 1;
             self.update(cx);

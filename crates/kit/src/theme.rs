@@ -28,6 +28,12 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     outline: #xffffff
                     outline_hover: #xf5f5f5
                     outline_stroke: #xe5e5e5
+                    input_bg: #x00000000
+                    input_disabled_bg: #xf5f5f5
+                    input_stroke: #xe5e5e5
+                    selection: #x0000001f
+                    selection_unfocused: #x00000012
+                    invalid_stroke: #xe7000b
                     destructive: vec4(231. / 255.,0.,11. / 255.,0.1)
                     destructive_hover: vec4(231. / 255.,0.,11. / 255.,0.2)
                     destructive_ink: #xe7000b
@@ -59,6 +65,12 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     outline: #xffffff0b
                     outline_hover: #xffffff13
                     outline_stroke: vec4(1.0,1.0,1.0,0.15)
+                    input_bg: #xffffff0b
+                    input_disabled_bg: #xffffff14
+                    input_stroke: vec4(1.0,1.0,1.0,0.15)
+                    selection: #xffffff2e
+                    selection_unfocused: #xffffff1a
+                    invalid_stroke: vec4(1.0,100. / 255.,103. / 255.,0.5)
                     destructive: vec4(1.,100. / 255.,103. / 255.,0.2)
                     destructive_hover: vec4(1.,100. / 255.,103. / 255.,0.3)
                     destructive_ink: #xff6467
