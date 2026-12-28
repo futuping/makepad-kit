@@ -1,4 +1,9 @@
 /.direnv/
-/target/
-/result
-/result-*
+target/
+result
+result-*
+*.log
+.DS_Store
+__pycache__/
+/local/
+/dist/

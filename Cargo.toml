@@ -1,0 +1,23 @@
+[workspace]
+members = ["crates/model", "crates/kit", "apps/gallery"]
+default-members = ["apps/gallery"]
+exclude = ["tests/fixtures/kit-only"]
+resolver = "2"
+
+[workspace.package]
+version = "0.0.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/futuping/makepad-kit"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+makepad-widgets = { git = "https://github.com/makepad/makepad", rev = "15cf31c3a0f67f762acf7c382b8322554b6415d3", default-features = false }
+makepad-kit = { path = "crates/kit" }
+makepad-kit-model = { path = "crates/model" }
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = 0

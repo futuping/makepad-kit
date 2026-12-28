@@ -1,0 +1,14 @@
+[package]
+name = "makepad-kit"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+makepad-widgets.workspace = true
+makepad-kit-model.workspace = true

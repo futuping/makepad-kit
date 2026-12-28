@@ -1,5 +1,5 @@
 {
-  description = "Reproducible Rust development environment for Apple Silicon macOS";
+  description = "Makepad Kit development shell for Apple Silicon macOS and x86-64 Linux";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -16,107 +16,96 @@
       ...
     }:
     let
-      system = "aarch64-darwin";
-      pkgs = import nixpkgs {
-        inherit system;
-        overlays = [ rust-overlay.overlays.default ];
-      };
-
-      rustExtensions = [
-        "rust-src"
-        "rust-analyzer"
-        "clippy"
-        "rustfmt"
+      forSystems = nixpkgs.lib.genAttrs [
+        "aarch64-darwin"
+        "x86_64-linux"
       ];
-
-      rustTargets = [
-        # No extra target is installed by default. The host target,
-        # aarch64-apple-darwin, is already included with the toolchain.
-
-        # macOS on Apple Silicon (current host; normally unnecessary)
-        # "aarch64-apple-darwin"
-
-        # Windows
-        # "aarch64-pc-windows-msvc" # Windows on ARM
-        # "x86_64-pc-windows-msvc" # Windows on Intel/AMD
-
-        # Linux with glibc
-        # "aarch64-unknown-linux-gnu" # ARM64 Linux
-        # "x86_64-unknown-linux-gnu" # Intel/AMD Linux
-
-        # iOS and iOS Simulator (requires the matching Xcode SDK)
-        # "aarch64-apple-ios" # ARM64 iPhone/iPad
-        # "aarch64-apple-ios-sim" # Simulator on Apple Silicon
-        # "x86_64-apple-ios" # Simulator on Intel
-
-        # Android (requires the Android NDK)
-        # "aarch64-linux-android" # ARM64
-        # "armv7-linux-androideabi" # ARMv7
-        # "x86_64-linux-android" # Intel/AMD 64-bit
-
-        # WebAssembly
-        # "wasm32-unknown-unknown" # Browsers and JavaScript via wasm-bindgen
-        # "wasm32-wasip1" # WASI Preview 1 core modules
-        # "wasm32-wasip2" # WASI Preview 2 component model
-      ];
-
-      mkRustToolchain =
-        toolchain:
-        toolchain.minimal.override {
-          extensions = rustExtensions;
-          targets = rustTargets;
-        };
-
-      # Replace `latest` with a version such as `"1.97.1"` to pin Rust
-      # independently of the rust-overlay revision in flake.lock.
-      stableToolchain = mkRustToolchain pkgs.rust-bin.stable.latest;
-
-      mkRustShell =
-        { toolchain }:
-        pkgs.mkShell {
-          packages = [
+      environments = forSystems (
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ rust-overlay.overlays.default ];
+          };
+          linux = pkgs.stdenv.hostPlatform.isLinux;
+          # flake.lock fixes the stable release from the Rust overlay.
+          toolchain = pkgs.rust-bin.stable.latest.minimal.override {
+            extensions = [
+              "rust-src"
+              "rust-analyzer"
+              "clippy"
+              "rustfmt"
+            ];
+            targets = [ ];
+          };
+          tools = [
             toolchain
             pkgs.cargo-nextest
+            (pkgs.python3.withPackages (py: [ py.pillow ]))
+          ] ++ pkgs.lib.optionals linux [
+            pkgs.pkg-config
+            pkgs.clang
           ];
-
-          # Add project-specific build tools and linked libraries only when
-          # required, for example:
-          # nativeBuildInputs = [ pkgs.pkg-config ];
-          # buildInputs = [ pkgs.openssl ];
-
-          shellHook = ''
-            echo "🦀 Rust development environment activated!"
-            echo "Rust: $(rustc --version)"
-            echo "Cargo: $(cargo --version)"
+          # Makepad's native window, drawing, video and audio backends.
+          libraries = pkgs.lib.optionals linux (with pkgs; [
+            openssl
+            libx11
+            libxcursor
+            libxkbcommon
+            libxrandr
+            libxi
+            libxinerama
+            alsa-lib
+            libpulseaudio
+            wayland
+            wayland-protocols
+            libGL
+            libdrm
+            libgbm
+            vulkan-loader
+            gst_all_1.gstreamer
+            gst_all_1.gst-plugins-base
+          ]);
+          versions = ''
+            rustc --version
+            cargo --version
+            python3 --version
           '';
-        };
+        in
+        {
+          shell = pkgs.mkShell {
+            nativeBuildInputs = tools;
+            buildInputs = libraries;
+            shellHook = versions + pkgs.lib.optionalString linux ''
+              export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath libraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            '';
+          };
+          check =
+            pkgs.runCommand "makepad-kit-toolchain-check"
+              {
+                nativeBuildInputs = tools;
+                buildInputs = libraries;
+              }
+              ''
+                {
+                  ${versions}
+                  rustfmt --version
+                  cargo clippy --version
+                  rust-analyzer --version
+                  cargo nextest --version
+                  ${pkgs.lib.optionalString linux ''
+                    clang --version
+                    pkg-config --exists x11 wayland-client alsa egl gstreamer-1.0
+                  ''}
+                } >"$out"
+              '';
+          formatter = pkgs.nixfmt-tree;
+        }
+      );
     in
     {
-      devShells.${system} = {
-        default = mkRustShell {
-          toolchain = stableToolchain;
-        };
-      };
-
-      checks.${system}.stable-toolchain =
-        pkgs.runCommand "rust-stable-toolchain-check"
-          {
-            nativeBuildInputs = [
-              stableToolchain
-              pkgs.cargo-nextest
-            ];
-          }
-          ''
-            {
-              rustc --version
-              cargo --version
-              rustfmt --version
-              cargo clippy --version
-              rust-analyzer --version
-              cargo nextest --version
-            } >"$out"
-          '';
-
-      formatter.${system} = pkgs.nixfmt-tree;
+      devShells = forSystems (system: { default = environments.${system}.shell; });
+      checks = forSystems (system: { stable-toolchain = environments.${system}.check; });
+      formatter = forSystems (system: environments.${system}.formatter);
     };
 }

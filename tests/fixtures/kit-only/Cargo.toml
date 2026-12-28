@@ -1,0 +1,16 @@
+# A standalone consumer. No workspace dependency or feature unification.
+[workspace]
+
+[package]
+name = "kit-only"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+makepad-kit = { path = "../../../crates/kit", default-features = false }
+
+[profile.dev]
+debug = 1
+[profile.dev.package."*"]
+debug = 0
