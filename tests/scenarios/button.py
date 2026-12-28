@@ -1,6 +1,6 @@
-"""Probe one hidden native Gallery from the same checkout as makepad-remote.
+"""Exercise native windows using the matching Makepad Remote CLI.
 
-Run after building both binaries: direnv exec . python3 tests/scenarios/button.py
+Run all three scenarios with direnv exec . scripts/check-ui.
 Images, semantic snapshots and stderr go in a fresh target/scenarios directory.
 """
 
@@ -38,7 +38,7 @@ def wait_for_socket(proc, log):
     raise RuntimeError(f"Gallery failed to start, exit code {proc.poll()}. See {log}")
 
 
-def exercise(socket, output):
+def exercise(socket, output, scenario):
     def remote(*args):
         result = subprocess.run(
             [REMOTE, "app", socket, *args], capture_output=True, text=True, timeout=40
@@ -90,6 +90,88 @@ def exercise(socket, output):
         x, y, width, height = button(name)["bounds"]
         remote("click", f"x={x + width / 2}", f"y={y + height / 2}", "wait=1")
 
+    def press(code, reverse=False):
+        remote("key", "k=press", f"c={code}", f"shift={int(reverse)}", "wait=1")
+        remote("step", "frames=16", "wait_loads=1")
+        settle()
+
+    def focus():
+        selected = [n for n in nodes() if "focused" in n["states"]]
+        if len(selected) > 1 or any("disabled" in n["states"] for n in selected):
+            raise AssertionError(f"Invalid focus target: {selected}")
+        return selected[0]["name"] if selected else None
+
+    def traverse(expected, reverse=False):
+        press("Tab", reverse)
+        actual = focus()
+        if actual != expected:
+            raise AssertionError(f"Tab reverse={reverse}: expected {expected!r}, got {actual!r}")
+
+    def consumer():
+        # An independent app with disabled endpoints and consecutive disabled
+        # controls in a nested View. No Gallery paths or focus code in the host.
+        settle()
+        for name in ("First", "Unavailable", "Waiting", "Last"):
+            if "disabled" not in button(name)["states"]:
+                raise AssertionError(f"{name} must remain in the tree as disabled")
+        click("Makepad")
+        remote("step", "frames=16", "wait_loads=1")
+        settle()
+        if focus() != "Makepad":
+            raise AssertionError("Pointer focus on the upstream Button was lost")
+        for name in ("Continue", "Back", "Makepad"):
+            traverse(name)
+        for name in ("Back", "Continue", "Makepad"):
+            traverse(name, reverse=True)
+        traverse("Continue")
+        press("KeyD")
+        if "disabled" not in button("Continue")["states"] or focus() == "Continue":
+            raise AssertionError("A newly disabled control retained keyboard focus")
+        click("Makepad")
+        remote("step", "frames=16", "wait_loads=1")
+        settle()
+        if focus() != "Makepad":
+            raise AssertionError("Pointer focus on the upstream Button was lost")
+        traverse("Back")
+        traverse("Makepad", reverse=True)
+        press("KeyD")
+        if "disabled" in button("Continue")["states"]:
+            raise AssertionError("Re-enabling Continue failed")
+        traverse("Continue")
+        press("ReturnKey")
+        if not any(n["name"] == "Pressed Continue" for n in nodes()):
+            raise AssertionError("Re-enabled button lost its normal action")
+
+    def tab_ring():
+        # Start at a real, pointer-focused button. Assert focus rather than
+        # relying on click counts: a disabled Button used to accept Tab only.
+        click("Link")
+        settle()
+        if "focused" not in button("Link")["states"]:
+            raise AssertionError("Expected a pointer-focused link before keyboard traversal")
+        for reverse in (False, True):
+            seen = set()
+            order = []
+            for _ in range(len(VARIANTS) + len(SIZES) + 4):
+                press("Tab", reverse)
+                current = focus()
+                if current is None:
+                    raise AssertionError(f"Tab lost focus after {order}")
+                if current in seen:
+                    raise AssertionError(f"Tab loop repeats {current}: {order}")
+                seen.add(current)
+                order.append(current)
+                if current == "Link":
+                    break
+            if seen != {*VARIANTS, *SIZES, "Reset", "Copy code", "Dark"}:
+                raise AssertionError(f"Unexpected navigation cycle: {order}")
+            if not reverse:
+                forward = order
+            elif order != list(reversed(forward[:-1])) + ["Link"]:
+                raise AssertionError(f"Shift+Tab did not reverse the forward order: {order}")
+        click("Reset")
+        inspect()
+
     def capture(theme):
         image = output / f"{theme}.png"
         remote("grab", f"out={image}")
@@ -103,7 +185,8 @@ def exercise(socket, output):
         # A virtual clock sometimes needs its first tick to populate the tree.
         try:
             remote("step", "frames=2", "wait_loads=1")
-            remote("ui", "wait", "q=path=default_btn", "timeout_ms=750", "json=1")
+            path = {"button": "default_btn", "navigation": "original", "captions": "save"}[scenario]
+            remote("ui", "wait", f"q=path={path}", "timeout_ms=750", "json=1")
             break
         except RuntimeError as error:
             if not any(s in str(error).lower() for s in ("no window", "no tree yet", "ui wait timed out")):
@@ -111,6 +194,17 @@ def exercise(socket, output):
         if time.monotonic() >= deadline:
             raise RuntimeError("Gallery did not publish its Button tree")
         time.sleep(0.1)
+    if scenario == "captions":
+        settle()
+        capture("light")
+        click("Toggle theme")
+        settle()
+        capture("dark")
+        return
+    if scenario == "navigation":
+        consumer()
+        return
+
     inspect()
     for name in VARIANTS:
         button(name)
@@ -157,20 +251,22 @@ def exercise(socket, output):
     inspect()
     click("Outline")
     inspect("Outline", 1)
+    tab_ring()
 
 
-def main():
-    for binary in (GALLERY, REMOTE):
+def main(scenario="button"):
+    app = GALLERY if scenario == "button" else TARGET / "debug/examples" / scenario
+    for binary in (app, REMOTE):
         if not binary.is_file():
             raise SystemExit(f"Build {binary} first (or set GALLERY_BIN / MAKEPAD_REMOTE_BIN)")
     artifacts = TARGET / "scenarios"
     artifacts.mkdir(parents=True, exist_ok=True)
-    output = Path(tempfile.mkdtemp(prefix="button-", dir=artifacts))
+    output = Path(tempfile.mkdtemp(prefix=f"{scenario}-", dir=artifacts))
     print(f"Artifacts: {output}", flush=True)
     log = output / "gallery.log"
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [GALLERY, "--remote", "--virtual-clock", "--window", "1120x800@2", "--seed", "1"],
+            [app, "--remote", "--virtual-clock", "--window", "1120x800@2", "--seed", "1"],
             env=dict(os.environ, MAKEPAD_HIDE_WINDOWS="1", MAKEPAD_MUTE="1"),
             cwd=ROOT,
             start_new_session=True,
@@ -180,7 +276,7 @@ def main():
         socket = None
         try:
             socket = wait_for_socket(proc, log)
-            exercise(socket, output)
+            exercise(socket, output, scenario)
         finally:
             try:
                 if socket and proc.poll() is None:
@@ -190,7 +286,12 @@ def main():
                 if proc.poll() is None:
                     os.killpg(proc.pid, signal.SIGTERM)
                     proc.wait(timeout=5)
-    print("PASS: six variants, four sizes, keyboard, disabled state, themes, Inspector and Reset")
+    if any(line.startswith("[E]") or "panicked at" in line for line in log.read_text(errors="replace").splitlines()):
+        raise AssertionError(f"Makepad logged a runtime or shader error in {log}")
+    if scenario == "navigation":
+        print("PASS: independent Tab / Shift+Tab, dynamic disable and re-enable")
+    elif scenario == "button":
+        print("PASS: variants, sizes, full Tab rings, disabled, themes, Inspector and Reset")
     return output
 
 

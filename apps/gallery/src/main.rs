@@ -1,5 +1,6 @@
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
+mod specimen;
 mod story;
 use story::STORIES;
 
@@ -25,6 +26,9 @@ script_mod! {
         width: Fill height: 96
         flow: Right align: Center spacing: 12
     }
+    // Center each example independently. A fractional text advance in an
+    // earlier button must not change where its neighbors rasterize.
+    let VariantCell = mod.specimens.Cell{}
     let TitleBar = View{
         width: Fill height: 42 flow: Right
         align: Align{y: 0.5}
@@ -76,12 +80,13 @@ script_mod! {
                             }
                             Box{
                                 ExampleRow{
-                                    default_btn := KitButton{text: "Default"}
-                                    secondary_btn := KitButtonSecondary{text: "Secondary"}
-                                    outline_btn := KitButtonOutline{text: "Outline"}
-                                    ghost_btn := KitButtonGhost{text: "Ghost"}
-                                    destructive_btn := KitButtonDestructive{text: "Destructive"}
-                                    link_btn := KitButtonLink{text: "Link"}
+                                    spacing: 0
+                                    VariantCell{default_btn := KitButton{text: "Default"}}
+                                    VariantCell{secondary_btn := KitButtonSecondary{text: "Secondary"}}
+                                    VariantCell{outline_btn := KitButtonOutline{text: "Outline"}}
+                                    VariantCell{ghost_btn := KitButtonGhost{text: "Ghost"}}
+                                    VariantCell{destructive_btn := KitButtonDestructive{text: "Destructive"}}
+                                    VariantCell{link_btn := KitButtonLink{text: "Link"}}
                                 }
                             }
                             View{height: 14 width: Fill}
@@ -103,7 +108,7 @@ script_mod! {
                                     width: 239 height: Fit flow: Down
                                     TitleBar{Heading{text: "Disabled"}}
                                     Box{
-                                        ExampleRow{ disabled_btn := KitButton{text: "Disabled" enabled: false} }
+                                        ExampleRow{ VariantCell{ disabled_btn := KitButton{text: "Disabled" enabled: false} } }
                                     }
                                 }
                             }
@@ -215,6 +220,7 @@ impl AppMain for App {
         }
         makepad_widgets::script_mod(vm);
         makepad_kit::script_mod(vm);
+        specimen::script_mod(vm);
         self::script_mod(vm)
     }
     fn handle_event(&mut self, cx: &mut Cx, event: &Event) {

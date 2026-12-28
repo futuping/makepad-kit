@@ -85,6 +85,22 @@
               export NIX_LDFLAGS="''${NIX_LDFLAGS:-} -rpath ${pkgs.lib.makeLibraryPath libraries}"
             '';
           };
+          # Maintainers only. The native app uses the checked-in resource.
+          fontShell = pkgs.mkShell {
+            packages = [
+              (pkgs.python3.withPackages (py: [
+                py.fonttools
+                py.pillow
+              ]))
+            ];
+            GEIST_SOURCE = pkgs.fetchurl {
+              url = "https://raw.githubusercontent.com/google/fonts/87a44ad3d4535f7b3a5a715a08e8944f144afd06/ofl/geist/Geist%5Bwght%5D.ttf";
+              hash = "sha256-c4lOBEjK6QqStsL4cyt7uay3uUxBi/9Vna1KGOHellk=";
+            };
+            shellHook = ''
+              python3 -c 'import fontTools; print("fontTools", fontTools.__version__)'
+            '';
+          };
           check =
             pkgs.runCommand "makepad-kit-toolchain-check"
               {
@@ -109,7 +125,13 @@
       );
     in
     {
-      devShells = forSystems (system: { default = environments.${system}.shell; });
+      devShells = forSystems (
+        system:
+        { default = environments.${system}.shell; }
+        // nixpkgs.lib.optionalAttrs (system == "aarch64-darwin") {
+          fonts = environments.${system}.fontShell;
+        }
+      );
       checks = forSystems (system: { stable-toolchain = environments.${system}.check; });
       formatter = forSystems (system: environments.${system}.formatter);
     };

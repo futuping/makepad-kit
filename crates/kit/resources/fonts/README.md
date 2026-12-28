@@ -17,3 +17,21 @@ for weight, style in [(400, "Regular"), (500, "Medium"), (600, "SemiBold")]:
     static = instantiateVariableFont(font, {"wght": weight}, updateFontNames=True)
     static.save(f"Geist-{style}.ttf")
 ```
+
+## KitText button strikes
+
+`KitText-Medium.ttf` is a renamed, OFL-licensed derivative of the same locked Geist variable font. It is a private rendering resource for KitButton. Use the regular Geist files for system installation and other controls. The normal Makepad development environment needs no font compiler and the running app never uses the browser or the reference images.
+
+[The generator](../../../../scripts/build-button-font.py) takes the original variable TTF, preserves fractional advances by expanding its design grid to 10,000 units/em before freezing weight 500, and asks CoreText for coverage at four horizontal quarter-pixel positions. It covers printable ASCII, Latin-1, punctuation and common ligatures. No strings, screenshots or measured button positions are inputs. The full outlines remain for other characters and sizes.
+
+The private sbix strikes contain four **coverage** samples per pixel in RGBA order, at phases 0, ¼, ½ and ¾. The first two texels of each tile contain a format marker and the origin, baseline and em size in fifths. The [shader](../../src/components/button.rs) recognizes the marker, uses the actual glyph position, and applies the live foreground and theme. It leaves unrelated color glyphs alone. The two-pixel color-atlas guard band is an assumption of the [pinned Makepad rasterizer](https://github.com/makepad/makepad/blob/15cf31c3a0f67f762acf7c382b8322554b6415d3/libs/font_core/src/raster.rs). Check it on upgrades.
+
+The masks cover 12px, 12.8px and 14px at 1×, 2× and 3×. Empty strikes adjacent to these sizes keep the vector path available. The fractional size uses a 13px nominal run scaled by 12.8/13. A non-matching scale can use vector outlines or interpolated coverage. The resource adds about 1.24 MiB to the checkout.
+
+Maintainers on Apple Silicon can validate the artifact from the repository root.
+
+```sh
+nix develop .#fonts --no-update-lock-file --command python3 scripts/build-button-font.py --check
+```
+
+Omit `--check` only for an intentional rebuild, then review the visual tests. The font inputs and Python tools are locked. CoreText is provided by the host and can change between OS versions. The M0 check used macOS 27.0.1 and fontTools 4.66.0, producing SHA-256 `d87f43ccecddfbab10a10af876d445eb5d3255f5e584dbe71d995575baa91f56`.

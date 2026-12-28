@@ -37,10 +37,11 @@ jobs:
             cargo fmt --all -- --check
             cargo clippy --workspace --all-targets --locked -- -D warnings
             cargo test --workspace --locked
+            python3 -m unittest discover -s tests/visual
             cargo build --locked -p makepad-kit-gallery
 
             # Separate invocation so workspace feature unification cannot mask missing imports.
             fixture=tests/fixtures/kit-only/Cargo.toml
             cargo fmt --manifest-path "$fixture" -- --check
-            cargo check --locked --manifest-path "$fixture"
+            cargo check --locked --all-targets --manifest-path "$fixture"
           VERIFY

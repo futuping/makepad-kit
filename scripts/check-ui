@@ -15,6 +15,7 @@ tool_root = target / "tools"
 cli = tool_root / "bin" / "makepad-remote"
 stamp = tool_root / "makepad.rev"
 
+
 def run(*args):
     subprocess.run(args, check=True)
 
@@ -25,7 +26,16 @@ if not (cli.is_file() and stamp.is_file() and stamp.read_text().strip() == upstr
         "--bin", "makepad-remote", "--root", tool_root, "--debug", "makepad-remote")
     stamp.write_text(upstream["rev"] + "\n")
 os.environ["MAKEPAD_REMOTE_BIN"] = str(cli)
+run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Cargo.toml",
+    "--examples", "--target-dir", target)
 # Compare this run's frames even when another Gallery is being tested.
 scenario = runpy.run_path("tests/scenarios/button.py")
 folder = scenario["main"]()
-run(sys.executable, "tests/visual/compare.py", folder, *sys.argv[1:])
+scenario["main"]("navigation")
+captions = scenario["main"]("captions")
+# Run both comparisons even if one fails, including in zero-tolerance mode.
+result = 0
+for args in [(folder,), ("--captions", captions)]:
+    current = subprocess.run([sys.executable, "tests/visual/compare.py", *args, *sys.argv[1:]])
+    result = result or current.returncode
+sys.exit(result)

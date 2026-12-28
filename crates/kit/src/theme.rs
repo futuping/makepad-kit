@@ -1,9 +1,13 @@
 //! The host owns the Makepad theme. Read it once per script registration pass.
+//! Preserve fractional CSS Lab ink values in Display P3 until the coverage
+//! blend. Rounding them to 8-bit hex first changes anti-aliased text edges.
+//! See tests/visual/README.md for the source colors and measurement profile.
 use crate::makepad_widgets::*;
 
 pub(crate) fn install(vm: &mut ScriptVm) {
     if base_theme(vm.cx_mut()) == BaseTheme::Light {
         vm.eval(script! {
+            use mod.pod.*
             mod.kit = {
                 palette: {
                     surface: #xffffff
@@ -16,27 +20,28 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     destructive_focus: #xe7000b66
                     primary: #x000000
                     primary_hover: #x000000cc
-                    primary_ink: #xfafafa
+                    primary_ink: vec4(0.980254,0.980263,0.980195,1.0)
                     secondary: #xf5f5f5
                     secondary_hover: #xe5e5e5
-                    secondary_ink: #x171717
+                    secondary_ink: vec4(0.090527,0.0905283,0.0905187,1.0)
                     outline: #xffffff
                     outline_hover: #xf5f5f5
                     outline_stroke: #xe5e5e5
-                    // Match the reference's composited sRGB tint on a white surface.
-                    destructive: #xf4000017
-                    destructive_hover: #xe7000b33
+                    destructive: vec4(231. / 255.,0.,11. / 255.,0.1)
+                    destructive_hover: vec4(231. / 255.,0.,11. / 255.,0.2)
                     destructive_ink: #xe7000b
+                    ink_p3: vec3(0.830311,0.140499,0.133175)
                     destructive_ring: #xe7000b33
                 }
             }
         });
     } else {
         vm.eval(script! {
+            use mod.pod.*
             mod.kit = {
                 palette: {
                     surface: #x0a0a0a
-                    foreground: #xfafafa
+                    foreground: vec4(0.980254,0.980263,0.980195,1.0)
                     muted: #xa1a1a1
                     border: #x292929
                     ring: #x737373
@@ -45,16 +50,17 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     destructive_focus: #xff646766
                     primary: #xe5e5e5
                     primary_hover: #xe5e5e5cc
-                    primary_ink: #x171717
+                    primary_ink: vec4(0.090527,0.0905283,0.0905187,1.0)
                     secondary: #x262626
                     secondary_hover: #x2f2f2f
-                    secondary_ink: #xfafafa
+                    secondary_ink: vec4(0.980254,0.980263,0.980195,1.0)
                     outline: #xffffff0b
                     outline_hover: #xffffff13
-                    outline_stroke: #xffffff26
-                    destructive: #xff646734
-                    destructive_hover: #xff64674d
+                    outline_stroke: vec4(1.0,1.0,1.0,0.15)
+                    destructive: vec4(1.,100. / 255.,103. / 255.,0.2)
+                    destructive_hover: vec4(1.,100. / 255.,103. / 255.,0.3)
                     destructive_ink: #xff6467
+                    ink_p3: vec3(0.933523,0.431714,0.42346)
                     destructive_ring: #xff646766
                 }
             }
@@ -77,6 +83,12 @@ mod fonts {
         mod.kit.medium = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-Medium.ttf")}
+            }
+        }
+        // Four horizontal phases per coverage texel. Used only by KitButton's mask shader.
+        mod.kit.button_text = theme.font_regular{
+            font_family: FontFamily{
+                latin := FontMember{res: crate_resource("self:resources/fonts/KitText-Medium.ttf")}
             }
         }
         mod.kit.semibold = theme.font_regular{

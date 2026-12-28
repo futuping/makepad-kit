@@ -1,0 +1,177 @@
+//! Compatibility for Makepad 15cf31c. Button::draw_walk registers every button,
+//! including disabled ones. Hide unavailable Kit stops from the *existing*
+//! navigation pass, so Window still owns traversal, scroll targets and traps.
+use crate::makepad_widgets::{
+    makepad_draw::nav::{CxNavTreeRc, NavItem},
+    widget::WidgetWeakRef,
+    *,
+};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+struct TabFilter {
+    masked: Vec<(DrawListId, usize, Area)>,
+    focused: WidgetWeakRef,
+}
+
+/// Script registration repeats on theme changes. Install once per Cx.
+pub(crate) fn install(cx: &mut Cx) {
+    if !cx.has_global::<TabFilter>() {
+        cx.set_global(TabFilter::default());
+        cx.event_hooks.push(on_event);
+    }
+}
+
+// Both native and Kit controls have the concrete type Button. Use the script
+// prototype chain rather than a label, path, or application-specific ID.
+fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
+    let Some(vm) = cx.script_vm.as_ref() else {
+        return false;
+    };
+    let heap = vm.heap_ref();
+    if item.script_source_heap_key() != heap.heap_key() {
+        return false;
+    }
+    let kit = heap.module(live_id!(kit));
+    if kit == ScriptObject::ZERO {
+        return false;
+    }
+    let Some(template) = heap
+        .value(kit, live_id!(KitButton).into(), NoTrap)
+        .as_object()
+    else {
+        return false;
+    };
+    let mut source = item.script_source();
+    while source != ScriptObject::ZERO {
+        if source == template {
+            return true;
+        }
+        let Some(parent) = heap.proto(source).as_object() else {
+            break;
+        };
+        source = parent;
+    }
+    false
+}
+
+fn visit_widgets(cx: &Cx, mut visit: impl FnMut(&WidgetRef) -> bool) {
+    let tree = cx.widget_tree();
+    let mut work = vec![tree.widget(tree.root_uid())];
+    let mut seen = HashSet::new();
+    while let Some(widget) = work.pop() {
+        let Some(uid) = widget.try_widget_uid() else {
+            continue;
+        };
+        if !seen.insert(uid) {
+            continue;
+        }
+        if !visit(&widget) {
+            break;
+        }
+        widget.children(&mut |_, child| work.push(child));
+    }
+}
+
+fn on_event(cx: &mut Cx, event: &Event) {
+    // Event hooks run before dispatch. Restore on the next event, including
+    // before another Tab or a redraw. Never keep a widget alive or write an
+    // old area back into a re-recorded list.
+    if !cx.get_global::<TabFilter>().masked.is_empty() {
+        let slots = std::mem::take(&mut cx.get_global::<TabFilter>().masked);
+        if let Some(nav) = cx.get_global_ref::<CxNavTreeRc>() {
+            let mut tree = nav.0.borrow_mut();
+            for (list, index, area) in slots {
+                if !area.is_valid(cx) {
+                    continue;
+                }
+                if let Some(NavItem::Stop(stop)) = tree[list].nav_list.get_mut(index) {
+                    if stop.area.is_empty() {
+                        stop.area = area;
+                    }
+                }
+            }
+        }
+    }
+    match event {
+        Event::KeyDown(key)
+            if key.key_code == KeyCode::Tab
+                && !key.modifiers.control
+                && !key.modifiers.logo
+                && !key.modifiers.alt =>
+        {
+            mask_unavailable(cx)
+        }
+        Event::Draw(_) => release_disabled_focus(cx),
+        _ => {}
+    }
+}
+
+// Makepad dispatches KeyFocus internally without firing event_hooks.
+// Check the committed focus before drawing, caching a weak reference: if
+// its area changes after a redraw it can still be recognized cheaply.
+fn release_disabled_focus(cx: &mut Cx) {
+    let focus = cx.key_focus();
+    if focus.is_empty() || focus != cx.next_key_focus() {
+        return;
+    }
+    let cached = cx.get_global::<TabFilter>().focused.upgrade();
+    let item = if let Some(item) = cached.filter(|item| item.area() == focus) {
+        item
+    } else {
+        let mut focused = None;
+        // Cache other controls too. A focused input should not cause
+        // a walk of the entire hierarchy on every animation frame.
+        visit_widgets(cx, |item| {
+            if item.area() != focus {
+                return true;
+            }
+            focused = Some(item.clone());
+            false
+        });
+        let Some(item) = focused else { return };
+        cx.get_global::<TabFilter>().focused = item.downgrade();
+        item
+    };
+    if item
+        .borrow::<Button>()
+        .is_some_and(|button| !button.enabled())
+        && is_kit(cx, &item)
+    {
+        cx.set_key_focus(Area::Empty);
+    }
+}
+
+fn mask_unavailable(cx: &mut Cx) {
+    let Some(nav) = cx.get_global_ref::<CxNavTreeRc>().cloned() else {
+        return;
+    };
+    let mut disabled = HashMap::<DrawListId, HashSet<Area>>::new();
+    visit_widgets(cx, |item| {
+        let Some(button) = item.borrow::<Button>() else {
+            return true;
+        };
+        if (!button.enabled() || button.loading()) && is_kit(cx, item) {
+            let area = button.area();
+            if let Some(list) = area.draw_list_id().filter(|_| area.is_valid(cx)) {
+                disabled.entry(list).or_default().insert(area);
+            }
+        }
+        true
+    });
+    let mut tree = nav.0.borrow_mut();
+    let mut masked = Vec::new();
+    for (list, areas) in disabled {
+        for (index, item) in tree[list].nav_list.iter_mut().enumerate() {
+            if let NavItem::Stop(stop) = item {
+                // Keep the current position as the traversal origin if a Tab
+                // arrives before a pending disable has been painted.
+                if areas.contains(&stop.area) && !cx.has_key_focus(stop.area) {
+                    masked.push((list, index, stop.area));
+                    stop.area = Area::Empty;
+                }
+            }
+        }
+    }
+    cx.get_global::<TabFilter>().masked = masked;
+}
