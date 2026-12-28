@@ -7,6 +7,7 @@ pub struct Story {
     pub label: &'static str,
     pub variant: ButtonVariant,
     pub size: ButtonSize,
+    pub enabled: bool,
 }
 
 impl Story {
@@ -17,6 +18,7 @@ impl Story {
         variant: ButtonVariant,
     ) -> Self {
         Self {
+            enabled: true,
             widget,
             id,
             label,
@@ -31,6 +33,7 @@ impl Story {
         size: ButtonSize,
     ) -> Self {
         Self {
+            enabled: true,
             widget,
             id,
             label,
@@ -45,7 +48,8 @@ impl Story {
             ButtonSize::Default => self.variant.template(),
             ButtonSize::Large => "KitButtonLg",
         };
-        format!(r#"{}{{ text: "{}" }}"#, template, self.label)
+        let state = if self.enabled { "" } else { " enabled: false" };
+        format!(r#"{}{{ text: "{}"{} }}"#, template, self.label, state)
     }
 }
 
@@ -90,6 +94,16 @@ pub const STORIES: &[Story] = &[
     Story::sized(ids!(sm_btn), "button/sm", "Small", ButtonSize::Small),
     Story::sized(ids!(md_btn), "button/md", "Medium", ButtonSize::Default),
     Story::sized(ids!(lg_btn), "button/lg", "Large", ButtonSize::Large),
+    // Listen to this example too, so a disabled activation would fail the UI check.
+    Story {
+        enabled: false,
+        ..Story::standard(
+            ids!(disabled_btn),
+            "button/disabled",
+            "Disabled",
+            ButtonVariant::Default,
+        )
+    },
 ];
 
 #[cfg(test)]
@@ -98,8 +112,11 @@ mod tests {
     #[test]
     fn unique_story_ids_and_complete_variant_coverage() {
         let mut ids = std::collections::HashSet::new();
+        let mut widgets = std::collections::HashSet::new();
         for story in STORIES {
             assert!(ids.insert(story.id));
+            assert!(widgets.insert(story.widget));
+            assert_eq!(story.snippet().contains("enabled: false"), !story.enabled);
             assert!(story.snippet().contains(story.label));
         }
         for v in ButtonVariant::ALL {

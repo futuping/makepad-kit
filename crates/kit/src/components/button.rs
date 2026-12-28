@@ -15,6 +15,8 @@ script_mod! {
     // CSS border-box: each side includes a 1px border even for a transparent stroke.
     mod.kit.KitButton = ButtonFlat{
         width: Fit height: #(MD.height as f64)
+        // Allow the focus halo to extend beyond the box, within its parent clip.
+        clip_x: false clip_y: false
         margin: 0
         padding: Inset{left: #(MD.padding_x as f64 + 1.) right: #(MD.padding_x as f64 + 1.)}
         spacing: 6

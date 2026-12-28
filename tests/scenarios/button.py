@@ -98,7 +98,19 @@ def exercise(socket, output):
         (output / f"{theme}.json").write_text(json.dumps(nodes(), ensure_ascii=False, indent=2))
 
     # A socket can be ready before the first window. Wait for the semantic tree.
-    remote("ui", "wait", "q=path=default_btn", "timeout_ms=15000", "json=1")
+    deadline = time.monotonic() + 30
+    while True:
+        # A virtual clock sometimes needs its first tick to populate the tree.
+        try:
+            remote("step", "frames=2", "wait_loads=1")
+            remote("ui", "wait", "q=path=default_btn", "timeout_ms=750", "json=1")
+            break
+        except RuntimeError as error:
+            if not any(s in str(error).lower() for s in ("no window", "no tree yet", "ui wait timed out")):
+                raise
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Gallery did not publish its Button tree")
+        time.sleep(0.1)
     inspect()
     for name in VARIANTS:
         button(name)
@@ -113,6 +125,16 @@ def exercise(socket, output):
     inspect()
     button("Dark")
 
+    click("Default")
+    inspect("Default", 1)
+    remote("key", "k=press", "c=Tab", "wait=1")
+    settle()
+    if "focused" not in button("Secondary")["states"]:
+        raise AssertionError("Tab after the first button should focus Secondary")
+    remote("key", "k=press", "c=Space", "wait=1")
+    inspect("Secondary", 2)
+    click("Reset")
+    inspect()
     click("Default")
     inspect("Default", 1)
     for count, key in enumerate(("Space", "ReturnKey"), start=2):
