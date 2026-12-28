@@ -43,6 +43,7 @@
             pkgs.cargo-nextest
             (pkgs.python3.withPackages (py: [ py.pillow ]))
           ] ++ pkgs.lib.optionals linux [
+            pkgs.gitMinimal
             pkgs.pkg-config
             pkgs.clang
           ];
@@ -70,6 +71,8 @@
             rustc --version
             cargo --version
             python3 --version
+            python3 -c 'from PIL import ImageCms'
+            ${pkgs.lib.optionalString linux "git --version"}
           '';
         in
         {
@@ -77,7 +80,9 @@
             nativeBuildInputs = tools;
             buildInputs = libraries;
             shellHook = versions + pkgs.lib.optionalString linux ''
-              export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath libraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+              # Resolve dlopen dependencies in the executable. A shell-wide
+              # LD_LIBRARY_PATH can mix host glibc and Nix's runtime.
+              export NIX_LDFLAGS="''${NIX_LDFLAGS:-} -rpath ${pkgs.lib.makeLibraryPath libraries}"
             '';
           };
           check =
