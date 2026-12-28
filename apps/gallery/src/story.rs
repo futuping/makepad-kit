@@ -1,7 +1,8 @@
 //! Metadata shared by the live example, event log and snippet inspector.
-use makepad_kit::prelude::{ButtonSize, ButtonVariant};
+use makepad_kit::prelude::*;
 
 pub struct Story {
+    pub widget: &'static [LiveId],
     pub id: &'static str,
     pub label: &'static str,
     pub variant: ButtonVariant,
@@ -9,16 +10,28 @@ pub struct Story {
 }
 
 impl Story {
-    const fn standard(id: &'static str, label: &'static str, variant: ButtonVariant) -> Self {
+    const fn standard(
+        widget: &'static [LiveId],
+        id: &'static str,
+        label: &'static str,
+        variant: ButtonVariant,
+    ) -> Self {
         Self {
+            widget,
             id,
             label,
             variant,
             size: ButtonSize::Default,
         }
     }
-    const fn sized(id: &'static str, label: &'static str, size: ButtonSize) -> Self {
+    const fn sized(
+        widget: &'static [LiveId],
+        id: &'static str,
+        label: &'static str,
+        size: ButtonSize,
+    ) -> Self {
         Self {
+            widget,
             id,
             label,
             variant: ButtonVariant::Default,
@@ -37,20 +50,46 @@ impl Story {
 }
 
 pub const STORIES: &[Story] = &[
-    Story::standard("button/default", "Default", ButtonVariant::Default),
-    Story::standard("button/secondary", "Secondary", ButtonVariant::Secondary),
-    Story::standard("button/outline", "Outline", ButtonVariant::Outline),
-    Story::standard("button/ghost", "Ghost", ButtonVariant::Ghost),
     Story::standard(
+        ids!(default_btn),
+        "button/default",
+        "Default",
+        ButtonVariant::Default,
+    ),
+    Story::standard(
+        ids!(secondary_btn),
+        "button/secondary",
+        "Secondary",
+        ButtonVariant::Secondary,
+    ),
+    Story::standard(
+        ids!(outline_btn),
+        "button/outline",
+        "Outline",
+        ButtonVariant::Outline,
+    ),
+    Story::standard(
+        ids!(ghost_btn),
+        "button/ghost",
+        "Ghost",
+        ButtonVariant::Ghost,
+    ),
+    Story::standard(
+        ids!(destructive_btn),
         "button/destructive",
         "Destructive",
         ButtonVariant::Destructive,
     ),
-    Story::standard("button/link", "Link", ButtonVariant::Link),
-    Story::sized("button/xs", "Extra Small", ButtonSize::ExtraSmall),
-    Story::sized("button/sm", "Small", ButtonSize::Small),
-    Story::sized("button/md", "Medium", ButtonSize::Default),
-    Story::sized("button/lg", "Large", ButtonSize::Large),
+    Story::standard(ids!(link_btn), "button/link", "Link", ButtonVariant::Link),
+    Story::sized(
+        ids!(xs_btn),
+        "button/xs",
+        "Extra Small",
+        ButtonSize::ExtraSmall,
+    ),
+    Story::sized(ids!(sm_btn), "button/sm", "Small", ButtonSize::Small),
+    Story::sized(ids!(md_btn), "button/md", "Medium", ButtonSize::Default),
+    Story::sized(ids!(lg_btn), "button/lg", "Large", ButtonSize::Large),
 ];
 
 #[cfg(test)]

@@ -198,27 +198,13 @@ impl MatchEvent for App {
             self.current = 0;
             self.clicks = 0;
             self.update(cx);
-        } else {
-            let buttons = [
-                ids!(default_btn),
-                ids!(secondary_btn),
-                ids!(outline_btn),
-                ids!(ghost_btn),
-                ids!(destructive_btn),
-                ids!(link_btn),
-                ids!(xs_btn),
-                ids!(sm_btn),
-                ids!(md_btn),
-                ids!(lg_btn),
-            ];
-            if let Some(index) = buttons
-                .iter()
-                .position(|id| self.ui.button(cx, *id).clicked(actions))
-            {
-                self.current = index;
-                self.clicks += 1;
-                self.update(cx);
-            }
+        } else if let Some(index) = STORIES
+            .iter()
+            .position(|story| self.ui.button(cx, story.widget).clicked(actions))
+        {
+            self.current = index;
+            self.clicks += 1;
+            self.update(cx);
         }
     }
 }

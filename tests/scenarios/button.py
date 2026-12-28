@@ -169,6 +169,7 @@ def main():
                     os.killpg(proc.pid, signal.SIGTERM)
                     proc.wait(timeout=5)
     print("PASS: six variants, four sizes, keyboard, disabled state, themes, Inspector and Reset")
+    return output
 
 
 if __name__ == "__main__":

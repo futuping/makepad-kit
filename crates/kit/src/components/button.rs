@@ -2,6 +2,11 @@
 use crate::makepad_widgets::*;
 pub use makepad_kit_model::{ButtonMetrics, ButtonSize, ButtonVariant};
 
+const XS: ButtonMetrics = ButtonSize::ExtraSmall.metrics();
+const SM: ButtonMetrics = ButtonSize::Small.metrics();
+const MD: ButtonMetrics = ButtonSize::Default.metrics();
+const LG: ButtonMetrics = ButtonSize::Large.metrics();
+
 script_mod! {
     use mod.prelude.widgets_internal.*
     use mod.widgets.*
@@ -9,9 +14,9 @@ script_mod! {
 
     // CSS border-box: each side includes a 1px border even for a transparent stroke.
     mod.kit.KitButton = ButtonFlat{
-        width: Fit height: 32
+        width: Fit height: #(MD.height as f64)
         margin: 0
-        padding: Inset{left: 11 right: 11}
+        padding: Inset{left: #(MD.padding_x as f64 + 1.) right: #(MD.padding_x as f64 + 1.)}
         spacing: 6
         align: Center
         // Match the CSS one-pixel press transform while preserving hit bounds.
@@ -42,7 +47,7 @@ script_mod! {
             }
         }
         draw_text +: {
-            text_style: mod.kit.medium{font_size: 10.5}
+            text_style: mod.kit.medium{font_size: #(MD.font_px * 0.75)}
             color: p.primary_ink
             surface: uniform(p.surface)
             get_color: fn() {
@@ -56,7 +61,7 @@ script_mod! {
             color: p.primary
             loading_color: p.primary_ink
             color_hover: p.primary_hover
-            border_radius: 10.0
+            border_radius: #(MD.radius as f64)
             border_color: #0000
             border_color_focus: p.ring
             ring: uniform(p.halo)
@@ -72,7 +77,13 @@ script_mod! {
             pixel: fn() {
                 let q = self.pos * (self.rect_size + vec2(6.0, 6.0)) - vec2(3.0, 3.0)
                 let h = self.rect_size * 0.5
-                let d = abs(q - h) - h + vec2(self.border_radius)
+                // Snap both stroke edges on the target pixel grid without changing
+                // the layout, the keyboard hit area or the label's advance.
+                let dpi = max(self.draw_pass.dpi_factor, 0.001)
+                let origin = self.rect_pos + self.draw_list.view_shift
+                let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+                let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+                let d = abs(q - (lo + hi)*0.5) - (hi - lo)*0.5 + vec2(self.border_radius)
                 let dist = length(max(d,vec2(0.0))) + min(max(d.x,d.y),0.0) - self.border_radius
                 let aa = 1.0 / max(length(dFdx(q)), 0.001)
                 let outside = clamp(0.5 - dist*aa, 0.0, 1.0)
@@ -122,11 +133,11 @@ script_mod! {
         draw_text.color: p.primary
     }
     mod.kit.KitButtonXs = mod.kit.KitButton{
-        height: 24 padding: Inset{left: 9 right: 9} spacing: 4
-        draw_bg.border_radius: 8.0 draw_text.text_style.font_size: 9.0
+        height: #(XS.height as f64) padding: Inset{left: #(XS.padding_x as f64 + 1.) right: #(XS.padding_x as f64 + 1.)} spacing: 4
+        draw_bg.border_radius: #(XS.radius as f64) draw_text.text_style.font_size: #(XS.font_px * 0.75)
     }
     mod.kit.KitButtonSm = mod.kit.KitButton{
-        height: 28 draw_bg.border_radius: 8.0 draw_text.text_style.font_size: 9.6
+        height: #(SM.height as f64) draw_bg.border_radius: #(SM.radius as f64) draw_text.text_style.font_size: #(SM.font_px * 0.75)
     }
-    mod.kit.KitButtonLg = mod.kit.KitButton{height: 36}
+    mod.kit.KitButtonLg = mod.kit.KitButton{height: #(LG.height as f64)}
 }
