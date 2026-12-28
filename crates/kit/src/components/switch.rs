@@ -182,6 +182,14 @@ pub struct KitSwitch {
     #[rust]
     active_value: bool,
     #[rust]
+    runtime_enabled: bool,
+    #[rust]
+    runtime_invalid: bool,
+    #[rust]
+    runtime_controlled: bool,
+    #[rust]
+    hovered: bool,
+    #[rust]
     drag: Option<ThumbDrag>,
     #[rust]
     base_label_color: Option<Vec4f>,
@@ -202,8 +210,19 @@ impl ScriptHook for KitSwitch {
         if !self.seeded && !apply.is_reload() {
             self.seeded = true;
             self.active_value = self.checked;
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_controlled = self.controlled;
+        } else if apply.is_reload() {
+            self.checked = self.active_value;
+            self.enabled = self.runtime_enabled;
+            self.invalid = self.runtime_invalid;
+            self.controlled = self.runtime_controlled;
         } else {
             self.checked = self.active_value;
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_controlled = self.controlled;
         }
         if !self.enabled {
             vm.with_cx_mut(|cx| {
@@ -221,11 +240,18 @@ impl KitSwitch {
     }
 
     pub fn set_enabled(&mut self, cx: &mut Cx, enabled: bool) {
+        self.runtime_enabled = enabled;
         if self.enabled != enabled {
             self.enabled = enabled;
             self.drag = None;
-            if !enabled && !self.area.is_empty() && cx.has_key_focus(self.area) {
-                cx.set_key_focus(Area::Empty);
+            if !enabled {
+                if self.hovered {
+                    self.hovered = false;
+                    cx.set_cursor(MouseCursor::Default);
+                }
+                if !self.area.is_empty() && cx.has_key_focus(self.area) {
+                    cx.set_key_focus(Area::Empty);
+                }
             }
             self.area.redraw(cx);
         }
@@ -250,6 +276,7 @@ impl KitSwitch {
     }
 
     pub fn set_invalid(&mut self, cx: &mut Cx, invalid: bool) {
+        self.runtime_invalid = invalid;
         if self.invalid != invalid {
             self.invalid = invalid;
             self.area.redraw(cx);
@@ -257,6 +284,7 @@ impl KitSwitch {
     }
 
     pub fn set_controlled(&mut self, controlled: bool) {
+        self.runtime_controlled = controlled;
         self.controlled = controlled;
     }
 
@@ -305,7 +333,8 @@ impl Widget for KitSwitch {
         } else {
             a11y_tree::Toggle::Off
         };
-        node.states = a11y_tree::States::FOCUSABLE;
+        node.states = a11y_tree::States::empty();
+        node.states.set(a11y_tree::States::FOCUSABLE, self.enabled);
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states.set(a11y_tree::States::INVALID, self.invalid);
         node.actions = if self.enabled {
@@ -360,7 +389,11 @@ impl Widget for KitSwitch {
 
         match event.hits(cx, self.area) {
             Hit::FingerHoverIn(_) | Hit::FingerHoverOver(_) => {
+                self.hovered = true;
                 cx.set_cursor(MouseCursor::Hand);
+            }
+            Hit::FingerHoverOut(_) => {
+                self.hovered = false;
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
                 let start_t = if self.active_value { 1.0 } else { 0.0 };
@@ -458,7 +491,7 @@ impl Widget for KitSwitch {
 
         let pill_walk = Walk::fixed(self.track_width, self.track_height);
         let has_label = !self.text.as_ref().is_empty();
-        let draw_label = |this: &mut Self, cx: &mut Cx2d, label_walk: Walk| {
+        let draw_label = |this: &mut Self, cx: &mut Cx2d, wrap: bool| {
             let base = this.base_label_color.unwrap_or(this.draw_text.color);
             this.draw_text.color = if this.enabled {
                 base
@@ -468,38 +501,69 @@ impl Widget for KitSwitch {
                     ..base
                 }
             };
-            this.draw_text
-                .draw_walk(cx, label_walk, Align { x: 0.0, y: 0.5 }, this.text.as_ref());
+            if wrap {
+                this.draw_text.draw_walk_with_wrap(
+                    cx,
+                    Walk::fill_fit(),
+                    Align { x: 0.0, y: 0.5 },
+                    true,
+                    this.text.as_ref(),
+                );
+            } else {
+                this.draw_text.draw_walk(
+                    cx,
+                    Walk::fit(),
+                    Align { x: 0.0, y: 0.5 },
+                    this.text.as_ref(),
+                );
+            }
             this.draw_text.color = base;
         };
 
+        let bounded_width = matches!(walk.width, Size::Fill { .. } | Size::Fixed(_));
         if has_label && self.label_before {
-            if matches!(walk.width, Size::Fill { .. } | Size::Fixed(_)) {
+            if bounded_width {
                 let deferred = cx.defer_walk_turtle(Walk::fill_fit());
                 self.draw_track.draw_walk(cx, pill_walk);
                 let label_box = deferred.map_or(Walk::fit(), |mut dw| dw.resolve(cx));
                 cx.begin_turtle(
                     label_box,
                     Layout {
+                        flow: Flow::right_wrap(),
                         align: Align { x: 0.0, y: 0.5 },
                         ..Layout::default()
                     },
                 );
-                draw_label(self, cx, Walk::fit());
+                draw_label(self, cx, true);
                 cx.end_turtle();
             } else {
-                draw_label(self, cx, Walk::fit());
+                draw_label(self, cx, false);
                 self.draw_track.draw_walk(cx, pill_walk);
             }
         } else {
             self.draw_track.draw_walk(cx, pill_walk);
             if has_label {
-                draw_label(self, cx, Walk::fit());
+                if bounded_width {
+                    cx.begin_turtle(
+                        Walk::fill_fit(),
+                        Layout {
+                            flow: Flow::right_wrap(),
+                            align: Align { x: 0.0, y: 0.5 },
+                            ..Layout::default()
+                        },
+                    );
+                    draw_label(self, cx, true);
+                    cx.end_turtle();
+                } else {
+                    draw_label(self, cx, false);
+                }
             }
         }
 
         cx.end_turtle_with_area(&mut self.area);
-        cx.add_nav_stop(self.area, NavRole::TextInput, Inset::default());
+        if self.enabled {
+            cx.add_nav_stop(self.area, NavRole::TextInput, Inset::default());
+        }
         DrawStep::done()
     }
 

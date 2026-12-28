@@ -3,8 +3,10 @@
 //!
 //! Tracks selection by stable option ID rather than positional index so
 //! reordering options preserves the chosen value, blocks disabled options from
-//! committing, cancels cleanly on `Escape` while returning focus to the trigger,
-//! and skips disabled triggers during `Tab` / `Shift+Tab`.
+//! user commits while still allowing programmatic rollback to grandfathered
+//! disabled IDs, truncates long labels cleanly before the chevron, cancels on
+//! `Escape` while returning focus to the trigger, preserves runtime state across
+//! theme reloads, and skips disabled triggers during `Tab` / `Shift+Tab`.
 use crate::{
     components::host::{KitHost, SelectMenuRequest},
     makepad_widgets::{makepad_draw::nav::NavRole, *},
@@ -64,6 +66,8 @@ script_mod! {
         draw_text +: {
             color_dither: 0.0
             color: p.foreground
+            max_lines: 1
+            text_overflow: TextOverflow.Ellipsis
             text_style: mod.kit.regular{
                 font_size: #(MD.font_px * 0.75)
                 line_spacing: 1.0
@@ -218,6 +222,14 @@ pub struct KitSelect {
     #[rust]
     seeded: bool,
     #[rust]
+    runtime_enabled: bool,
+    #[rust]
+    runtime_invalid: bool,
+    #[rust]
+    runtime_controlled: bool,
+    #[rust]
+    hovered: bool,
+    #[rust]
     active_options: Vec<SelectOption>,
     #[rust]
     active_selected_id: String,
@@ -242,7 +254,7 @@ impl ScriptHook for KitSelect {
 
     fn on_after_apply(
         &mut self,
-        _vm: &mut ScriptVm,
+        vm: &mut ScriptVm,
         apply: &Apply,
         _scope: &mut Scope,
         _value: ScriptValue,
@@ -255,8 +267,26 @@ impl ScriptHook for KitSelect {
             self.seeded = true;
             self.active_options = self.build_script_options();
             self.active_selected_id = self.selected_id.clone();
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_controlled = self.controlled;
+        } else if apply.is_reload() {
+            self.selected_id = self.active_selected_id.clone();
+            self.enabled = self.runtime_enabled;
+            self.invalid = self.runtime_invalid;
+            self.controlled = self.runtime_controlled;
         } else {
             self.selected_id = self.active_selected_id.clone();
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_controlled = self.controlled;
+        }
+        if !self.enabled {
+            vm.with_cx_mut(|cx| {
+                if !self.area.is_empty() && cx.has_key_focus(self.area) {
+                    cx.set_key_focus(Area::Empty);
+                }
+            });
         }
     }
 }
@@ -288,13 +318,41 @@ impl KitSelect {
     }
 
     pub fn set_enabled(&mut self, cx: &mut Cx, enabled: bool) {
+        self.runtime_enabled = enabled;
         if self.enabled != enabled {
             self.enabled = enabled;
+            if let Some(tok) = &self.alive_token {
+                tok.set(self.visible && enabled);
+            }
             if !enabled {
-                KitHost::close_select_menu(cx, Some(self.uid), false);
+                if self.hovered {
+                    self.hovered = false;
+                    cx.set_cursor(MouseCursor::Default);
+                }
+                if !self.area.is_empty() && cx.has_key_focus(self.area) {
+                    cx.set_key_focus(Area::Empty);
+                }
+                KitHost::close_select_menu(cx, Some(self.uid), false, false);
             }
             self.draw_chrome.redraw(cx);
         }
+    }
+
+    pub fn invalid(&self) -> bool {
+        self.invalid
+    }
+
+    pub fn set_invalid(&mut self, cx: &mut Cx, invalid: bool) {
+        self.runtime_invalid = invalid;
+        if self.invalid != invalid {
+            self.invalid = invalid;
+            self.draw_chrome.redraw(cx);
+        }
+    }
+
+    pub fn set_controlled(&mut self, controlled: bool) {
+        self.runtime_controlled = controlled;
+        self.controlled = controlled;
     }
 
     pub fn options(&self) -> &[SelectOption] {
@@ -302,10 +360,19 @@ impl KitSelect {
     }
 
     /// Replaces the option list (including arbitrary reordering) while preserving
-    /// `selected_id` by its stable ID without emitting echo actions.
+    /// `selected_id` by its stable ID without emitting echo actions. If the previous
+    /// ID is no longer present in `options`, clears the selection cleanly.
     pub fn set_options(&mut self, cx: &mut Cx, options: Vec<SelectOption>) {
         self.active_options = options;
-        if KitHost::is_select_menu_open(cx, self.uid) {
+        if !self.active_selected_id.is_empty()
+            && resolve_selected_option(&self.active_options, &self.active_selected_id).is_none()
+        {
+            self.active_selected_id.clear();
+            self.selected_id.clear();
+        }
+        if self.active_options.is_empty() {
+            KitHost::close_select_menu(cx, Some(self.uid), false, false);
+        } else if KitHost::is_select_menu_open(cx, self.uid) {
             KitHost::sync_select_menu_anchor(
                 cx,
                 self.uid,
@@ -328,13 +395,30 @@ impl KitSelect {
             .map(|(_, opt)| opt.label.as_str())
     }
 
-    /// Programmatically sets `selected_id` without emitting actions.
-    /// Returns `false` and leaves the selection unchanged if `id` is non-empty
-    /// and either missing or disabled.
+    /// Programmatically sets `selected_id` without emitting echo actions.
+    /// Accepts `""` (clear selection) or any enabled option ID in `options`.
+    /// Returns `false` if `id` is unknown or disabled (use [`Self::restore_selected_id`]
+    /// when rolling back to a grandfathered disabled business value).
     pub fn set_selected_id(&mut self, cx: &mut Cx, id: &str) -> bool {
         if !id.is_empty() && !can_commit_select_option(&self.active_options, id) {
             return false;
         }
+        self.apply_selected_id_no_echo(cx, id);
+        true
+    }
+
+    /// Restores a saved `selected_id` without emitting echo actions, accepting `""`
+    /// or any existing option ID in `options` — including grandfathered disabled
+    /// options so form Cancel/Reset can always restore the committed business value.
+    pub fn restore_selected_id(&mut self, cx: &mut Cx, id: &str) -> bool {
+        if !id.is_empty() && resolve_selected_option(&self.active_options, id).is_none() {
+            return false;
+        }
+        self.apply_selected_id_no_echo(cx, id);
+        true
+    }
+
+    fn apply_selected_id_no_echo(&mut self, cx: &mut Cx, id: &str) {
         if self.active_selected_id != id {
             self.active_selected_id.clear();
             self.active_selected_id.push_str(id);
@@ -351,7 +435,6 @@ impl KitSelect {
             }
             self.draw_chrome.redraw(cx);
         }
-        true
     }
 
     pub fn is_open(&self, cx: &Cx) -> bool {
@@ -359,6 +442,10 @@ impl KitSelect {
     }
 
     pub fn open(&mut self, cx: &mut Cx) {
+        self.open_internal(cx, false);
+    }
+
+    fn open_internal(&mut self, cx: &mut Cx, opened_by_pointer_press: bool) {
         if !self.enabled || !self.visible || self.active_options.is_empty() {
             return;
         }
@@ -380,6 +467,8 @@ impl KitSelect {
                 options: self.active_options.clone(),
                 selected_id: self.active_selected_id.clone(),
                 highlighted: None,
+                scroll_y: 0.0,
+                opened_by_pointer_press,
             },
         );
         cx.widget_action(self.uid, KitSelectAction::Opened);
@@ -388,8 +477,7 @@ impl KitSelect {
 
     pub fn close(&mut self, cx: &mut Cx) {
         if self.is_open(cx) {
-            KitHost::close_select_menu(cx, Some(self.uid), true);
-            cx.widget_action(self.uid, KitSelectAction::Dismissed);
+            KitHost::close_select_menu(cx, Some(self.uid), true, true);
             self.draw_chrome.redraw(cx);
         }
     }
@@ -409,17 +497,26 @@ impl KitSelect {
             })
     }
 
+    pub fn dismissed(&self, actions: &Actions) -> bool {
+        actions
+            .find_widget_action(self.uid)
+            .is_some_and(|wa| matches!(wa.cast::<KitSelectAction>(), KitSelectAction::Dismissed))
+    }
+
     pub(crate) fn commit_from_host(&mut self, cx: &mut Cx, id: &str) {
         if !self.enabled || !can_commit_select_option(&self.active_options, id) {
             return;
         }
-        if !self.controlled {
+        let changed = self.active_selected_id != id;
+        if !self.controlled && changed {
             self.active_selected_id.clear();
             self.active_selected_id.push_str(id);
             self.selected_id = self.active_selected_id.clone();
         }
         self.draw_chrome.redraw(cx);
-        cx.widget_action(self.uid, KitSelectAction::Changed(id.to_owned()));
+        if changed {
+            cx.widget_action(self.uid, KitSelectAction::Changed(id.to_owned()));
+        }
     }
 
     fn accessible_label(&self) -> &str {
@@ -516,6 +613,9 @@ impl Widget for KitSelect {
         }
 
         if !self.enabled {
+            if !self.area.is_empty() && cx.has_key_focus(self.area) {
+                cx.set_key_focus(Area::Empty);
+            }
             return;
         }
 
@@ -541,12 +641,19 @@ impl Widget for KitSelect {
         }
 
         match event.hits(cx, self.area) {
+            Hit::FingerHoverIn(_) | Hit::FingerHoverOver(_) => {
+                self.hovered = true;
+                cx.set_cursor(MouseCursor::Hand);
+            }
+            Hit::FingerHoverOut(_) => {
+                self.hovered = false;
+            }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
                 self.focus(cx);
                 if self.is_open(cx) {
                     self.close(cx);
                 } else {
-                    self.open(cx);
+                    self.open_internal(cx, true);
                 }
             }
             _ => {}
@@ -577,6 +684,18 @@ impl Widget for KitSelect {
         let muted_ink = self.placeholder_color;
         let dim = if self.enabled { 1.0 } else { 0.5 };
 
+        // Inner sub-turtle constrained to the padded label slot before the chevron so
+        // single-line ellipsis & clipping stop strictly before the chevron column.
+        cx.begin_turtle(
+            Walk::fill_fit(),
+            Layout {
+                flow: Flow::right_wrap(),
+                align: Align { x: 0.0, y: 0.5 },
+                clip_x: true,
+                clip_y: true,
+                ..Layout::default()
+            },
+        );
         if let Some(label) = self.selected_label() {
             let label = label.to_owned();
             self.draw_text.color = Vec4f {
@@ -585,8 +704,13 @@ impl Widget for KitSelect {
                 z: val_ink.z,
                 w: val_ink.w * dim,
             };
-            self.draw_text
-                .draw_walk(cx, Walk::fit(), Align { x: 0.0, y: 0.5 }, &label);
+            self.draw_text.draw_walk_with_wrap(
+                cx,
+                Walk::fill_fit(),
+                Align { x: 0.0, y: 0.5 },
+                true,
+                &label,
+            );
         } else {
             let ph = self.placeholder.clone();
             self.draw_text.color = Vec4f {
@@ -595,9 +719,15 @@ impl Widget for KitSelect {
                 z: muted_ink.z,
                 w: muted_ink.w * dim,
             };
-            self.draw_text
-                .draw_walk(cx, Walk::fit(), Align { x: 0.0, y: 0.5 }, &ph);
+            self.draw_text.draw_walk_with_wrap(
+                cx,
+                Walk::fill_fit(),
+                Align { x: 0.0, y: 0.5 },
+                true,
+                &ph,
+            );
         }
+        cx.end_turtle();
         self.draw_text.color = val_ink;
 
         self.draw_chrome.end(cx);
@@ -634,6 +764,22 @@ impl KitSelectRef {
         }
     }
 
+    pub fn invalid(&self) -> bool {
+        self.borrow().is_some_and(|s| s.invalid())
+    }
+
+    pub fn set_invalid(&self, cx: &mut Cx, invalid: bool) {
+        if let Some(mut s) = self.borrow_mut() {
+            s.set_invalid(cx, invalid);
+        }
+    }
+
+    pub fn set_controlled(&self, controlled: bool) {
+        if let Some(mut s) = self.borrow_mut() {
+            s.set_controlled(controlled);
+        }
+    }
+
     pub fn options(&self) -> Vec<SelectOption> {
         self.borrow()
             .map_or_else(Vec::new, |s| s.options().to_vec())
@@ -660,6 +806,11 @@ impl KitSelectRef {
             .is_some_and(|mut s| s.set_selected_id(cx, id))
     }
 
+    pub fn restore_selected_id(&self, cx: &mut Cx, id: &str) -> bool {
+        self.borrow_mut()
+            .is_some_and(|mut s| s.restore_selected_id(cx, id))
+    }
+
     pub fn is_open(&self, cx: &Cx) -> bool {
         self.borrow().is_some_and(|s| s.is_open(cx))
     }
@@ -684,5 +835,9 @@ impl KitSelectRef {
 
     pub fn changed(&self, actions: &Actions) -> Option<String> {
         self.borrow().and_then(|s| s.changed(actions))
+    }
+
+    pub fn dismissed(&self, actions: &Actions) -> bool {
+        self.borrow().is_some_and(|s| s.dismissed(actions))
     }
 }

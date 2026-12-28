@@ -184,7 +184,17 @@ pub struct KitCheckBox {
     #[rust]
     state: CheckBoxState,
     #[rust]
+    runtime_enabled: bool,
+    #[rust]
+    runtime_invalid: bool,
+    #[rust]
+    runtime_required: bool,
+    #[rust]
+    runtime_controlled: bool,
+    #[rust]
     pressed: bool,
+    #[rust]
+    hovered: bool,
     #[rust]
     base_label_color: Option<Vec4f>,
 }
@@ -210,9 +220,24 @@ impl ScriptHook for KitCheckBox {
             } else {
                 CheckBoxState::Unchecked
             };
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_required = self.required;
+            self.runtime_controlled = self.controlled;
+        } else if apply.is_reload() {
+            self.checked = self.state.is_checked();
+            self.indeterminate = self.state.is_mixed();
+            self.enabled = self.runtime_enabled;
+            self.invalid = self.runtime_invalid;
+            self.required = self.runtime_required;
+            self.controlled = self.runtime_controlled;
         } else {
             self.checked = self.state.is_checked();
             self.indeterminate = self.state.is_mixed();
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_required = self.required;
+            self.runtime_controlled = self.controlled;
         }
         if !self.enabled {
             vm.with_cx_mut(|cx| {
@@ -230,11 +255,18 @@ impl KitCheckBox {
     }
 
     pub fn set_enabled(&mut self, cx: &mut Cx, enabled: bool) {
+        self.runtime_enabled = enabled;
         if self.enabled != enabled {
             self.enabled = enabled;
             self.pressed = false;
-            if !enabled && !self.area.is_empty() && cx.has_key_focus(self.area) {
-                cx.set_key_focus(Area::Empty);
+            if !enabled {
+                if self.hovered {
+                    self.hovered = false;
+                    cx.set_cursor(MouseCursor::Default);
+                }
+                if !self.area.is_empty() && cx.has_key_focus(self.area) {
+                    cx.set_key_focus(Area::Empty);
+                }
             }
             self.area.redraw(cx);
         }
@@ -274,7 +306,12 @@ impl KitCheckBox {
         }
     }
 
+    pub fn invalid(&self) -> bool {
+        self.invalid
+    }
+
     pub fn set_invalid(&mut self, cx: &mut Cx, invalid: bool) {
+        self.runtime_invalid = invalid;
         if self.invalid != invalid {
             self.invalid = invalid;
             self.area.redraw(cx);
@@ -282,6 +319,7 @@ impl KitCheckBox {
     }
 
     pub fn set_controlled(&mut self, controlled: bool) {
+        self.runtime_controlled = controlled;
         self.controlled = controlled;
     }
 
@@ -326,7 +364,8 @@ impl Widget for KitCheckBox {
             CheckBoxState::Checked => a11y_tree::Toggle::On,
             CheckBoxState::Mixed => a11y_tree::Toggle::Mixed,
         };
-        node.states = a11y_tree::States::FOCUSABLE;
+        node.states = a11y_tree::States::empty();
+        node.states.set(a11y_tree::States::FOCUSABLE, self.enabled);
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states.set(a11y_tree::States::INVALID, self.invalid);
         node.states.set(a11y_tree::States::REQUIRED, self.required);
@@ -381,7 +420,11 @@ impl Widget for KitCheckBox {
 
         match event.hits(cx, self.area) {
             Hit::FingerHoverIn(_) | Hit::FingerHoverOver(_) => {
+                self.hovered = true;
                 cx.set_cursor(MouseCursor::Hand);
+            }
+            Hit::FingerHoverOut(_) => {
+                self.hovered = false;
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
                 self.pressed = true;
@@ -443,12 +486,33 @@ impl Widget for KitCheckBox {
                     ..base
                 }
             };
-            self.draw_text
-                .draw_walk(cx, Walk::fit(), Align { x: 0.0, y: 0.5 }, label);
+            if matches!(walk.width, Size::Fill { .. } | Size::Fixed(_)) {
+                cx.begin_turtle(
+                    Walk::fill_fit(),
+                    Layout {
+                        flow: Flow::right_wrap(),
+                        align: Align { x: 0.0, y: 0.5 },
+                        ..Layout::default()
+                    },
+                );
+                self.draw_text.draw_walk_with_wrap(
+                    cx,
+                    Walk::fill_fit(),
+                    Align { x: 0.0, y: 0.5 },
+                    true,
+                    label,
+                );
+                cx.end_turtle();
+            } else {
+                self.draw_text
+                    .draw_walk(cx, Walk::fit(), Align { x: 0.0, y: 0.5 }, label);
+            }
             self.draw_text.color = base;
         }
         cx.end_turtle_with_area(&mut self.area);
-        cx.add_nav_stop(self.area, NavRole::TextInput, Inset::default());
+        if self.enabled {
+            cx.add_nav_stop(self.area, NavRole::TextInput, Inset::default());
+        }
         DrawStep::done()
     }
 
@@ -523,6 +587,10 @@ impl KitCheckBoxRef {
 
     pub fn enabled(&self) -> bool {
         self.borrow().is_some_and(|inner| inner.enabled())
+    }
+
+    pub fn invalid(&self) -> bool {
+        self.borrow().is_some_and(|inner| inner.invalid())
     }
 
     pub fn set_invalid(&self, cx: &mut Cx, invalid: bool) {

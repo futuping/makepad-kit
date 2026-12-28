@@ -450,7 +450,9 @@ pub fn can_commit_select_option(options: &[SelectOption], candidate_id: &str) ->
 }
 
 /// Steps forward (`delta > 0`) or backward (`delta < 0`) across enabled options,
-/// skipping disabled entries and wrapping around. Returns `None` if none are enabled.
+/// skipping disabled entries and wrapping around. When `delta == 0`, keeps `current`
+/// if it names an enabled option or selects the first enabled option otherwise.
+/// Returns `None` if no options are enabled.
 pub fn step_enabled_option_index(
     options: &[SelectOption],
     current: Option<usize>,
@@ -460,28 +462,41 @@ pub fn step_enabled_option_index(
     if len == 0 || !options.iter().any(|opt| opt.enabled) {
         return None;
     }
-    let forward = delta >= 0;
+    if delta == 0 {
+        return current
+            .filter(|&i| options.get(i).is_some_and(|o| o.enabled))
+            .or_else(|| options.iter().position(|opt| opt.enabled));
+    }
+    let forward = delta > 0;
+    let mut steps = delta.unsigned_abs();
     let mut idx = match current.filter(|&i| i < len) {
         Some(cur) => cur,
         None => {
-            return if forward {
-                options.iter().position(|opt| opt.enabled)
+            let first = if forward {
+                options.iter().position(|opt| opt.enabled)?
             } else {
-                options.iter().rposition(|opt| opt.enabled)
+                options.iter().rposition(|opt| opt.enabled)?
             };
+            steps -= 1;
+            if steps == 0 {
+                return Some(first);
+            }
+            first
         }
     };
-    for _ in 0..len {
-        idx = if forward {
-            (idx + 1) % len
-        } else {
-            (idx + len - 1) % len
-        };
-        if options[idx].enabled {
-            return Some(idx);
+    for _ in 0..steps {
+        for _ in 0..len {
+            idx = if forward {
+                (idx + 1) % len
+            } else {
+                (idx + len - 1) % len
+            };
+            if options[idx].enabled {
+                break;
+            }
         }
     }
-    None
+    options[idx].enabled.then_some(idx)
 }
 
 /// Trigger and popup CSS dimensions for `KitSelect`, aligned with shadcn/ui Base Select.
@@ -771,5 +786,9 @@ mod tests {
         // options order is now: [0: sa-east, 1: ap-tokyo, 2: eu-central, 3: gov-west (disabled), 4: us-east]
         assert_eq!(step_enabled_option_index(&options, Some(2), 1), Some(4));
         assert_eq!(step_enabled_option_index(&options, Some(4), -1), Some(2));
+        assert_eq!(step_enabled_option_index(&options, Some(2), 0), Some(2));
+        assert_eq!(step_enabled_option_index(&options, Some(3), 0), Some(0));
+        assert_eq!(step_enabled_option_index(&options, Some(2), 2), Some(0));
+        assert_eq!(step_enabled_option_index(&options, Some(0), -2), Some(2));
     }
 }

@@ -2,9 +2,11 @@
 //! and rendered by the window's single `KitHost`.
 //!
 //! Reveals on pointer hover or keyboard focus without overwriting the wrapped
-//! control's `a11y_name`, flips side (`Top <-> Bottom`, `Left <-> Right`) and
-//! clamps inboard near window edges, and dismisses immediately when the anchor
-//! loses hover/focus, hides, or is unmounted/destroyed.
+//! control's `a11y_name`, avoids sticking after pointer/touch clicks on controls
+//! that acquire focus on release, flips side (`Top <-> Bottom`, `Left <-> Right`)
+//! and clamps inboard near window edges, preserves runtime placement across theme
+//! reloads, and dismisses immediately when the anchor loses hover/focus, hides,
+//! or is unmounted/destroyed.
 use crate::{
     components::host::{KitHost, TooltipRequest},
     makepad_widgets::*,
@@ -12,9 +14,10 @@ use crate::{
 pub use makepad_kit_model::{TooltipMetrics, TooltipPlacement};
 use std::{cell::Cell, rc::Rc};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Script, ScriptHook)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Script, ScriptHook)]
 #[repr(u32)]
 pub enum KitTooltipSide {
+    #[default]
     #[pick]
     Top = 0,
     Bottom = 1,
@@ -73,11 +76,23 @@ pub struct KitTooltip {
     pub placement: KitTooltipSide,
 
     #[rust]
+    seeded: bool,
+    #[rust]
+    runtime_placement: KitTooltipSide,
+    #[rust]
     hovered: bool,
     #[rust]
     focused: bool,
     #[rust]
     pointer_pressed: bool,
+    /// Redraw ID during which a pointer/touch press or release occurred on this anchor,
+    /// suppressing `Event::KeyFocus` delivered after `FingerUp` from pinning a focus tip.
+    #[rust]
+    suppress_focus_redraw: Option<u64>,
+    /// Tracks the last redraw this wrapper drew on so re-showing a previously hidden
+    /// modal/view does not resurrect stale hover state.
+    #[rust]
+    last_drawn_redraw: Option<u64>,
     #[rust]
     alive_token: Option<Rc<Cell<bool>>>,
 }
@@ -85,6 +100,26 @@ pub struct KitTooltip {
 impl ScriptHook for KitTooltip {
     fn on_after_new(&mut self, _vm: &mut ScriptVm) {
         self.alive_token = Some(Rc::new(Cell::new(true)));
+    }
+
+    fn on_after_apply(
+        &mut self,
+        _vm: &mut ScriptVm,
+        apply: &Apply,
+        _scope: &mut Scope,
+        _value: ScriptValue,
+    ) {
+        if apply.is_animate() {
+            return;
+        }
+        if !self.seeded && !apply.is_reload() {
+            self.seeded = true;
+            self.runtime_placement = self.placement;
+        } else if apply.is_reload() {
+            self.placement = self.runtime_placement;
+        } else {
+            self.runtime_placement = self.placement;
+        }
     }
 }
 
@@ -111,8 +146,11 @@ impl WidgetNode for KitTooltip {
         if let Some(tok) = &self.alive_token {
             tok.set(visible);
         }
-        if !visible && self.view.visible {
-            self.dismiss(cx);
+        if !visible {
+            self.last_drawn_redraw = None;
+            if self.view.visible {
+                self.dismiss(cx);
+            }
         }
         if self.sole_child().is_none() {
             return self.view.set_visible(cx, visible);
@@ -268,13 +306,21 @@ impl KitTooltip {
 
     pub fn set_tooltip_text(&mut self, cx: &mut Cx, text: impl Into<String>) {
         self.text = text.into();
-        if self.hovered || self.focused {
+        if self.text.is_empty() {
+            self.dismiss(cx);
+        } else if self.hovered || self.focused {
             self.publish(cx);
         }
     }
 
+    pub fn placement(&self) -> TooltipPlacement {
+        self.placement.to_model()
+    }
+
     pub fn set_placement(&mut self, cx: &mut Cx, placement: TooltipPlacement) {
-        self.placement = KitTooltipSide::from_model(placement);
+        let side = KitTooltipSide::from_model(placement);
+        self.runtime_placement = side;
+        self.placement = side;
         if self.hovered || self.focused {
             self.publish(cx);
         }
@@ -283,8 +329,8 @@ impl KitTooltip {
 
 impl Widget for KitTooltip {
     fn is_interactive(&self) -> bool {
-        self.sole_child()
-            .map_or(!self.view.children.is_empty(), WidgetRef::is_interactive)
+        // The wrapper itself is never a leaf keyboard stop; its wrapped child is visited via `children()`.
+        false
     }
 
     fn lets_secondary_press_through(&self) -> bool {
@@ -295,6 +341,10 @@ impl Widget for KitTooltip {
     }
 
     fn semantics(&self, _cx: &Cx, node: &mut a11y_tree::Node) {
+        if self.text.is_empty() {
+            node.role = a11y_tree::Role::Generic;
+            return;
+        }
         // Describe the wrapped control via `description` (keeping `name` empty so
         // the child's own accessible `name` is never overwritten); `KitHost` emits
         // the named floating `Role::Tooltip` part while the bubble is shown.
@@ -303,6 +353,32 @@ impl Widget for KitTooltip {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        // Record pointer/touch interactions before dispatching to children so any
+        // `Event::KeyFocus` queued during `FingerDown` / `FingerUp` is recognized as pointer-originated.
+        let area_before = self.area();
+        match event {
+            Event::MouseDown(md)
+                if !self.blocked_by_sweep_lock(cx)
+                    && area_before.is_valid(cx)
+                    && area_before.rect(cx).contains(md.abs) =>
+            {
+                self.pointer_pressed = true;
+                self.suppress_focus_redraw = Some(cx.redraw_id());
+            }
+            Event::MouseUp(_) => {
+                if self.pointer_pressed {
+                    self.suppress_focus_redraw = Some(cx.redraw_id());
+                }
+            }
+            Event::TouchUpdate(tu) if area_before.is_valid(cx) => {
+                let rect = area_before.rect(cx);
+                if tu.touches.iter().any(|t| rect.contains(t.abs)) {
+                    self.suppress_focus_redraw = Some(cx.redraw_id());
+                }
+            }
+            _ => {}
+        }
+
         self.view.handle_event(cx, event, scope);
 
         if !self.visible() {
@@ -314,11 +390,23 @@ impl Widget for KitTooltip {
 
         let area = self.area();
         match event {
+            Event::ClearHover | Event::MouseLeave(_) | Event::WindowLostFocus(_) => {
+                self.pointer_pressed = false;
+                if self.hovered {
+                    self.hovered = false;
+                    if !self.focused {
+                        KitHost::hide_tooltip(cx, self.widget_uid());
+                    }
+                }
+            }
             Event::MouseMove(mm) => {
-                let over = !self.blocked_by_sweep_lock(cx) && area.is_valid(cx) && {
-                    let r = area.rect(cx);
-                    r.size.x > 0.0 && r.size.y > 0.0 && r.contains(mm.abs)
-                };
+                let over = !self.pointer_pressed
+                    && !self.blocked_by_sweep_lock(cx)
+                    && area.is_valid(cx)
+                    && {
+                        let r = area.rect(cx);
+                        r.size.x > 0.0 && r.size.y > 0.0 && r.contains(mm.abs)
+                    };
                 if over != self.hovered {
                     self.hovered = over;
                     if over {
@@ -328,20 +416,11 @@ impl Widget for KitTooltip {
                     }
                 }
             }
-            Event::MouseLeave(_) => {
-                if self.hovered {
-                    self.hovered = false;
-                    if !self.focused {
-                        KitHost::hide_tooltip(cx, self.widget_uid());
-                    }
-                }
-            }
             Event::MouseDown(md) => {
                 let over = !self.blocked_by_sweep_lock(cx)
                     && area.is_valid(cx)
                     && area.rect(cx).contains(md.abs);
                 if over {
-                    self.pointer_pressed = true;
                     self.hovered = false;
                     self.focused = false;
                     KitHost::hide_tooltip(cx, self.widget_uid());
@@ -352,7 +431,9 @@ impl Widget for KitTooltip {
             }
             Event::KeyFocus(kf) => {
                 let now_in = self.subtree_contains_area(kf.focus);
-                if now_in && !self.pointer_pressed && !self.blocked_by_sweep_lock(cx) {
+                let suppressed =
+                    self.pointer_pressed || self.suppress_focus_redraw == Some(cx.redraw_id());
+                if now_in && !suppressed && !self.blocked_by_sweep_lock(cx) {
                     self.focused = true;
                     self.publish(cx);
                 } else if !now_in && self.focused {
@@ -362,15 +443,17 @@ impl Widget for KitTooltip {
                     }
                 }
             }
-            Event::KeyDown(key)
+            Event::KeyDown(key) => {
+                self.suppress_focus_redraw = None;
                 if key.key_code == KeyCode::Escape
                     && !key.is_repeat
                     && (self.hovered || self.focused)
-                    && !KitHost::has_any_open_menu(cx) =>
-            {
-                self.hovered = false;
-                self.focused = false;
-                KitHost::hide_tooltip(cx, self.widget_uid());
+                    && !KitHost::has_any_open_menu(cx)
+                {
+                    self.hovered = false;
+                    self.focused = false;
+                    KitHost::hide_tooltip(cx, self.widget_uid());
+                }
             }
             _ => {}
         }
@@ -378,17 +461,26 @@ impl Widget for KitTooltip {
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
         if !self.visible() {
+            self.last_drawn_redraw = None;
             if self.hovered || self.focused {
                 self.dismiss(cx.cx);
             }
             return DrawStep::done();
         }
+        // If this wrapper was previously hidden/un-drawn (e.g. inside a closed modal that just
+        // re-opened), drop any stale hover state before drawing.
+        if self.last_drawn_redraw.is_none() && self.hovered && !self.area().is_valid(cx.cx) {
+            self.hovered = false;
+        }
         let step = match self.sole_child() {
             Some(child) => child.draw_walk(cx, scope, walk),
             None => self.view.draw_walk(cx, scope, walk),
         };
-        if step.is_done() && (self.hovered || self.focused) {
-            self.publish(cx.cx);
+        if step.is_done() {
+            self.last_drawn_redraw = Some(cx.cx.redraw_id);
+            if self.hovered || self.focused {
+                self.publish(cx.cx);
+            }
         }
         step
     }
@@ -399,6 +491,11 @@ impl KitTooltipRef {
         if let Some(mut t) = self.borrow_mut() {
             t.set_tooltip_text(cx, text);
         }
+    }
+
+    pub fn placement(&self) -> TooltipPlacement {
+        self.borrow()
+            .map_or(TooltipPlacement::Top, |t| t.placement())
     }
 
     pub fn set_placement(&self, cx: &mut Cx, placement: TooltipPlacement) {

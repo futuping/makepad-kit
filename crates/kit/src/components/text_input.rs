@@ -231,6 +231,20 @@ pub struct KitTextInput {
     #[rust]
     seeded: bool,
     #[rust]
+    runtime_visible: bool,
+    #[rust]
+    runtime_enabled: bool,
+    #[rust]
+    runtime_invalid: bool,
+    #[rust]
+    runtime_required: bool,
+    #[rust]
+    runtime_read_only: bool,
+    #[rust]
+    runtime_numeric_only: bool,
+    #[rust]
+    runtime_password: bool,
+    #[rust]
     composing_redraw_id: Option<u64>,
     #[rust]
     labelled_by: Option<a11y_tree::NodeId>,
@@ -254,10 +268,33 @@ impl ScriptHook for KitTextInput {
             return;
         }
         let is_reload = apply.is_reload();
+        if !self.seeded && !is_reload {
+            self.runtime_visible = self.visible;
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_required = self.required;
+            self.runtime_read_only = self.is_read_only;
+            self.runtime_numeric_only = self.is_numeric_only;
+            self.runtime_password = self.is_password;
+        } else if is_reload {
+            self.visible = self.runtime_visible;
+            self.enabled = self.runtime_enabled;
+            self.invalid = self.runtime_invalid;
+            self.required = self.runtime_required;
+            self.is_read_only = self.runtime_read_only;
+            self.is_numeric_only = self.runtime_numeric_only;
+            self.is_password = self.runtime_password;
+        } else {
+            self.runtime_visible = self.visible;
+            self.runtime_enabled = self.enabled;
+            self.runtime_invalid = self.invalid;
+            self.runtime_required = self.required;
+            self.runtime_read_only = self.is_read_only;
+            self.runtime_numeric_only = self.is_numeric_only;
+            self.runtime_password = self.is_password;
+        }
         vm.with_cx_mut(|cx| {
-            if !self.empty_text.is_empty() {
-                self.inner.set_empty_text(cx, self.empty_text.clone());
-            }
+            self.inner.set_empty_text(cx, self.empty_text.clone());
             self.inner.set_is_read_only(cx, self.is_read_only);
             self.inner.set_is_numeric_only(cx, self.is_numeric_only);
             self.inner.set_is_password(cx, self.is_password);
@@ -350,6 +387,7 @@ impl KitTextInput {
     }
 
     pub fn set_enabled(&mut self, cx: &mut Cx, enabled: bool) {
+        self.runtime_enabled = enabled;
         if self.enabled != enabled {
             self.enabled = enabled;
             self.inner.set_disabled(cx, !enabled);
@@ -365,6 +403,7 @@ impl KitTextInput {
     }
 
     pub fn set_invalid(&mut self, cx: &mut Cx, invalid: bool) {
+        self.runtime_invalid = invalid;
         if self.invalid != invalid {
             self.invalid = invalid;
             self.draw_chrome.redraw(cx);
@@ -376,8 +415,22 @@ impl KitTextInput {
     }
 
     pub fn set_required(&mut self, cx: &mut Cx, required: bool) {
+        self.runtime_required = required;
         if self.required != required {
             self.required = required;
+            self.draw_chrome.redraw(cx);
+        }
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.is_read_only || self.inner.is_read_only()
+    }
+
+    pub fn set_read_only(&mut self, cx: &mut Cx, read_only: bool) {
+        self.runtime_read_only = read_only;
+        if self.is_read_only != read_only || self.inner.is_read_only() != read_only {
+            self.is_read_only = read_only;
+            self.inner.set_is_read_only(cx, read_only);
             self.draw_chrome.redraw(cx);
         }
     }
@@ -418,6 +471,9 @@ impl KitTextInput {
     }
 
     fn dispatch_history_shortcut(&mut self, cx: &mut Cx, redo: bool) -> bool {
+        if !self.enabled || self.is_read_only || self.inner.is_read_only() {
+            return false;
+        }
         let before = self.inner.text();
         let before_sel = self.inner.selection();
         let prev_focus = cx.key_focus();
@@ -631,6 +687,7 @@ impl Widget for KitTextInput {
     }
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
+        self.runtime_visible = self.visible;
         if !self.visible {
             return DrawStep::done();
         }
@@ -660,8 +717,11 @@ impl Widget for KitTextInput {
     }
 
     fn set_text(&mut self, cx: &mut Cx, v: &str) {
-        if self.sync_external_text(cx, v).is_err() {
-            self.set_text_reset(cx, v);
+        match self.sync_external_text(cx, v) {
+            Ok(()) => {}
+            // Keep active IME preedit & undo intact, and respect numeric/filter rejections.
+            Err(ReplaceRangeError::Composing | ReplaceRangeError::Rejected) => {}
+            Err(_) => self.set_text_reset(cx, v),
         }
     }
 
@@ -736,6 +796,20 @@ impl KitTextInputRef {
     pub fn set_required(&self, cx: &mut Cx, required: bool) {
         if let Some(mut inner) = self.borrow_mut() {
             inner.set_required(cx, required);
+        }
+    }
+
+    pub fn required(&self) -> bool {
+        self.borrow().is_some_and(|inner| inner.required())
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.borrow().is_some_and(|inner| inner.is_read_only())
+    }
+
+    pub fn set_read_only(&self, cx: &mut Cx, read_only: bool) {
+        if let Some(mut inner) = self.borrow_mut() {
+            inner.set_read_only(cx, read_only);
         }
     }
 

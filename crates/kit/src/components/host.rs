@@ -1,16 +1,20 @@
 //! Per-window floating layer host (`KitHost`).
 //!
 //! Mount `KitHost{}` once as the last child of a window's `body` (`Walk::empty()`).
-//! It enforces a single popup-menu layer (`KitSelect`) and a single tooltip layer
-//! (`KitTooltip` + backward-compatible upstream `TipAction`) per window/pass,
-//! renders in `OverlayTier::Popup` above any open `KitDialog`, coordinates
-//! layered `Escape` dismissal (`Select` menu before `Dialog`), and swallows
-//! click-away pointer gestures without click-through.
+//! Partitioned per `DrawPassId` so multi-window apps keep independent overlay state,
+//! enforces a single popup-menu layer (`KitSelect`) and a single tooltip layer
+//! (`KitTooltip` + backward-compatible upstream `TipAction`) per window, clips and
+//! scrolls tall `KitSelect` option lists inside short viewports, lays out true
+//! multi-line wrapped `KitTooltip` bubbles via `DrawText::layout`, coordinates
+//! layered `Escape` dismissal (`Select` menu -> topmost `Dialog`), implements
+//! assistive `Role::Option` actions, and swallows click-away pointer gestures
+//! without click-through or wedged focus-loss locks.
 use crate::{
     components::select::{KitSelect, KitSelectAction},
     makepad_widgets::{
         overlay_place::{place_overlay, PlaceAlign, PlaceRequest, Placement, Side},
         tip::{TipAction, TipPlace},
+        widget::WidgetWeakRef,
         *,
     },
 };
@@ -18,7 +22,6 @@ use makepad_kit_model::{
     can_commit_select_option, step_enabled_option_index, SelectMetrics, SelectOption, SelectSize,
     TooltipMetrics, TooltipPlacement,
 };
-use makepad_widgets::widget::WidgetWeakRef;
 use std::{cell::Cell, collections::HashMap, rc::Weak};
 
 const SELECT_MD: SelectMetrics = SelectSize::Default.metrics();
@@ -33,6 +36,8 @@ pub(crate) struct SelectMenuRequest {
     pub options: Vec<SelectOption>,
     pub selected_id: String,
     pub highlighted: Option<usize>,
+    pub scroll_y: f64,
+    pub opened_by_pointer_press: bool,
 }
 
 #[derive(Clone)]
@@ -49,9 +54,11 @@ pub(crate) struct TooltipRequest {
 #[derive(Clone, Debug)]
 struct DrawnMenu {
     rect: Rect,
-    rows: Vec<Rect>,
+    inner_rect: Rect,
+    rows: Vec<Option<Rect>>,
     options: Vec<SelectOption>,
     selected_id: String,
+    max_scroll_y: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -62,20 +69,50 @@ struct DrawnTooltip {
 }
 
 #[derive(Default)]
-struct KitOverlayBus {
-    /// Enforces a single active `KitHost` per `DrawPassId` on each redraw (`(host_uid, redraw_id)`).
-    active_host_by_pass: HashMap<DrawPassId, (WidgetUid, u64)>,
+struct WindowOverlayState {
     open_menu: Option<SelectMenuRequest>,
     menu_cancel_scope: Option<CancelScope>,
-    /// True during an `Escape` press that closed an open menu so an underlying `KitDialog`
-    /// walked in the same key gesture does not also close.
     escape_consumed_by_menu: bool,
-    /// Records the `KitSelect` owner whose menu just closed on the current `KeyDown` so
-    /// `EventOrder::Up` dispatch does not immediately re-open that select on the same key event.
+    escape_consumed_by_dialog: bool,
     menu_closed_on_keydown_for: Option<WidgetUid>,
     active_tooltip: Option<TooltipRequest>,
-    /// Stack of currently open `KitDialog` widget UIDs in activation order.
-    open_dialogs: Vec<WidgetUid>,
+    open_dialogs: Vec<(WidgetUid, Weak<Cell<bool>>)>,
+}
+
+#[derive(Default)]
+struct KitOverlayBus {
+    active_host_by_pass: HashMap<DrawPassId, (WidgetUid, u64)>,
+    windows: HashMap<Option<DrawPassId>, WindowOverlayState>,
+}
+
+impl KitOverlayBus {
+    fn state_mut(&mut self, pass_id: Option<DrawPassId>) -> &mut WindowOverlayState {
+        self.windows.entry(pass_id).or_default()
+    }
+
+    fn state(&self, pass_id: Option<DrawPassId>) -> Option<&WindowOverlayState> {
+        self.windows
+            .get(&pass_id)
+            .or_else(|| self.windows.get(&None))
+    }
+
+    fn find_menu_pass(&self, owner_uid: WidgetUid) -> Option<Option<DrawPassId>> {
+        self.windows.iter().find_map(|(&pid, st)| {
+            st.open_menu
+                .as_ref()
+                .is_some_and(|m| m.owner_uid == owner_uid)
+                .then_some(pid)
+        })
+    }
+
+    fn find_tooltip_pass(&self, owner_uid: WidgetUid) -> Option<Option<DrawPassId>> {
+        self.windows.iter().find_map(|(&pid, st)| {
+            st.active_tooltip
+                .as_ref()
+                .is_some_and(|t| t.owner_uid == owner_uid)
+                .then_some(pid)
+        })
+    }
 }
 
 fn ensure_bus(cx: &mut Cx) -> &mut KitOverlayBus {
@@ -87,6 +124,11 @@ fn ensure_bus(cx: &mut Cx) -> &mut KitOverlayBus {
 
 fn try_bus(cx: &Cx) -> Option<&KitOverlayBus> {
     cx.get_global_ref::<KitOverlayBus>()
+}
+
+pub(crate) fn pass_id_for_area(cx: &Cx, area: Area) -> Option<DrawPassId> {
+    let list_id = area.draw_list_id()?;
+    cx.draw_lists.checked_index(list_id)?.draw_pass_id
 }
 
 /// Refreshes `area` to the current `redraw_id` of its draw list if still live.
@@ -135,6 +177,32 @@ pub(crate) fn refresh_area_after_redraws(cx: &Cx, area: Area) -> Area {
                 ..ra
             })
         }
+    }
+}
+
+fn intersect_rect(a: Rect, b: Rect) -> Option<Rect> {
+    let x0 = a.pos.x.max(b.pos.x);
+    let y0 = a.pos.y.max(b.pos.y);
+    let x1 = (a.pos.x + a.size.x).min(b.pos.x + b.size.x);
+    let y1 = (a.pos.y + a.size.y).min(b.pos.y + b.size.y);
+    (x1 > x0 && y1 > y0).then(|| Rect {
+        pos: dvec2(x0, y0),
+        size: dvec2(x1 - x0, y1 - y0),
+    })
+}
+
+fn scroll_row_into_view(scroll_y: f64, index: usize, item_h: f64, viewport_h: f64) -> f64 {
+    if viewport_h <= 0.0 {
+        return 0.0;
+    }
+    let row_top = index as f64 * item_h;
+    let row_bot = row_top + item_h;
+    if row_top < scroll_y {
+        row_top
+    } else if row_bot > scroll_y + viewport_h {
+        (row_bot - viewport_h).max(0.0)
+    } else {
+        scroll_y
     }
 }
 
@@ -192,7 +260,6 @@ script_mod! {
                 let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
                 let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
 
-                // Soft downward shadow ring outside the card
                 let ds = abs(q - vec2(0.0, 2.0) - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
                 let sdist = length(max(ds, vec2(0.0))) + min(max(ds.x, ds.y), 0.0) - r
                 let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 7.0, 0.0, 1.0), 2.0) * 0.12
@@ -234,6 +301,8 @@ script_mod! {
         draw_item_text +: {
             color_dither: 0.0
             color: p.foreground
+            max_lines: 1
+            text_overflow: TextOverflow.Ellipsis
             text_style: mod.kit.regular{
                 font_size: #(SELECT_MD.item_font_px * 0.75)
                 line_spacing: 1.0
@@ -263,7 +332,7 @@ script_mod! {
             color: p.tooltip_ink
             text_style: mod.kit.regular{
                 font_size: #(TIP_MD.font_px * 0.75)
-                line_spacing: 1.25
+                line_spacing: 1.35
             }
         }
     }
@@ -338,6 +407,8 @@ pub struct KitHost {
     #[rust]
     tip_draw_list: Option<DrawList2d>,
     #[rust]
+    last_pass_id: Option<DrawPassId>,
+    #[rust]
     is_active: bool,
     #[rust]
     menu_locked: bool,
@@ -345,6 +416,8 @@ pub struct KitHost {
     swallow_pointer_until_up: bool,
     #[rust]
     pressed_option: Option<usize>,
+    #[rust]
+    dragged_into_menu_from_trigger: bool,
     #[rust]
     drawn_menu: Option<DrawnMenu>,
     #[rust]
@@ -371,30 +444,17 @@ impl ScriptHook for KitHost {
         if apply.is_animate() {
             return;
         }
-        // Always occupy zero layout footprint in the parent body.
         self.walk = Walk::empty();
         self.base_item_ink = Some(self.draw_item_text.color);
         let cx = vm.cx_mut();
         let _ = ensure_bus(cx);
-        if let Some(dl) = &self.host_draw_list {
-            dl.redraw(cx);
-        }
-        if let Some(dl) = &self.menu_draw_list {
-            dl.redraw(cx);
-        }
-        if let Some(dl) = &self.tip_draw_list {
-            dl.redraw(cx);
-        }
+        self.redraw_layers(cx);
     }
 }
 
 impl Drop for KitHost {
     fn drop(&mut self) {
-        if self.menu_locked && !self.draw_menu_backdrop.area().is_empty() {
-            // Upstream window event intake automatically releases stale sweep locks
-            // when this host's draw lists are dropped.
-            self.menu_locked = false;
-        }
+        self.menu_locked = false;
     }
 }
 
@@ -404,7 +464,7 @@ impl KitHost {
     }
 
     pub fn has_open_menu(&self, cx: &Cx) -> bool {
-        self.is_active && Self::has_any_open_menu(cx)
+        self.is_active && Self::has_open_menu_in_pass(cx, self.last_pass_id)
     }
 
     pub fn open_menu_rect(&self) -> Option<Rect> {
@@ -414,7 +474,7 @@ impl KitHost {
     pub fn open_menu_row_rect(&self, index: usize) -> Option<Rect> {
         self.drawn_menu
             .as_ref()
-            .and_then(|m| m.rows.get(index).copied())
+            .and_then(|m| m.rows.get(index).copied().flatten())
     }
 
     pub fn active_tooltip(&self) -> Option<(&str, Rect, TooltipPlacement)> {
@@ -424,6 +484,9 @@ impl KitHost {
     }
 
     pub(crate) fn open_select_menu(cx: &mut Cx, mut req: SelectMenuRequest) {
+        if req.options.is_empty() {
+            return;
+        }
         if req.highlighted.is_none() {
             req.highlighted = req
                 .options
@@ -431,12 +494,14 @@ impl KitHost {
                 .position(|o| o.enabled && o.id == req.selected_id)
                 .or_else(|| req.options.iter().position(|o| o.enabled));
         }
+        let pass_id = pass_id_for_area(cx, req.trigger_area);
         let scope = cx.begin_cancel_scope();
-        let bus = ensure_bus(cx);
-        bus.escape_consumed_by_menu = false;
-        bus.menu_closed_on_keydown_for = None;
-        bus.menu_cancel_scope = Some(scope);
-        bus.open_menu = Some(req);
+        let st = ensure_bus(cx).state_mut(pass_id);
+        st.escape_consumed_by_menu = false;
+        st.escape_consumed_by_dialog = false;
+        st.menu_closed_on_keydown_for = None;
+        st.menu_cancel_scope = Some(scope);
+        st.open_menu = Some(req);
         cx.redraw_all();
     }
 
@@ -449,12 +514,12 @@ impl KitHost {
         selected_id: &str,
     ) {
         let bus = ensure_bus(cx);
-        let Some(open) = bus.open_menu.as_mut() else {
+        let Some(pass_id) = bus.find_menu_pass(owner_uid) else {
             return;
         };
-        if open.owner_uid != owner_uid {
+        let Some(open) = bus.state_mut(pass_id).open_menu.as_mut() else {
             return;
-        }
+        };
         let prev_hi_id = open
             .highlighted
             .and_then(|idx| open.options.get(idx))
@@ -478,29 +543,55 @@ impl KitHost {
         cx: &mut Cx,
         owner_uid: Option<WidgetUid>,
         restore_focus: bool,
+        emit_dismissed: bool,
     ) {
-        let (focus_area, closed) = {
-            let bus = ensure_bus(cx);
-            let should_close = match (&bus.open_menu, owner_uid) {
+        let pass_id = owner_uid.and_then(|uid| try_bus(cx).and_then(|b| b.find_menu_pass(uid)));
+        if let Some(pid) = pass_id {
+            Self::close_select_menu_in_pass(cx, pid, owner_uid, restore_focus, emit_dismissed);
+        } else {
+            let passes: Vec<Option<DrawPassId>> = try_bus(cx)
+                .map(|b| b.windows.keys().copied().collect())
+                .unwrap_or_default();
+            for pid in passes {
+                Self::close_select_menu_in_pass(cx, pid, owner_uid, restore_focus, emit_dismissed);
+            }
+        }
+    }
+
+    pub(crate) fn close_select_menu_in_pass(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        owner_uid: Option<WidgetUid>,
+        restore_focus: bool,
+        emit_dismissed: bool,
+    ) {
+        let (closed_owner, focus_area) = {
+            let st = ensure_bus(cx).state_mut(pass_id);
+            let should_close = match (&st.open_menu, owner_uid) {
                 (Some(open), Some(target)) => open.owner_uid == target,
                 (Some(_), None) => true,
                 (None, _) => false,
             };
             if !should_close {
-                (Area::Empty, false)
+                (None, Area::Empty)
             } else {
-                let open = bus.open_menu.take();
-                bus.menu_cancel_scope = None;
-                let area = open.map_or(Area::Empty, |m| m.trigger_area);
-                (area, true)
+                let open = st.open_menu.take();
+                st.menu_cancel_scope = None;
+                match open {
+                    Some(m) => (Some(m.owner_uid), m.trigger_area),
+                    None => (None, Area::Empty),
+                }
             }
         };
-        if closed {
+        if let Some(uid) = closed_owner {
             if restore_focus {
                 let live = refresh_area_after_redraws(cx, focus_area);
                 if !live.is_empty() {
                     cx.set_key_focus(live);
                 }
+            }
+            if emit_dismissed {
+                cx.widget_action(uid, KitSelectAction::Dismissed);
             }
             cx.redraw_all();
         }
@@ -508,20 +599,43 @@ impl KitHost {
 
     pub(crate) fn is_select_menu_open(cx: &Cx, owner_uid: WidgetUid) -> bool {
         try_bus(cx)
-            .and_then(|b| b.open_menu.as_ref())
-            .is_some_and(|m| m.owner_uid == owner_uid)
+            .and_then(|b| b.find_menu_pass(owner_uid))
+            .is_some()
     }
 
     pub(crate) fn has_any_open_menu(cx: &Cx) -> bool {
-        try_bus(cx).is_some_and(|b| b.open_menu.is_some())
+        try_bus(cx).is_some_and(|b| b.windows.values().any(|st| st.open_menu.is_some()))
     }
 
-    pub(crate) fn menu_blocks_dialog_escape(cx: &Cx) -> bool {
-        try_bus(cx).is_some_and(|b| b.open_menu.is_some() || b.escape_consumed_by_menu)
+    pub(crate) fn has_open_menu_in_pass(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
+        try_bus(cx)
+            .and_then(|b| b.state(pass_id))
+            .is_some_and(|st| st.open_menu.is_some())
+    }
+
+    pub(crate) fn menu_blocks_dialog_escape(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
+        try_bus(cx)
+            .and_then(|b| b.state(pass_id))
+            .is_some_and(|st| {
+                st.open_menu.is_some() || st.escape_consumed_by_menu || st.escape_consumed_by_dialog
+            })
+    }
+
+    pub(crate) fn claim_dialog_escape(cx: &mut Cx, pass_id: Option<DrawPassId>) -> bool {
+        let st = ensure_bus(cx).state_mut(pass_id);
+        if st.escape_consumed_by_dialog || st.escape_consumed_by_menu {
+            return false;
+        }
+        st.escape_consumed_by_dialog = true;
+        true
     }
 
     pub(crate) fn menu_just_closed_for(cx: &Cx, owner_uid: WidgetUid) -> bool {
-        try_bus(cx).is_some_and(|b| b.menu_closed_on_keydown_for == Some(owner_uid))
+        try_bus(cx).is_some_and(|b| {
+            b.windows
+                .values()
+                .any(|st| st.menu_closed_on_keydown_for == Some(owner_uid))
+        })
     }
 
     fn is_menu_owner_alive(&self, cx: &Cx, req: &SelectMenuRequest) -> bool {
@@ -571,8 +685,6 @@ impl KitHost {
         if tree.is_empty() || owner_uid == WidgetUid(0) {
             return true;
         }
-        // Any shared ancestor with `self` (`KitHost`) is currently on the active `draw_walk`
-        // call stack (holding `borrow_mut`), which proves it is mounted and visible.
         let mut host_ancestors = Vec::with_capacity(8);
         let mut h = Some(self.uid);
         while let Some(uid) = h.filter(|&u| u != WidgetUid(0)) {
@@ -583,8 +695,6 @@ impl KitHost {
             h = tree.parent_of(uid);
         }
         if tree.widget(owner_uid).is_empty() {
-            // If `KitHost` itself is in `tree`, then `owner_uid` being absent means `owner_uid`
-            // was unmounted from this tree; otherwise this is an unseeded standalone tree.
             let host_in_tree = tree.parent_of(self.uid).is_some() || tree.root_uid() == self.uid;
             return !host_in_tree;
         }
@@ -609,14 +719,15 @@ impl KitHost {
             Self::hide_tooltip(cx, req.owner_uid);
             return;
         }
-        let bus = ensure_bus(cx);
-        let changed = bus.active_tooltip.as_ref().is_none_or(|cur| {
+        let pass_id = pass_id_for_area(cx, req.anchor_area);
+        let st = ensure_bus(cx).state_mut(pass_id);
+        let changed = st.active_tooltip.as_ref().is_none_or(|cur| {
             cur.owner_uid != req.owner_uid
                 || cur.text != req.text
                 || cur.placement != req.placement
                 || cur.anchor_rect != req.anchor_rect
         });
-        bus.active_tooltip = Some(req);
+        st.active_tooltip = Some(req);
         if changed {
             cx.redraw_all();
         }
@@ -624,29 +735,135 @@ impl KitHost {
 
     pub(crate) fn hide_tooltip(cx: &mut Cx, owner_uid: WidgetUid) {
         let bus = ensure_bus(cx);
-        if bus
-            .active_tooltip
-            .as_ref()
-            .is_some_and(|cur| cur.owner_uid == owner_uid)
-        {
-            bus.active_tooltip = None;
+        if let Some(pid) = bus.find_tooltip_pass(owner_uid) {
+            bus.state_mut(pid).active_tooltip = None;
             cx.redraw_all();
         }
     }
 
-    pub(crate) fn register_open_dialog(cx: &mut Cx, dialog_uid: WidgetUid) {
-        let bus = ensure_bus(cx);
-        bus.open_dialogs.retain(|&u| u != dialog_uid);
-        bus.open_dialogs.push(dialog_uid);
+    pub(crate) fn register_open_dialog(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        dialog_uid: WidgetUid,
+        alive: Weak<Cell<bool>>,
+    ) {
+        let st = ensure_bus(cx).state_mut(pass_id);
+        st.open_dialogs
+            .retain(|(u, w)| *u != dialog_uid && w.upgrade().is_some_and(|c| c.get()));
+        st.open_dialogs.push((dialog_uid, alive));
     }
 
-    pub(crate) fn unregister_open_dialog(cx: &mut Cx, dialog_uid: WidgetUid) {
+    pub(crate) fn migrate_open_dialog_pass(
+        cx: &mut Cx,
+        old_pass: Option<DrawPassId>,
+        new_pass: Option<DrawPassId>,
+        dialog_uid: WidgetUid,
+    ) {
+        if old_pass == new_pass {
+            return;
+        }
         let bus = ensure_bus(cx);
-        bus.open_dialogs.retain(|&u| u != dialog_uid);
+        let mut migrated = None;
+        if let Some(old_st) = bus.windows.get_mut(&old_pass) {
+            if let Some(pos) = old_st
+                .open_dialogs
+                .iter()
+                .position(|(u, _)| *u == dialog_uid)
+            {
+                migrated = Some(old_st.open_dialogs.remove(pos));
+            }
+            old_st
+                .open_dialogs
+                .retain(|(_, w)| w.upgrade().is_some_and(|c| c.get()));
+        }
+        if let Some((uid, alive)) = migrated.filter(|(_, w)| w.upgrade().is_some_and(|c| c.get())) {
+            let new_st = bus.state_mut(new_pass);
+            new_st
+                .open_dialogs
+                .retain(|(u, w)| *u != uid && w.upgrade().is_some_and(|c| c.get()));
+            new_st.open_dialogs.push((uid, alive));
+        }
     }
 
-    pub(crate) fn is_topmost_dialog(cx: &Cx, dialog_uid: WidgetUid) -> bool {
-        try_bus(cx).is_some_and(|b| b.open_dialogs.last() == Some(&dialog_uid))
+    pub(crate) fn unregister_open_dialog(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        dialog_uid: WidgetUid,
+    ) {
+        let bus = ensure_bus(cx);
+        for st in bus.windows.values_mut() {
+            st.open_dialogs
+                .retain(|(u, w)| *u != dialog_uid && w.upgrade().is_some_and(|c| c.get()));
+        }
+        let _ = pass_id;
+    }
+
+    pub(crate) fn is_topmost_dialog(
+        cx: &Cx,
+        pass_id: Option<DrawPassId>,
+        dialog_uid: WidgetUid,
+    ) -> bool {
+        let live = |w: &Weak<Cell<bool>>| w.upgrade().is_some_and(|c| c.get());
+        try_bus(cx).is_some_and(|b| {
+            b.windows
+                .get(&pass_id)
+                .filter(|st| st.open_dialogs.iter().any(|(_, w)| live(w)))
+                .or_else(|| b.windows.get(&None))
+                .and_then(|st| st.open_dialogs.iter().rev().find(|(_, w)| live(w)))
+                .is_some_and(|(u, _)| *u == dialog_uid)
+        })
+    }
+
+    fn take_window_menu(&self, cx: &mut Cx) -> Option<SelectMenuRequest> {
+        let bus = ensure_bus(cx);
+        if bus
+            .windows
+            .get(&self.last_pass_id)
+            .and_then(|st| st.open_menu.as_ref())
+            .is_some()
+        {
+            return bus.state_mut(self.last_pass_id).open_menu.clone();
+        }
+        if self.last_pass_id.is_some() {
+            if let Some(unassigned) = bus
+                .windows
+                .get_mut(&None)
+                .and_then(|st| st.open_menu.take())
+            {
+                let scope = bus
+                    .windows
+                    .get_mut(&None)
+                    .and_then(|st| st.menu_cancel_scope.take());
+                let dst = bus.state_mut(self.last_pass_id);
+                dst.open_menu = Some(unassigned.clone());
+                dst.menu_cancel_scope = scope;
+                return Some(unassigned);
+            }
+        }
+        None
+    }
+
+    fn take_window_tooltip(&self, cx: &mut Cx) -> Option<TooltipRequest> {
+        let bus = ensure_bus(cx);
+        if bus
+            .windows
+            .get(&self.last_pass_id)
+            .and_then(|st| st.active_tooltip.as_ref())
+            .is_some()
+        {
+            return bus.state_mut(self.last_pass_id).active_tooltip.clone();
+        }
+        if self.last_pass_id.is_some() {
+            if let Some(unassigned) = bus
+                .windows
+                .get_mut(&None)
+                .and_then(|st| st.active_tooltip.take())
+            {
+                bus.state_mut(self.last_pass_id).active_tooltip = Some(unassigned.clone());
+                return Some(unassigned);
+            }
+        }
+        None
     }
 
     fn release_menu_lock(&mut self, cx: &mut Cx) {
@@ -677,9 +894,10 @@ impl KitHost {
     }
 
     fn commit_option(&mut self, cx: &mut Cx, index: usize) {
+        let pass_id = self.last_pass_id;
         let Some((owner_uid, chosen_id, trigger_area)) = ({
-            let bus = ensure_bus(cx);
-            bus.open_menu.as_ref().and_then(|open| {
+            let st = ensure_bus(cx).state_mut(pass_id);
+            st.open_menu.as_ref().and_then(|open| {
                 let opt = open.options.get(index)?;
                 if !can_commit_select_option(&open.options, &opt.id) {
                     return None;
@@ -691,12 +909,13 @@ impl KitHost {
         };
 
         {
-            let bus = ensure_bus(cx);
-            bus.open_menu = None;
-            bus.menu_cancel_scope = None;
-            bus.menu_closed_on_keydown_for = Some(owner_uid);
+            let st = ensure_bus(cx).state_mut(pass_id);
+            st.open_menu = None;
+            st.menu_cancel_scope = None;
+            st.menu_closed_on_keydown_for = Some(owner_uid);
         }
         self.pressed_option = None;
+        self.dragged_into_menu_from_trigger = false;
 
         let widget = cx.widget_tree().widget(owner_uid);
         if let Some(mut select) = widget.borrow_mut::<KitSelect>() {
@@ -715,10 +934,12 @@ impl KitHost {
 
     fn row_at_point(&self, abs: DVec2) -> Option<usize> {
         let menu = self.drawn_menu.as_ref()?;
-        if !menu.rect.contains(abs) {
+        if !menu.inner_rect.contains(abs) {
             return None;
         }
-        menu.rows.iter().position(|r| r.contains(abs))
+        menu.rows
+            .iter()
+            .position(|slot| slot.is_some_and(|r| r.contains(abs)))
     }
 
     fn placement_for_tooltip(place: TooltipPlacement) -> Placement {
@@ -804,7 +1025,11 @@ impl Widget for KitHost {
                     ..Default::default()
                 },
             ));
-            for (index, (opt, rect)) in menu.options.iter().zip(menu.rows.iter()).enumerate() {
+            for (index, opt) in menu.options.iter().enumerate() {
+                let bounds_rect = menu.rows.get(index).copied().flatten().unwrap_or(Rect {
+                    pos: menu.inner_rect.pos,
+                    size: dvec2(menu.inner_rect.size.x, 0.0),
+                });
                 let mut states = States::empty();
                 states.set(States::DISABLED, !opt.enabled);
                 states.set(States::SELECTED, opt.id == menu.selected_id);
@@ -812,7 +1037,7 @@ impl Widget for KitHost {
                     states.insert(States::FOCUSABLE);
                 }
                 let actions = if opt.enabled {
-                    Actions::PRESS | Actions::SELECT | Actions::FOCUS
+                    Actions::PRESS | Actions::SELECT | Actions::FOCUS | Actions::SCROLL_INTO_VIEW
                 } else {
                     Actions::empty()
                 };
@@ -823,7 +1048,7 @@ impl Widget for KitHost {
                         role: Role::Option,
                         name: opt.label.clone(),
                         value: opt.id.clone(),
-                        bounds: makepad_platform::a11y::semantic_rect(*rect),
+                        bounds: makepad_platform::a11y::semantic_rect(bounds_rect),
                         states,
                         actions,
                         pos_in_set: index as u32 + 1,
@@ -847,31 +1072,107 @@ impl Widget for KitHost {
         }
     }
 
+    fn handle_action(
+        &mut self,
+        cx: &mut Cx,
+        request: &a11y_tree::ActionRequest,
+        _scope: &mut Scope,
+    ) -> a11y_tree::ActionResult {
+        use a11y_tree::{ActionResult, Actions as A};
+        if !self.is_active {
+            return ActionResult::Unhandled;
+        }
+        let Some(key) = cx.a11y.action_part_key(request.node) else {
+            return ActionResult::Unhandled;
+        };
+        if key < 100 {
+            return ActionResult::Unhandled;
+        }
+        let index = (key - 100) as usize;
+        let pass_id = self.last_pass_id;
+        let opt_enabled = ensure_bus(cx)
+            .state_mut(pass_id)
+            .open_menu
+            .as_ref()
+            .and_then(|m| m.options.get(index))
+            .map(|o| o.enabled);
+        let Some(enabled) = opt_enabled else {
+            return ActionResult::Unsupported;
+        };
+        if !enabled {
+            return ActionResult::Disabled;
+        }
+        match request.action {
+            A::PRESS | A::SELECT => {
+                self.commit_option(cx, index);
+                self.release_menu_lock(cx);
+                ActionResult::Handled
+            }
+            A::FOCUS | A::SCROLL_INTO_VIEW => {
+                let viewport_h = self
+                    .drawn_menu
+                    .as_ref()
+                    .map_or(0.0, |m| m.inner_rect.size.y);
+                let st = ensure_bus(cx).state_mut(pass_id);
+                if let Some(open) = st.open_menu.as_mut() {
+                    open.highlighted = Some(index);
+                    open.scroll_y = scroll_row_into_view(
+                        open.scroll_y,
+                        index,
+                        SELECT_MD.item_height_px as f64,
+                        viewport_h,
+                    );
+                }
+                self.redraw_layers(cx);
+                ActionResult::Handled
+            }
+            _ => ActionResult::Unhandled,
+        }
+    }
+
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
         if !self.is_active || !self.visible {
             return;
         }
+        let pass_id = self.last_pass_id;
 
-        // Clear transient key-gesture guards on key release or pointer events.
+        // Reset transient gesture guards cleanly across key/pointer/focus boundaries.
         match event {
+            Event::WindowLostFocus(_) | Event::Pause | Event::Background => {
+                {
+                    let st = ensure_bus(cx).state_mut(pass_id);
+                    st.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_dialog = false;
+                    st.menu_closed_on_keydown_for = None;
+                }
+                self.swallow_pointer_until_up = false;
+                self.pressed_option = None;
+                self.dragged_into_menu_from_trigger = false;
+                if !Self::has_open_menu_in_pass(cx, pass_id) {
+                    self.release_menu_lock(cx);
+                }
+            }
             Event::KeyUp(key) => {
-                let bus = ensure_bus(cx);
-                bus.menu_closed_on_keydown_for = None;
+                let st = ensure_bus(cx).state_mut(pass_id);
+                st.menu_closed_on_keydown_for = None;
                 if key.key_code == KeyCode::Escape {
-                    bus.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_dialog = false;
                 }
             }
             Event::KeyDown(key) => {
-                let bus = ensure_bus(cx);
-                bus.menu_closed_on_keydown_for = None;
-                if key.key_code != KeyCode::Escape {
-                    bus.escape_consumed_by_menu = false;
+                let st = ensure_bus(cx).state_mut(pass_id);
+                st.menu_closed_on_keydown_for = None;
+                if !key.is_repeat {
+                    st.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_dialog = false;
                 }
             }
             Event::MouseDown(_) | Event::MouseMove(_) => {
-                let bus = ensure_bus(cx);
-                bus.escape_consumed_by_menu = false;
-                bus.menu_closed_on_keydown_for = None;
+                let st = ensure_bus(cx).state_mut(pass_id);
+                st.escape_consumed_by_menu = false;
+                st.escape_consumed_by_dialog = false;
+                st.menu_closed_on_keydown_for = None;
             }
             _ => {}
         }
@@ -882,9 +1183,8 @@ impl Widget for KitHost {
                 if let Some(wa) = action.as_widget_action() {
                     match wa.cast::<TipAction>() {
                         TipAction::HoverIn(text, anchor) => {
-                            Self::show_tooltip(
-                                cx,
-                                TooltipRequest {
+                            ensure_bus(cx).state_mut(pass_id).active_tooltip =
+                                Some(TooltipRequest {
                                     owner_uid: wa.widget_uid,
                                     owner_alive: None,
                                     child_weak: None,
@@ -892,13 +1192,12 @@ impl Widget for KitHost {
                                     anchor_rect: anchor,
                                     text,
                                     placement: TooltipPlacement::Bottom,
-                                },
-                            );
+                                });
+                            cx.redraw_all();
                         }
                         TipAction::HoverInWith(req) => {
-                            Self::show_tooltip(
-                                cx,
-                                TooltipRequest {
+                            ensure_bus(cx).state_mut(pass_id).active_tooltip =
+                                Some(TooltipRequest {
                                     owner_uid: wa.widget_uid,
                                     owner_alive: None,
                                     child_weak: None,
@@ -906,11 +1205,19 @@ impl Widget for KitHost {
                                     anchor_rect: req.anchor,
                                     text: req.text,
                                     placement: Self::tip_place_to_placement(req.place),
-                                },
-                            );
+                                });
+                            cx.redraw_all();
                         }
                         TipAction::HoverOut => {
-                            Self::hide_tooltip(cx, wa.widget_uid);
+                            let st = ensure_bus(cx).state_mut(pass_id);
+                            if st
+                                .active_tooltip
+                                .as_ref()
+                                .is_some_and(|cur| cur.owner_uid == wa.widget_uid)
+                            {
+                                st.active_tooltip = None;
+                                cx.redraw_all();
+                            }
                         }
                         TipAction::None => {}
                     }
@@ -918,66 +1225,95 @@ impl Widget for KitHost {
             }
         }
 
-        let menu_is_open = Self::has_any_open_menu(cx);
+        let menu_is_open = Self::has_open_menu_in_pass(cx, pass_id);
 
-        // If a click-outside closed the menu on FingerDown, swallow the matching FingerUp
-        // before releasing the sweep lock so underlying widgets never receive a stray click.
         if !menu_is_open && self.swallow_pointer_until_up {
-            let was_locked = self.menu_locked;
-            if was_locked {
-                cx.sweep_unlock(self.draw_menu_backdrop.area());
-            }
-            let hit = event.hits(cx, self.draw_menu_backdrop.area());
+            let backdrop_area = self.draw_menu_backdrop.area();
+            self.ensure_menu_lock(cx);
+            let hit = event.hits_with_sweep_area(cx, backdrop_area, backdrop_area);
             if matches!(hit, Hit::FingerUp(_))
                 || matches!(event, Event::MouseUp(_) | Event::MouseLeave(_))
             {
                 self.swallow_pointer_until_up = false;
-                self.menu_locked = false;
+                self.release_menu_lock(cx);
                 self.redraw_layers(cx);
-                return;
-            }
-            if was_locked {
-                cx.sweep_lock(self.draw_menu_backdrop.area());
             }
             return;
         }
 
         if !menu_is_open {
+            self.dragged_into_menu_from_trigger = false;
             self.release_menu_lock(cx);
             return;
+        }
+
+        // Track wheel / trackpad scrolling inside the open menu surface.
+        if let Event::Scroll(se) = event {
+            if let Some(drawn) = &self.drawn_menu {
+                if drawn.rect.contains(se.abs) && drawn.max_scroll_y > 0.0 {
+                    let st = ensure_bus(cx).state_mut(pass_id);
+                    if let Some(open) = st.open_menu.as_mut() {
+                        let next_y = (open.scroll_y + se.scroll.y).clamp(0.0, drawn.max_scroll_y);
+                        if (next_y - open.scroll_y).abs() > 0.01 {
+                            open.scroll_y = next_y;
+                            self.redraw_layers(cx);
+                        }
+                        se.handled_y.set(true);
+                    }
+                    return;
+                }
+            }
         }
 
         // Keyboard handling while a `KitSelect` popup menu is open.
         if let Event::KeyDown(key) = event {
             match key.key_code {
                 KeyCode::Escape if !key.is_repeat => {
-                    let owner = ensure_bus(cx).open_menu.as_ref().map(|m| m.owner_uid);
+                    let owner = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_menu
+                        .as_ref()
+                        .map(|m| m.owner_uid);
                     {
-                        let bus = ensure_bus(cx);
-                        bus.escape_consumed_by_menu = true;
-                        bus.menu_closed_on_keydown_for = owner;
+                        let st = ensure_bus(cx).state_mut(pass_id);
+                        st.escape_consumed_by_menu = true;
+                        st.menu_closed_on_keydown_for = owner;
                     }
-                    Self::close_select_menu(cx, None, true);
+                    Self::close_select_menu_in_pass(cx, pass_id, None, true, true);
                     self.swallow_pointer_until_up = false;
                     self.pressed_option = None;
+                    self.dragged_into_menu_from_trigger = false;
                     self.release_menu_lock(cx);
                     self.redraw_layers(cx);
                     return;
                 }
                 KeyCode::Tab => {
-                    let owner = ensure_bus(cx).open_menu.as_ref().map(|m| m.owner_uid);
-                    ensure_bus(cx).menu_closed_on_keydown_for = owner;
-                    Self::close_select_menu(cx, None, true);
+                    let owner = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_menu
+                        .as_ref()
+                        .map(|m| m.owner_uid);
+                    ensure_bus(cx).state_mut(pass_id).menu_closed_on_keydown_for = owner;
+                    Self::close_select_menu_in_pass(cx, pass_id, None, true, true);
                     self.swallow_pointer_until_up = false;
                     self.pressed_option = None;
+                    self.dragged_into_menu_from_trigger = false;
                     self.release_menu_lock(cx);
                     self.redraw_layers(cx);
                     return;
                 }
                 KeyCode::ArrowDown | KeyCode::ArrowUp | KeyCode::Home | KeyCode::End => {
+                    let viewport_h = self
+                        .drawn_menu
+                        .as_ref()
+                        .map_or(0.0, |m| m.inner_rect.size.y);
+                    let max_scroll = self
+                        .drawn_menu
+                        .as_ref()
+                        .map_or(f64::INFINITY, |m| m.max_scroll_y);
                     let changed = {
-                        let bus = ensure_bus(cx);
-                        if let Some(open) = bus.open_menu.as_mut() {
+                        let st = ensure_bus(cx).state_mut(pass_id);
+                        if let Some(open) = st.open_menu.as_mut() {
                             let next = match key.key_code {
                                 KeyCode::ArrowDown => {
                                     step_enabled_option_index(&open.options, open.highlighted, 1)
@@ -989,8 +1325,21 @@ impl Widget for KitHost {
                                 KeyCode::End => open.options.iter().rposition(|o| o.enabled),
                                 _ => open.highlighted,
                             };
-                            let diff = next != open.highlighted;
+                            let next_scroll = if let Some(idx) = next {
+                                scroll_row_into_view(
+                                    open.scroll_y,
+                                    idx,
+                                    SELECT_MD.item_height_px as f64,
+                                    viewport_h,
+                                )
+                                .clamp(0.0, max_scroll)
+                            } else {
+                                open.scroll_y
+                            };
+                            let diff = next != open.highlighted
+                                || (next_scroll - open.scroll_y).abs() > 0.01;
                             open.highlighted = next;
+                            open.scroll_y = next_scroll;
                             diff
                         } else {
                             false
@@ -1003,6 +1352,7 @@ impl Widget for KitHost {
                 }
                 KeyCode::ReturnKey | KeyCode::NumpadEnter | KeyCode::Space if !key.is_repeat => {
                     let hi = ensure_bus(cx)
+                        .state_mut(pass_id)
                         .open_menu
                         .as_ref()
                         .and_then(|open| open.highlighted);
@@ -1016,21 +1366,15 @@ impl Widget for KitHost {
             }
         }
 
-        // Pointer handling on the menu backdrop & option rows.
-        let backdrop_area = self.draw_menu_backdrop.area();
-        if !backdrop_area.is_valid(cx) {
-            return;
-        }
-        let was_locked = self.menu_locked;
-        if was_locked {
-            cx.sweep_unlock(backdrop_area);
-        }
-
+        // Support press-drag-release starting on the `KitSelect` trigger into the popup menu.
         if let Event::MouseMove(mm) = event {
             let hovered = self.row_at_point(mm.abs);
             let changed = {
-                let bus = ensure_bus(cx);
-                if let Some(open) = bus.open_menu.as_mut() {
+                let st = ensure_bus(cx).state_mut(pass_id);
+                if let Some(open) = st.open_menu.as_mut() {
+                    if open.opened_by_pointer_press && hovered.is_some() {
+                        self.dragged_into_menu_from_trigger = true;
+                    }
                     let next = hovered.filter(|&i| open.options.get(i).is_some_and(|o| o.enabled));
                     if next.is_some() && next != open.highlighted {
                         open.highlighted = next;
@@ -1047,29 +1391,59 @@ impl Widget for KitHost {
             }
         }
 
-        match event.hits(cx, backdrop_area) {
+        if let Event::MouseUp(mu) = event {
+            let opened_by_press = ensure_bus(cx)
+                .state_mut(pass_id)
+                .open_menu
+                .as_mut()
+                .map(|m| std::mem::replace(&mut m.opened_by_pointer_press, false))
+                .unwrap_or(false);
+            if opened_by_press && self.dragged_into_menu_from_trigger {
+                self.dragged_into_menu_from_trigger = false;
+                if let Some(idx) = self.row_at_point(mu.abs) {
+                    let is_enabled = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_menu
+                        .as_ref()
+                        .and_then(|m| m.options.get(idx))
+                        .is_some_and(|o| o.enabled);
+                    if is_enabled {
+                        self.commit_option(cx, idx);
+                        self.release_menu_lock(cx);
+                        return;
+                    }
+                }
+            }
+        }
+
+        // Pointer handling on the menu backdrop & option rows.
+        // Use `hits_with_sweep_area(..., backdrop_area)` while keeping `backdrop_area`
+        // sweep-locked on top so underlying `KitDialog` scrim locks never block option clicks!
+        let backdrop_area = self.draw_menu_backdrop.area();
+        if !backdrop_area.is_valid(cx) {
+            return;
+        }
+        self.ensure_menu_lock(cx);
+
+        match event.hits_with_sweep_area(cx, backdrop_area, backdrop_area) {
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                self.dragged_into_menu_from_trigger = false;
                 let menu_contains = self
                     .drawn_menu
                     .as_ref()
                     .is_some_and(|m| m.rect.contains(fe.abs));
                 if !menu_contains {
-                    // Click outside: dismiss menu immediately and keep swallowing until FingerUp.
                     self.pressed_option = None;
                     self.swallow_pointer_until_up = true;
-                    Self::close_select_menu(cx, None, true);
-                    if was_locked {
-                        cx.sweep_lock(backdrop_area);
-                        self.menu_locked = true;
-                    }
+                    Self::close_select_menu_in_pass(cx, pass_id, None, true, true);
                     self.redraw_layers(cx);
                     return;
                 }
                 let row = self.row_at_point(fe.abs);
                 self.pressed_option = row;
                 if let Some(idx) = row {
-                    let bus = ensure_bus(cx);
-                    if let Some(open) = bus.open_menu.as_mut() {
+                    let st = ensure_bus(cx).state_mut(pass_id);
+                    if let Some(open) = st.open_menu.as_mut() {
                         if open.options.get(idx).is_some_and(|o| o.enabled) {
                             open.highlighted = Some(idx);
                             self.redraw_layers(cx);
@@ -1080,8 +1454,8 @@ impl Widget for KitHost {
             Hit::FingerMove(fe) => {
                 let row = self.row_at_point(fe.abs);
                 if let Some(idx) = row {
-                    let bus = ensure_bus(cx);
-                    if let Some(open) = bus.open_menu.as_mut() {
+                    let st = ensure_bus(cx).state_mut(pass_id);
+                    if let Some(open) = st.open_menu.as_mut() {
                         if open.options.get(idx).is_some_and(|o| o.enabled)
                             && open.highlighted != Some(idx)
                         {
@@ -1096,24 +1470,18 @@ impl Widget for KitHost {
                 let pressed = self.pressed_option.take();
                 if let Some(idx) = row.filter(|&r| pressed.is_none_or(|p| p == r)) {
                     let is_enabled = ensure_bus(cx)
+                        .state_mut(pass_id)
                         .open_menu
                         .as_ref()
                         .and_then(|m| m.options.get(idx))
                         .is_some_and(|o| o.enabled);
                     if is_enabled {
                         self.commit_option(cx, idx);
-                        self.menu_locked = false;
-                        return;
+                        self.release_menu_lock(cx);
                     }
-                    // Disabled option: refuse commit and keep the menu open with sweep lock intact.
                 }
             }
             _ => {}
-        }
-
-        if was_locked && Self::has_any_open_menu(cx) {
-            cx.sweep_lock(backdrop_area);
-            self.menu_locked = true;
         }
     }
 
@@ -1126,6 +1494,7 @@ impl Widget for KitHost {
         }
 
         let pass_id = cx.inside_pass().then(|| cx.current_pass_id());
+        self.last_pass_id = pass_id;
         let redraw_id = cx.cx.redraw_id;
 
         // Enforce single active `KitHost` per window/pass on each redraw.
@@ -1153,7 +1522,6 @@ impl Widget for KitHost {
 
         let pass_size = Self::pass_dimensions(cx);
 
-        // Anchor area for `KitHost`'s semantic node on the popup tier.
         if let Some(mut host_list) = self.host_draw_list.take() {
             Self::begin_layer_list(&mut host_list, cx, pass_size);
             cx.begin_turtle(Walk::fixed(0.0, 0.0), Layout::default());
@@ -1162,24 +1530,22 @@ impl Widget for KitHost {
             self.host_draw_list = Some(host_list);
         }
 
-        // Validate open menu's owner anchor: if its trigger was hidden or unmounted, close immediately.
-        let menu_dead = ensure_bus(cx.cx)
-            .open_menu
-            .clone()
-            .is_some_and(|m| !self.is_menu_owner_alive(cx.cx, &m));
-        if menu_dead {
-            let bus = ensure_bus(cx.cx);
-            bus.open_menu = None;
-            bus.menu_cancel_scope = None;
+        let mut open_menu = self.take_window_menu(cx.cx);
+        if let Some(ref m) = open_menu {
+            if m.options.is_empty() || !self.is_menu_owner_alive(cx.cx, m) {
+                let st = ensure_bus(cx.cx).state_mut(pass_id);
+                st.open_menu = None;
+                st.menu_cancel_scope = None;
+                open_menu = None;
+            }
         }
-        let open_menu = ensure_bus(cx.cx).open_menu.clone();
 
-        // 1. Popup Menu Layer (`KitSelect`)
+        // 1. Popup Menu Layer (`KitSelect`) with viewport clipping & scrolling
         self.drawn_menu = None;
         if let Some(mut menu_list) = self.menu_draw_list.take() {
             Self::begin_layer_list(&mut menu_list, cx, pass_size);
 
-            if let Some(open) = open_menu {
+            if let Some(mut open) = open_menu {
                 self.draw_menu_backdrop
                     .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
 
@@ -1201,7 +1567,8 @@ impl Widget for KitHost {
                 let content_w = (max_text_w + item_pad_l + item_pad_r + 2.0 * pad + 4.0)
                     .max(open.anchor_rect.size.x)
                     .max(SELECT_MD.popup_min_width_px as f64);
-                let content_h = 2.0 * pad + (open.options.len() as f64) * item_h;
+                let total_rows_h = (open.options.len() as f64) * item_h;
+                let content_h = 2.0 * pad + total_rows_h;
 
                 let bounds = Rect {
                     pos: dvec2(4.0, 4.0),
@@ -1223,17 +1590,53 @@ impl Widget for KitHost {
 
                 self.draw_menu_surface.draw_abs(cx, placed.rect);
 
+                let inner_rect = Rect {
+                    pos: dvec2(placed.rect.pos.x + pad, placed.rect.pos.y + pad),
+                    size: dvec2(
+                        (placed.rect.size.x - 2.0 * pad).max(1.0),
+                        (placed.rect.size.y - 2.0 * pad).max(1.0),
+                    ),
+                };
+                let max_scroll_y = (total_rows_h - inner_rect.size.y).max(0.0);
+                // Keep initial selection/highlight scrolled into view on first open.
+                let clamped_scroll = if open.scroll_y == 0.0 {
+                    if let Some(hi) = open.highlighted {
+                        scroll_row_into_view(0.0, hi, item_h, inner_rect.size.y)
+                            .clamp(0.0, max_scroll_y)
+                    } else {
+                        0.0
+                    }
+                } else {
+                    open.scroll_y.clamp(0.0, max_scroll_y)
+                };
+                open.scroll_y = clamped_scroll;
+                if let Some(live_open) = ensure_bus(cx.cx).state_mut(pass_id).open_menu.as_mut() {
+                    live_open.scroll_y = clamped_scroll;
+                }
+
+                // Clip all option rows strictly inside `inner_rect`.
+                cx.begin_turtle(
+                    Walk::fixed(inner_rect.size.x, inner_rect.size.y).with_abs_pos(inner_rect.pos),
+                    Layout {
+                        clip_x: true,
+                        clip_y: true,
+                        ..Layout::default()
+                    },
+                );
+
                 let base_ink = self.base_item_ink.unwrap_or(self.draw_item_text.color);
                 let mut rows = Vec::with_capacity(open.options.len());
                 for (i, opt) in open.options.iter().enumerate() {
-                    let row_rect = Rect {
-                        pos: dvec2(
-                            placed.rect.pos.x + pad,
-                            placed.rect.pos.y + pad + i as f64 * item_h,
-                        ),
-                        size: dvec2((placed.rect.size.x - 2.0 * pad).max(1.0), item_h),
+                    let row_y = inner_rect.pos.y + i as f64 * item_h - clamped_scroll;
+                    let raw_row_rect = Rect {
+                        pos: dvec2(inner_rect.pos.x, row_y),
+                        size: dvec2(inner_rect.size.x, item_h),
                     };
-                    rows.push(row_rect);
+                    let clipped_row = intersect_rect(raw_row_rect, inner_rect);
+                    rows.push(clipped_row);
+                    if clipped_row.is_none() {
+                        continue;
+                    }
 
                     self.draw_menu_item.highlighted = if opt.enabled && open.highlighted == Some(i)
                     {
@@ -1244,7 +1647,7 @@ impl Widget for KitHost {
                     self.draw_menu_item.selected =
                         if opt.id == open.selected_id { 1.0 } else { 0.0 };
                     self.draw_menu_item.disabled = if opt.enabled { 0.0 } else { 1.0 };
-                    self.draw_menu_item.draw_abs(cx, row_rect);
+                    self.draw_menu_item.draw_abs(cx, raw_row_rect);
 
                     let alpha_scale = if opt.enabled { 1.0 } else { 0.5 };
                     self.draw_item_text.color = Vec4f {
@@ -1253,37 +1656,39 @@ impl Widget for KitHost {
                         z: base_ink.z,
                         w: base_ink.w * alpha_scale,
                     };
+                    let text_col_w = (raw_row_rect.size.x - item_pad_l - item_pad_r).max(1.0);
                     cx.begin_turtle(
-                        Walk::fixed(row_rect.size.x, row_rect.size.y).with_abs_pos(row_rect.pos),
+                        Walk::fixed(text_col_w, raw_row_rect.size.y).with_abs_pos(dvec2(
+                            raw_row_rect.pos.x + item_pad_l,
+                            raw_row_rect.pos.y,
+                        )),
                         Layout {
-                            flow: Flow::right(),
+                            flow: Flow::right_wrap(),
                             align: Align { x: 0.0, y: 0.5 },
-                            padding: Inset {
-                                left: item_pad_l,
-                                right: item_pad_r,
-                                top: 0.0,
-                                bottom: 0.0,
-                            },
                             clip_x: true,
                             clip_y: true,
                             ..Layout::default()
                         },
                     );
-                    self.draw_item_text.draw_walk(
+                    self.draw_item_text.draw_walk_with_wrap(
                         cx,
-                        Walk::fit(),
+                        Walk::fill_fit(),
                         Align { x: 0.0, y: 0.5 },
+                        true,
                         &opt.label,
                     );
                     cx.end_turtle();
                 }
                 self.draw_item_text.color = base_ink;
+                cx.end_turtle();
 
                 self.drawn_menu = Some(DrawnMenu {
                     rect: placed.rect,
+                    inner_rect,
                     rows,
                     options: open.options,
                     selected_id: open.selected_id,
+                    max_scroll_y,
                 });
             } else if self.swallow_pointer_until_up {
                 self.draw_menu_backdrop
@@ -1302,14 +1707,13 @@ impl Widget for KitHost {
 
         // 2. Tooltip Layer (`KitTooltip` + `TipAction`), painted strictly above menus & dialogs.
         self.drawn_tooltip = None;
-        let tip_dead = ensure_bus(cx.cx)
-            .active_tooltip
-            .clone()
-            .is_some_and(|t| t.text.is_empty() || !self.is_tooltip_owner_alive(cx.cx, &t));
-        if tip_dead {
-            ensure_bus(cx.cx).active_tooltip = None;
+        let mut tip_req = self.take_window_tooltip(cx.cx);
+        if let Some(ref t) = tip_req {
+            if t.text.is_empty() || !self.is_tooltip_owner_alive(cx.cx, t) {
+                ensure_bus(cx.cx).state_mut(pass_id).active_tooltip = None;
+                tip_req = None;
+            }
         }
-        let tip_req = ensure_bus(cx.cx).active_tooltip.clone();
 
         if let Some(mut tip_list) = self.tip_draw_list.take() {
             Self::begin_layer_list(&mut tip_list, cx, pass_size);
@@ -1324,28 +1728,23 @@ impl Widget for KitHost {
                     let pad_x = TIP_MD.pad_x_px as f64;
                     let pad_y = TIP_MD.pad_y_px as f64;
                     let max_w = TIP_MD.max_width_px as f64;
-                    let font_px = TIP_MD.font_px as f64;
+                    let inner_max_w = (max_w - 2.0 * pad_x).max(24.0) as f32;
 
-                    let mut text_w = 0.0f64;
-                    let mut raw_lines = 0.0f64;
-                    for line in tip.text.lines() {
-                        let lw = self
-                            .draw_tip_text
-                            .prepare_single_line_run(cx, line)
-                            .map(|r| r.width_in_lpxs as f64)
-                            .unwrap_or_else(|| line.chars().count() as f64 * font_px * 0.58);
-                        text_w = text_w.max(lw);
-                        raw_lines += 1.0;
-                    }
-                    let raw_lines = raw_lines.max(1.0);
-                    let (bubble_w, lines) = if text_w + 2.0 * pad_x > max_w {
-                        let inner_room = (max_w - 2.0 * pad_x).max(font_px * 4.0);
-                        (max_w, (text_w / inner_room).ceil().max(1.0) * raw_lines)
-                    } else {
-                        ((text_w + 2.0 * pad_x + 2.0).ceil(), raw_lines)
-                    };
-                    let line_h = (font_px * 1.35).ceil();
-                    let bubble_h = (lines * line_h + 2.0 * pad_y).ceil();
+                    // Measure and wrap with Makepad's real text layouter so multi-word,
+                    // CJK, spaceless tokens, and explicit newlines match `bubble_h` 1:1.
+                    let laid = self.draw_tip_text.layout(
+                        cx.cx.cx,
+                        0.0,
+                        0.0,
+                        Some(inner_max_w),
+                        true,
+                        Align::default(),
+                        &tip.text,
+                    );
+                    let text_w = (laid.size_in_lpxs.width * self.draw_tip_text.font_scale) as f64;
+                    let text_h = (laid.size_in_lpxs.height * self.draw_tip_text.font_scale) as f64;
+                    let bubble_w = (text_w + 2.0 * pad_x + 1.0).ceil().min(max_w);
+                    let bubble_h = (text_h + 2.0 * pad_y).ceil();
 
                     let margin = TIP_MD.viewport_margin_px as f64;
                     let bounds = Rect {
@@ -1383,12 +1782,7 @@ impl Widget for KitHost {
                             ..Layout::default()
                         },
                     );
-                    self.draw_tip_text.draw_walk(
-                        cx,
-                        Walk::fill_fit(),
-                        Align { x: 0.0, y: 0.5 },
-                        &tip.text,
-                    );
+                    self.draw_tip_text.draw_walk_laidout(cx, Walk::fit(), &laid);
                     cx.end_turtle();
 
                     self.drawn_tooltip = Some(DrawnTooltip {

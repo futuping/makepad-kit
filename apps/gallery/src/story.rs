@@ -1166,21 +1166,33 @@ mod tests {
                 story.id
             );
         }
-        for required in [
-            "label/default",
-            "icon/default",
-            "divider/default",
-            "button/default",
-            "icon-button/default",
-            "text-input/default",
-            "field/default",
-            "check-box/default",
-            "switch/default",
-            "select/default",
-            "tooltip/default",
-            "dialog/default",
+        for prefix in [
+            "label",
+            "icon",
+            "divider",
+            "button",
+            "icon-button",
+            "text-input",
+            "field",
+            "check-box",
+            "switch",
+            "select",
+            "tooltip",
+            "dialog",
         ] {
-            assert!(ids.contains(required), "missing default story {required}");
+            let default_id = format!("{prefix}/default");
+            assert!(
+                ids.contains(default_id.as_str()),
+                "missing default story {default_id}"
+            );
+            let boundary_count = STORIES
+                .iter()
+                .filter(|s| s.id.starts_with(&format!("{prefix}/")) && s.id != default_id.as_str())
+                .count();
+            assert!(
+                boundary_count >= 1,
+                "component {prefix} must define at least one boundary story alongside {default_id}"
+            );
         }
         for group in StoryGroup::ALL {
             assert!(STORIES.iter().any(|s| s.group == group));

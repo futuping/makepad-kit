@@ -128,6 +128,14 @@ pub struct KitField {
 
     #[rust]
     seeded: bool,
+    #[rust]
+    runtime_visible: bool,
+    #[rust]
+    runtime_enabled: bool,
+    #[rust]
+    runtime_required: bool,
+    #[rust]
+    runtime_invalid: bool,
 }
 
 impl WidgetNode for KitField {
@@ -148,6 +156,7 @@ impl WidgetNode for KitField {
     }
 
     fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
         if self.visible != visible {
             self.visible = visible;
             self.redraw(cx);
@@ -196,6 +205,22 @@ impl ScriptHook for KitField {
             return;
         }
         let is_reload = apply.is_reload();
+        if !self.seeded && !is_reload {
+            self.runtime_visible = self.visible;
+            self.runtime_enabled = self.enabled;
+            self.runtime_required = self.required;
+            self.runtime_invalid = self.invalid;
+        } else if is_reload {
+            self.visible = self.runtime_visible;
+            self.enabled = self.runtime_enabled;
+            self.required = self.runtime_required;
+            self.invalid = self.runtime_invalid;
+        } else {
+            self.runtime_visible = self.visible;
+            self.runtime_enabled = self.enabled;
+            self.runtime_required = self.required;
+            self.runtime_invalid = self.invalid;
+        }
         vm.with_cx_mut(|cx| {
             self.sync_slots(cx, !self.seeded && !is_reload);
             self.seeded = true;
@@ -237,10 +262,8 @@ impl KitField {
         let err_node = has_err.then(|| a11y_tree::NodeId::widget(self.error_label.widget_uid().0));
 
         if let Some(mut input) = self.input.borrow_mut::<KitTextInput>() {
-            if !self.placeholder.is_empty() {
-                input.empty_text = self.placeholder.clone();
-                input.inner.set_empty_text(cx, self.placeholder.clone());
-            }
+            input.empty_text = self.placeholder.clone();
+            input.inner.set_empty_text(cx, self.placeholder.clone());
             if seed_text && !self.text.is_empty() {
                 input.set_text_reset(cx, &self.text);
             }
@@ -277,7 +300,32 @@ impl KitField {
         }
     }
 
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn set_label(&mut self, cx: &mut Cx, label: &str) {
+        if self.label != label {
+            self.label = label.to_owned();
+            self.sync_slots(cx, false);
+            self.area.redraw(cx);
+        }
+    }
+
+    pub fn set_placeholder(&mut self, cx: &mut Cx, placeholder: &str) {
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder.to_owned();
+            self.sync_slots(cx, false);
+            self.area.redraw(cx);
+        }
+    }
+
+    pub fn required(&self) -> bool {
+        self.required
+    }
+
     pub fn set_required(&mut self, cx: &mut Cx, required: bool) {
+        self.runtime_required = required;
         if self.required != required {
             self.required = required;
             self.sync_slots(cx, false);
@@ -286,6 +334,7 @@ impl KitField {
     }
 
     pub fn set_invalid(&mut self, cx: &mut Cx, invalid: bool) {
+        self.runtime_invalid = invalid;
         if self.invalid != invalid {
             self.invalid = invalid;
             self.sync_slots(cx, false);
@@ -294,6 +343,7 @@ impl KitField {
     }
 
     pub fn set_enabled(&mut self, cx: &mut Cx, enabled: bool) {
+        self.runtime_enabled = enabled;
         if self.enabled != enabled {
             self.enabled = enabled;
             self.sync_slots(cx, false);
@@ -315,6 +365,10 @@ impl KitField {
 }
 
 impl Widget for KitField {
+    fn is_interactive(&self) -> bool {
+        false
+    }
+
     fn semantics(&self, _cx: &Cx, node: &mut a11y_tree::Node) {
         node.role = a11y_tree::Role::Group;
         if !self.label.is_empty() {
@@ -343,10 +397,10 @@ impl Widget for KitField {
         // Clicking the label row focuses the associated control, and restores
         // focus on release after TextInput's outside-click blur check runs.
         match event.hits(cx, self.label_area) {
-            Hit::FingerDown(_) => {
+            Hit::FingerDown(fe) if fe.is_primary_hit() => {
                 self.focus_control(cx);
             }
-            Hit::FingerUp(fe) if !fe.cancelled && fe.is_over => {
+            Hit::FingerUp(fe) if fe.is_primary_hit() && !fe.cancelled && fe.is_over => {
                 self.focus_control(cx);
             }
             _ => {}
@@ -447,10 +501,30 @@ impl KitFieldRef {
             .unwrap_or_default()
     }
 
+    pub fn set_label(&self, cx: &mut Cx, label: &str) {
+        if let Some(mut inner) = self.borrow_mut() {
+            inner.set_label(cx, label);
+        }
+    }
+
+    pub fn set_placeholder(&self, cx: &mut Cx, placeholder: &str) {
+        if let Some(mut inner) = self.borrow_mut() {
+            inner.set_placeholder(cx, placeholder);
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.borrow().is_some_and(|inner| inner.enabled())
+    }
+
     pub fn set_description(&self, cx: &mut Cx, description: &str) {
         if let Some(mut inner) = self.borrow_mut() {
             inner.set_description(cx, description);
         }
+    }
+
+    pub fn required(&self) -> bool {
+        self.borrow().is_some_and(|inner| inner.required())
     }
 
     pub fn set_required(&self, cx: &mut Cx, required: bool) {

@@ -1,5 +1,5 @@
 //! Flat shadcn/ui Base Button recipes. No parallel hit testing or action logic.
-use crate::makepad_widgets::*;
+use crate::{makepad_widgets::*, navigation};
 pub use makepad_kit_model::{ButtonMetrics, ButtonSize, ButtonVariant};
 
 const XS: ButtonMetrics = ButtonSize::ExtraSmall.metrics();
@@ -7,7 +7,15 @@ const SM: ButtonMetrics = ButtonSize::Small.metrics();
 const MD: ButtonMetrics = ButtonSize::Default.metrics();
 const LG: ButtonMetrics = ButtonSize::Large.metrics();
 
-script_mod! {
+pub fn script_mod(vm: &mut ScriptVm) -> ScriptValue {
+    let val = button_recipes::script_mod(vm);
+    navigation::record_button_template(vm);
+    val
+}
+
+mod button_recipes {
+    use super::*;
+    script_mod! {
     use mod.prelude.widgets_internal.*
     use mod.widgets.*
     let p = mod.kit.palette
@@ -65,8 +73,32 @@ script_mod! {
         padding: Inset{left: #(MD.padding_x as f64 + 1.) right: #(MD.padding_x as f64 + 1.)}
         spacing: 6
         align: Center
+        draw_icon +: {
+            color: p.primary_ink
+        }
         // Match the CSS one-pixel press transform while preserving hit bounds.
         animator +: {
+            disabled: {
+                default: @off
+                off: AnimatorState{
+                    from: {all: Forward{duration: 0.0}}
+                    apply: {
+                        draw_bg: {disabled: 0.0}
+                        draw_text: {disabled: 0.0}
+                        draw_icon: {opacity: 1.0}
+                        draw_icon_end: {opacity: 1.0}
+                    }
+                }
+                on: AnimatorState{
+                    from: {all: Forward{duration: 0.2}}
+                    apply: {
+                        draw_bg: {disabled: 1.0}
+                        draw_text: {disabled: 1.0}
+                        draw_icon: {opacity: 0.5}
+                        draw_icon_end: {opacity: 0.5}
+                    }
+                }
+            }
             hover: {
                 default: @off
                 off: AnimatorState{
@@ -271,14 +303,17 @@ script_mod! {
     mod.kit.KitButtonSecondary = mod.kit.KitButton{
         draw_bg +: {color: p.secondary color_hover: p.secondary_hover}
         draw_text +: {color: p.secondary_ink backdrop: p.secondary}
+        draw_icon +: {color: p.secondary_ink}
     }
     mod.kit.KitButtonOutline = mod.kit.KitButton{
         draw_bg +: {color: p.outline color_hover: p.outline_hover border_color: p.outline_stroke}
         draw_text +: {color: p.foreground backdrop: #0000}
+        draw_icon +: {color: p.foreground}
     }
     mod.kit.KitButtonGhost = mod.kit.KitButton{
         draw_bg +: {color: #0000 color_hover: p.ghost_hover}
         draw_text +: {color: p.foreground backdrop: #0000}
+        draw_icon +: {color: p.foreground}
     }
     mod.kit.KitButtonDestructive = mod.kit.KitButton{
         draw_bg +: {
@@ -293,10 +328,12 @@ script_mod! {
             tint_hover: p.destructive_hover.a
             backdrop: #0000
         }
+        draw_icon +: {color: p.destructive_ink}
     }
     mod.kit.KitButtonLink = mod.kit.KitButton{
         draw_bg +: {color: #0000 color_hover: #0000 underline: 1.0}
         draw_text +: {color: p.primary backdrop: #0000}
+        draw_icon +: {color: p.primary}
     }
     mod.kit.KitButtonXs = mod.kit.KitButton{
         height: #(XS.height as f64) padding: Inset{left: #(XS.padding_x as f64 + 1.) right: #(XS.padding_x as f64 + 1.)} spacing: 4
@@ -312,4 +349,5 @@ script_mod! {
         draw_text.font_scale: #(SM.font_px / SM.font_px.ceil())
     }
     mod.kit.KitButtonLg = mod.kit.KitButton{height: #(LG.height as f64)}
+    }
 }

@@ -35,6 +35,7 @@ script_mod! {
     mod.kit.KitIcon = set_type_default() do mod.kit.KitIconBase{
         width: Fit
         height: Fit
+        align: Center
         clip_x: false
         clip_y: false
         size: #(MD)
@@ -137,6 +138,17 @@ impl KitIcon {
         }
     }
 
+    pub fn a11y_name(&self) -> &str {
+        self.a11y_name.as_ref()
+    }
+
+    pub fn set_a11y_name(&mut self, cx: &mut Cx, name: &str) {
+        if self.a11y_name.as_ref() != name {
+            self.a11y_name.set(name);
+            self.draw_bg.redraw(cx);
+        }
+    }
+
     fn has_script_label(&self, cx: &Cx) -> bool {
         let Some(vm) = cx.script_vm.as_ref() else {
             return false;
@@ -213,7 +225,7 @@ impl Widget for KitIcon {
             height: Size::Fixed(side),
             ..self.icon_walk
         };
-        let has_svg = self.draw_icon.svg.is_some()
+        let has_svg = (self.draw_icon.svg.is_some() || self.draw_icon.svg_doc.is_some())
             && self.draw_icon.measure(cx.cx, fixed).is_some()
             && self
                 .draw_icon
@@ -229,5 +241,19 @@ impl Widget for KitIcon {
         }
         self.draw_bg.end(cx);
         DrawStep::done()
+    }
+}
+
+impl KitIconRef {
+    pub fn a11y_name(&self) -> String {
+        self.borrow()
+            .map(|i| i.a11y_name().to_owned())
+            .unwrap_or_default()
+    }
+
+    pub fn set_a11y_name(&self, cx: &mut Cx, name: &str) {
+        if let Some(mut i) = self.borrow_mut() {
+            i.set_a11y_name(cx, name);
+        }
     }
 }

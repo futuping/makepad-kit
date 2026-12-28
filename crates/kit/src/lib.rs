@@ -1146,7 +1146,34 @@ mod tests {
                 hook(&mut cx, &noop);
             }
 
-            // Open `dlg_select` popup menu inside the open `KitDialog`.
+            // Open `dlg_select` popup menu inside the open `KitDialog` and verify mouse-clicking
+            // an option commits cleanly despite `KitDialog`'s underlying scrim sweep lock!
+            let host = root.kit_host(&cx, ids!(host));
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Space, 0.07),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(dlg_sel.is_open(&cx));
+            let eu_row = host.open_menu_row_rect(1).expect("EU West row rect");
+            let eu_center = eu_row.pos + eu_row.size * 0.5;
+            let pick_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(eu_center, 0.08), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(eu_center, 0.09), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(dlg_sel.changed(&pick_actions).as_deref(), Some("eu-west"));
+            assert!(!dlg_sel.is_open(&cx));
+            assert!(
+                dlg.is_open(),
+                "picking an option inside modal Select must keep Dialog open"
+            );
+
+            // Re-open `dlg_select` popup menu inside the open `KitDialog` to test Escape unwinding.
             root.handle_event(&mut cx, &key_down(KeyCode::Space, 0.1), &mut Scope::empty());
             cx.redraw_id += 1;
             win.draw(&mut cx, &mut root, 2.0);
@@ -1205,6 +1232,478 @@ mod tests {
             assert!(
                 !under_btn.clicked(&click_actions),
                 "backdrop dismissal must never click through to underlying controls"
+            );
+        });
+    }
+
+    #[test]
+    fn dialog_with_field_and_stacked_modals_focuses_real_nav_stop_and_unwinds_one_level_per_escape()
+    {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 480 flow: Down padding: 16 spacing: 12
+                        // Declare both dialogs BEFORE `opener` to exercise declaration-order
+                        // independence for opener focus restoration and Escape unwinding.
+                        dlg_a := KitDialog{
+                            title: "Edit workspace"
+                            confirm_text: "Save"
+                            cancel_text: "Cancel"
+                            card +: {
+                                body +: {
+                                    sec_div := KitDivider{text: "General"}
+                                    ws_field := KitField{
+                                        label: "Workspace name"
+                                        required: true
+                                        placeholder: "Acme Studio"
+                                    }
+                                    tip_locked := KitTooltip{
+                                        text: "Locked action"
+                                        locked_btn := KitButton{
+                                            text: "Locked"
+                                            enabled: false
+                                        }
+                                    }
+                                    open_b := KitButtonOutline{
+                                        text: "Discard draft"
+                                    }
+                                }
+                            }
+                        }
+                        dlg_b := KitDialog{
+                            title: "Discard changes?"
+                            destructive: true
+                            confirm_text: "Discard"
+                            cancel_text: "Keep editing"
+                        }
+                        opener := KitButton{
+                            text: "Configure workspace"
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let opener_w = root.widget(&cx, ids!(opener));
+            let dlg_a = root.kit_dialog(&cx, ids!(dlg_a));
+            let dlg_b = root.kit_dialog(&cx, ids!(dlg_b));
+            let ws_field = root.kit_field(&cx, ids!(ws_field));
+            let open_b_w = root.widget(&cx, ids!(open_b));
+
+            // Focus opener and open `dlg_a` (calling `open` twice to prove idempotence).
+            cx.set_key_focus(opener_w.area());
+            settle_focus(&mut cx, &root);
+            dlg_a.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            settle_focus(&mut cx, &root);
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let field_input_area = ws_field.input().area();
+            assert_eq!(
+                cx.key_focus(),
+                field_input_area,
+                "initial modal focus must land on KitField's inner TextInput NavStop, never on KitDivider or KitField container"
+            );
+            // Calling `open` again while already open must not overwrite `opener_focus` with `field_input_area`.
+            dlg_a.open(&mut cx);
+
+            // Active IME preedit inside `ws_field` must prevent Escape from closing `dlg_a`.
+            let preedit = Event::TextInput(TextInputEvent {
+                input: "nihao".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            root.handle_event(&mut cx, &preedit, &mut Scope::empty());
+            assert!(ws_field.input().is_composing());
+            let ime_esc = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 0.1), &mut Scope::empty());
+                root.handle_event(cx, &key_up(KeyCode::Escape, 0.12), &mut Scope::empty());
+            });
+            assert!(
+                dlg_a.is_open() && !dlg_a.dismissed(&ime_esc),
+                "Escape during IME preedit must not dismiss enclosing KitDialog"
+            );
+
+            // Finalize composition, focus `open_b`, and open stacked `dlg_b` on top of `dlg_a`.
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ReturnKey, 0.15),
+                &mut Scope::empty(),
+            );
+            assert!(!ws_field.input().is_composing());
+            cx.set_key_focus(open_b_w.area());
+            settle_focus(&mut cx, &root);
+            dlg_b.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            settle_focus(&mut cx, &root);
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(dlg_a.is_open() && dlg_b.is_open());
+
+            // Escape #1: closes ONLY topmost `dlg_b`, keeping `dlg_a` open and restoring `open_b`.
+            let esc_top = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 0.2), &mut Scope::empty());
+                root.handle_event(cx, &key_up(KeyCode::Escape, 0.22), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(
+                !dlg_b.is_open(),
+                "topmost dialog must close on first Escape"
+            );
+            assert!(dlg_b.dismissed(&esc_top));
+            assert!(
+                dlg_a.is_open() && !dlg_a.dismissed(&esc_top),
+                "underlying dialog must remain open when topmost dialog unwinds"
+            );
+            assert_eq!(cx.key_focus(), open_b_w.area());
+
+            // Escape #2: closes `dlg_a` and restores focus to `opener` despite `dlg_a` preceding `opener`.
+            let esc_base = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 0.3), &mut Scope::empty());
+                root.handle_event(cx, &key_up(KeyCode::Escape, 0.32), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert!(!dlg_a.is_open());
+            assert!(dlg_a.dismissed(&esc_base));
+            assert_eq!(
+                cx.key_focus(),
+                opener_w.area(),
+                "opener focus must restore reliably even when dialog precedes opener in DSL"
+            );
+
+            // Hiding an open stacked dialog via `set_visible(false)` must cleanly release its
+            // modal lock/stack entry so the underlying dialog still unwinds on Escape!
+            dlg_a.open(&mut cx);
+            dlg_b.open(&mut cx);
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(dlg_a.is_open() && dlg_b.is_open());
+            root.widget(&cx, ids!(dlg_b)).set_visible(&mut cx, false);
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!dlg_b.is_open() && dlg_a.is_open());
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 0.4),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 0.42), &mut Scope::empty());
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                !dlg_a.is_open(),
+                "underlying dialog must remain Escape-dismissable after stacked dialog hides"
+            );
+        });
+    }
+
+    #[test]
+    fn theme_reload_preserves_runtime_flags_and_kit_button_navigation_recognition() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+            let build_script = |vm: &mut ScriptVm| {
+                script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 480 flow: Down spacing: 8 padding: 12
+                        btn := KitButton{text: "Save"}
+                        ib := KitIconButtonOutline{a11y_name: "Edit" draw_icon.svg: mod.kit.icons.settings}
+                        inp := KitTextInput{empty_text: "Token"}
+                        fld := KitField{label: "Slug" placeholder: "acme"}
+                        cb := KitCheckBox{text: "Audit"}
+                        sw := KitSwitch{text: "Backups"}
+                        sel := KitSelect{
+                            a11y_name: "Region"
+                            option_ids: ["us-east", "eu-west"]
+                            options: ["US East", "EU West"]
+                            selected_id: "us-east"
+                        }
+                        tip := KitTooltip{
+                            text: "Helpful hint"
+                            placement: KitTooltipSide.Top
+                            tip_btn := KitButtonOutline{text: "Anchor"}
+                        }
+                        dlg := KitDialog{
+                            title: "Confirm"
+                            confirm_text: "Apply"
+                        }
+                        host := KitHost{}
+                    }
+                })
+            };
+            let mut root = cx.with_vm(|vm| {
+                let val = build_script(vm);
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // Mutate imperative runtime flags across every v0.1 component.
+            root.button(&cx, ids!(btn)).set_enabled(&mut cx, false);
+            let inp = root.kit_text_input(&cx, ids!(inp));
+            inp.set_text(&mut cx, "sec_01");
+            inp.set_invalid(&mut cx, true);
+            inp.set_read_only(&mut cx, true);
+            inp.set_enabled(&mut cx, false);
+
+            let fld = root.kit_field(&cx, ids!(fld));
+            fld.set_text(&mut cx, "bad slug");
+            fld.set_required(&mut cx, true);
+            fld.set_error(&mut cx, "Lowercase letters and hyphens only.");
+            fld.set_enabled(&mut cx, false);
+
+            let cb = root.kit_check_box(&cx, ids!(cb));
+            cb.set_state(&mut cx, CheckBoxState::Mixed);
+            cb.set_invalid(&mut cx, true);
+            cb.set_enabled(&mut cx, false);
+
+            let sw = root.kit_switch(&cx, ids!(sw));
+            sw.set_checked(&mut cx, true);
+            sw.set_enabled(&mut cx, false);
+
+            let sel = root.kit_select(&cx, ids!(sel));
+            assert!(sel.set_selected_id(&mut cx, "eu-west"));
+            sel.set_invalid(&mut cx, true);
+            sel.set_enabled(&mut cx, false);
+
+            let tip = root.kit_tooltip(&cx, ids!(tip));
+            tip.set_placement(&mut cx, TooltipPlacement::Right);
+
+            let dlg = root.kit_dialog(&cx, ids!(dlg));
+            dlg.set_destructive(&mut cx, true);
+            dlg.set_dismissable(&mut cx, false);
+
+            // Simulate theme switch (`Light` -> `Dark`) + `script_mod` re-registration + `Apply::Rebake`.
+            set_base_theme(&mut cx, BaseTheme::Dark);
+            cx.with_vm(|vm| {
+                vm.with_reload(|vm| {
+                    makepad_widgets::script_mod(vm);
+                    super::script_mod(vm);
+                    let reloaded_val = build_script(vm);
+                    root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                });
+            });
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // Verify KitButton / KitIconButton prototype recognition AND runtime states survived!
+            let btn_w = root.widget(&cx, ids!(btn));
+            let ib_w = root.widget(&cx, ids!(ib));
+            assert!(navigation::is_kit(&cx, &btn_w));
+            assert!(navigation::is_kit(&cx, &ib_w));
+            assert!(navigation::is_unavailable_kit(&cx, &btn_w));
+
+            assert_eq!(inp.text(), "sec_01");
+            assert!(inp.invalid());
+            assert!(inp.is_read_only());
+            assert!(!inp.enabled());
+
+            assert_eq!(fld.text(), "bad slug");
+            assert!(fld.required());
+            assert_eq!(fld.error(), "Lowercase letters and hyphens only.");
+            assert!(!fld.enabled());
+
+            assert_eq!(cb.state(), CheckBoxState::Mixed);
+            assert!(cb.invalid());
+            assert!(!cb.enabled());
+
+            assert!(sw.checked());
+            assert!(!sw.enabled());
+
+            assert_eq!(sel.selected_id().as_deref(), Some("eu-west"));
+            assert!(sel.invalid());
+            assert!(!sel.enabled());
+
+            assert_eq!(tip.placement(), TooltipPlacement::Right);
+            assert!(root
+                .widget(&cx, ids!(dlg))
+                .borrow::<KitDialog>()
+                .is_some_and(|d| d.destructive && !d.dismissable));
+        });
+    }
+
+    #[test]
+    fn tall_select_menu_clips_and_scrolls_and_grandfathered_rollback_stays_echo_free() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 260.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 260 flow: Down padding: 16
+                        sel := KitSelect{
+                            a11y_name: "Zone"
+                            selected_id: "legacy-v1"
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            let sel = root.kit_select(&cx, ids!(sel));
+            let host = root.kit_host(&cx, ids!(host));
+            let mut opts = vec![SelectOption::disabled(
+                "legacy-v1",
+                "Legacy v1 (Deprecated)",
+            )];
+            for i in 1..20 {
+                opts.push(SelectOption::new(
+                    format!("zone-{i:02}"),
+                    format!("Availability Zone {i:02}"),
+                ));
+            }
+            sel.set_options(&mut cx, opts);
+            assert!(sel.restore_selected_id(&mut cx, "legacy-v1"));
+            win.draw(&mut cx, &mut root, 2.0);
+
+            assert_eq!(sel.selected_id().as_deref(), Some("legacy-v1"));
+            assert_eq!(
+                sel.selected_label().as_deref(),
+                Some("Legacy v1 (Deprecated)")
+            );
+
+            // Open tall menu inside 260px-tall viewport: popup must clamp inside [4..256].
+            sel.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            root.handle_event(&mut cx, &key_down(KeyCode::Space, 0.1), &mut Scope::empty());
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let popup = host.open_menu_rect().expect("open menu rect");
+            assert!(
+                popup.pos.y >= 4.0 && popup.pos.y + popup.size.y <= 256.5,
+                "tall menu overflowed 260px viewport: {popup:?}"
+            );
+            assert!(host.open_menu_row_rect(1).is_some());
+            assert!(
+                host.open_menu_row_rect(19).is_none(),
+                "off-screen bottom row must not report clickable rect before scrolling"
+            );
+
+            // Jump to the last enabled option via `End` -> auto-scroll brings row 19 into view.
+            root.handle_event(&mut cx, &key_down(KeyCode::End, 0.15), &mut Scope::empty());
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                host.open_menu_row_rect(19).is_some(),
+                "End key must auto-scroll last option into view"
+            );
+            assert!(
+                host.open_menu_row_rect(0).is_none(),
+                "top row must scroll out of clipped viewport"
+            );
+
+            let commit_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.2), &mut Scope::empty());
+            });
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(sel.changed(&commit_actions).as_deref(), Some("zone-19"));
+
+            // Re-open and re-pick the already-selected `"zone-19"` -> no spurious Changed action.
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Space, 0.25),
+                &mut Scope::empty(),
+            );
+            win.draw(&mut cx, &mut root, 2.0);
+            let same_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.3), &mut Scope::empty());
+            });
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(
+                sel.changed(&same_actions),
+                None,
+                "re-picking the current option must not emit spurious Changed"
+            );
+
+            // Normal `set_selected_id` rejects disabled `"legacy-v1"`, while `restore_selected_id`
+            // restores the grandfathered business value cleanly with zero echo actions.
+            assert!(!sel.set_selected_id(&mut cx, "legacy-v1"));
+            assert_eq!(sel.selected_id().as_deref(), Some("zone-19"));
+            let rollback_actions = cx.capture_actions(|cx| {
+                assert!(sel.restore_selected_id(cx, "legacy-v1"));
+            });
+            assert_eq!(sel.changed(&rollback_actions), None);
+            assert_eq!(sel.selected_id().as_deref(), Some("legacy-v1"));
+            assert!(!sel.restore_selected_id(&mut cx, "nonexistent-id"));
+        });
+    }
+
+    #[test]
+    fn long_tooltip_wraps_within_max_width_and_pointer_click_does_not_stick_focus_tooltip() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 320.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 640 height: 320 flow: Down padding: 48
+                        tip := KitTooltip{
+                            text: "Enabling cross-region replication synchronizes snapshots across all standby zones（包含长中英文混合提示自动折行验证）。"
+                            placement: KitTooltipSide.Bottom
+                            sw := KitSwitch{text: "Cross-region replication"}
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+            let sw = root.kit_switch(&cx, ids!(sw));
+            let sw_w = root.widget(&cx, ids!(sw));
+            let host = root.kit_host(&cx, ids!(host));
+            let center = sw_w.area().rect(&cx).pos + dvec2(12.0, 9.0);
+
+            // Hover reveals multi-line wrapped bubble clamped to 260px max width.
+            root.handle_event(&mut cx, &mouse_move(center, 0.1), &mut Scope::empty());
+            win.draw(&mut cx, &mut root, 2.0);
+            let (_, bubble, _) = host.active_tooltip().expect("hovered tooltip");
+            assert!(
+                bubble.size.x <= 260.5 && bubble.size.y >= 38.0,
+                "expected wrapped multi-line tooltip within 260px width, got {bubble:?}"
+            );
+
+            // Pointer click toggles switch and promotes focus, then moving pointer away must NOT leave a stuck focus tooltip.
+            root.handle_event(&mut cx, &mouse_down(center, 0.2), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_up(center, 0.22), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            assert!(sw.checked());
+            assert_eq!(cx.key_focus(), sw_w.area());
+
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(500.0, 260.0), 0.3),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                host.active_tooltip().is_none(),
+                "pointer click must not leave a stuck focus tooltip after pointer moves away"
             );
         });
     }

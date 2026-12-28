@@ -3,7 +3,8 @@
 //! navigation pass, so Window still owns traversal, scroll targets and traps.
 use crate::{
     components::{
-        check_box::KitCheckBox, select::KitSelect, switch::KitSwitch, text_input::KitTextInput,
+        check_box::KitCheckBox, field::KitField, select::KitSelect, switch::KitSwitch,
+        text_input::KitTextInput,
     },
     makepad_widgets::{
         makepad_draw::nav::{CxNavTreeRc, NavItem},
@@ -17,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 struct TabFilter {
     masked: Vec<(DrawListId, usize, Area)>,
     focused: WidgetWeakRef,
+    button_templates: HashSet<(usize, ScriptObject)>,
 }
 
 /// Script registration repeats on theme changes. Install once per Cx.
@@ -27,10 +29,32 @@ pub(crate) fn install(cx: &mut Cx) {
     }
 }
 
+/// Records the current `mod.kit.KitButton` prototype object so dynamically instantiated
+/// `KitButton` / `KitIconButton` instances retain Kit recognition across theme reloads.
+pub(crate) fn record_button_template(vm: &mut ScriptVm) {
+    let key = vm.heap().heap_key();
+    let kit = vm.heap().module(live_id!(kit));
+    let template = (kit != ScriptObject::ZERO)
+        .then(|| {
+            vm.heap()
+                .value(kit, live_id!(KitButton).into(), NoTrap)
+                .as_object()
+        })
+        .flatten();
+    if let Some(obj) = template.filter(|&o| o != ScriptObject::ZERO) {
+        let cx = vm.cx_mut();
+        install(cx);
+        cx.get_global::<TabFilter>()
+            .button_templates
+            .insert((key, obj));
+    }
+}
+
 // Both native and Kit controls have the concrete type Button. Use the script
 // prototype chain rather than a label, path, or application-specific ID.
 pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
     if item.borrow::<KitTextInput>().is_some()
+        || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
         || item.borrow::<KitSelect>().is_some()
@@ -41,22 +65,25 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
         return false;
     };
     let heap = vm.heap_ref();
-    if item.script_source_heap_key() != heap.heap_key() {
+    let heap_key = heap.heap_key();
+    if item.script_source_heap_key() != heap_key {
         return false;
     }
-    let kit = heap.module(live_id!(kit));
-    if kit == ScriptObject::ZERO {
-        return false;
-    }
-    let Some(template) = heap
-        .value(kit, live_id!(KitButton).into(), NoTrap)
-        .as_object()
-    else {
-        return false;
+    let live_template = {
+        let kit = heap.module(live_id!(kit));
+        (kit != ScriptObject::ZERO)
+            .then(|| {
+                heap.value(kit, live_id!(KitButton).into(), NoTrap)
+                    .as_object()
+            })
+            .flatten()
     };
+    let recorded = cx.get_global_ref::<TabFilter>();
     let mut source = item.script_source();
     while source != ScriptObject::ZERO {
-        if source == template {
+        if Some(source) == live_template
+            || recorded.is_some_and(|tf| tf.button_templates.contains(&(heap_key, source)))
+        {
             return true;
         }
         let Some(parent) = heap.proto(source).as_object() else {
@@ -67,13 +94,21 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
     false
 }
 
+#[cfg(test)]
 pub(crate) fn is_unavailable_kit(cx: &Cx, item: &WidgetRef) -> bool {
     unavailable_kit_area(cx, item).is_some()
+}
+
+pub(crate) fn unavailable_area_for(cx: &Cx, item: &WidgetRef) -> Option<Area> {
+    unavailable_kit_area(cx, item)
 }
 
 fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     if let Some(input) = item.borrow::<KitTextInput>() {
         return (!input.enabled()).then(|| input.area());
+    }
+    if let Some(field) = item.borrow::<KitField>() {
+        return (!field.enabled()).then(|| field.input().area());
     }
     if let Some(cb) = item.borrow::<KitCheckBox>() {
         return (!cb.enabled()).then(|| cb.area());
