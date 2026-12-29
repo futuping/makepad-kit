@@ -141,6 +141,10 @@ script_mod! {
             text_style: theme.font_code{
                 font_size: 9.75
                 line_spacing: 1.45
+                font_family: FontFamily{
+                    latin := FontMember{res: crate_resource("makepad_widgets:resources/LiberationMono-Regular.ttf") asc: 0.0 desc: 0.0}
+                    symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
+                }
             }
         }
     }

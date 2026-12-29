@@ -110,11 +110,13 @@ mod fonts {
         mod.kit.regular = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-Regular.ttf")}
+                symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
             }
         }
         mod.kit.medium = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-Medium.ttf")}
+                symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 500.0}
             }
         }
         // Four horizontal phases per coverage texel. Used only by KitButton's mask shader.
@@ -126,6 +128,7 @@ mod fonts {
         mod.kit.semibold = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-SemiBold.ttf")}
+                symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 600.0}
             }
         }
     }

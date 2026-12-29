@@ -19,8 +19,9 @@ name = "makepad-kit-settings"
 path = "src/bin/makepad-kit-settings.rs"
 
 [features]
-default = ["forms"]
+default = ["forms", "overlays"]
 forms = ["makepad-kit/forms"]
+overlays = ["makepad-kit/overlays"]
 
 [dependencies]
 makepad-kit.workspace = true

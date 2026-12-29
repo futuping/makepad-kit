@@ -91,6 +91,20 @@ pub mod prelude {
             TooltipMetrics, TooltipPlacement,
         },
     };
+    #[cfg(feature = "overlays")]
+    pub use crate::components::{
+        context_menu::{
+            ContextMenuActivateOutcome, ContextMenuEntry, ContextMenuEscapeOutcome,
+            ContextMenuLevel, ContextMenuMetrics, ContextMenuSession, KitContextMenu,
+            KitContextMenuAction, KitContextMenuRef, KitContextMenuWidgetExt,
+            KitContextMenuWidgetRefExt,
+        },
+        popover::{
+            KitPopover, KitPopoverAction, KitPopoverPlacement, KitPopoverRef, KitPopoverWidgetExt,
+            KitPopoverWidgetRefExt, OverlayAlign, OverlayCloseReason, OverlayPlacement,
+            OverlaySide, PopoverMetrics,
+        },
+    };
     #[cfg(feature = "forms")]
     pub use crate::components::{
         number_input::{
@@ -148,6 +162,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::select::script_mod(vm);
     components::tooltip::script_mod(vm);
     components::dialog::script_mod(vm);
+    #[cfg(feature = "overlays")]
+    {
+        components::popover::script_mod(vm);
+        components::context_menu::script_mod(vm);
+    }
     components::host::script_mod(vm);
 }
 
@@ -3434,6 +3453,683 @@ mod tests {
             assert!(rg.invalid());
             assert_eq!(sl.value(), 100.0);
             assert!(sl.invalid());
+        });
+    }
+
+    #[cfg(feature = "overlays")]
+    #[test]
+    fn popover_four_corners_scroll_resize_unmount_focus_restore_and_click_away_non_penetration() {
+        fn build_popover_script(vm: &mut ScriptVm) -> ScriptValue {
+            script_eval!(vm, {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+                View{
+                    width: Fill height: Fill flow: Down padding: 4 spacing: 6
+                    trap_before := KitButtonSecondary{ text: "Trap Before" }
+
+                    scroll_box := View{
+                        width: Fill height: 220 flow: Down padding: 2 spacing: 12
+                        clip_x: true clip_y: true
+                        scroll_bars: ScrollBars{ show_scroll_x: false show_scroll_y: true }
+
+                        View{
+                            width: Fill height: 34 flow: Right spacing: 8
+                            tl_pop := KitPopover{
+                                title: "Top-left quota"
+                                description: "Flips Top -> Bottom near top edge."
+                                placement: KitPopoverPlacement.TopStart
+                                tl_btn := KitButtonOutline{ text: "TL Trigger" }
+                                panel +: {
+                                    body +: {
+                                        tl_disabled := KitButton{ text: "Locked" enabled: false }
+                                        tl_field := KitField{ label: "Limit" text: "64" }
+                                        tl_apply := KitButtonSm{ text: "Apply" }
+                                    }
+                                }
+                            }
+                            View{ width: Fill height: 1 }
+                            tr_pop := KitPopover{
+                                title: "Top-right info"
+                                placement: KitPopoverPlacement.RightStart
+                                tr_btn := KitButtonOutline{ text: "TR Trigger" }
+                                panel +: {
+                                    body +: {
+                                        tr_ok := KitButtonSm{ text: "Acknowledge" }
+                                    }
+                                }
+                            }
+                        }
+
+                        View{ width: Fill height: 110 }
+
+                        ephemeral_wrap := View{
+                            width: Fill height: 34 flow: Right spacing: 8
+                            bl_pop := KitPopover{
+                                title: "Bottom-left filter"
+                                placement: KitPopoverPlacement.BottomStart
+                                bl_btn := KitButtonOutline{ text: "BL Trigger" }
+                                panel +: {
+                                    body +: {
+                                        bl_input := KitTextInput{ width: Fill text: "alpha" }
+                                    }
+                                }
+                            }
+                            View{ width: Fill height: 1 }
+                            br_pop := KitPopover{
+                                title: "Bottom-right filter"
+                                placement: KitPopoverPlacement.BottomEnd
+                                br_btn := KitButtonOutline{ text: "BR Trigger" }
+                                panel +: {
+                                    body +: {
+                                        br_btn_in := KitButtonSm{ text: "Reset" }
+                                    }
+                                }
+                            }
+                        }
+
+                        View{ width: Fill height: 360 }
+                    }
+
+                    View{ width: Fill height: Fill }
+                    bottom_edge_pop := KitPopover{
+                        title: "Pinned bottom edge"
+                        placement: KitPopoverPlacement.BottomCenter
+                        bottom_edge_btn := KitButtonOutline{ text: "Bottom Edge" }
+                        panel +: {
+                            body +: {
+                                bottom_inner_btn := KitButtonSm{ text: "Inside Bottom" }
+                            }
+                        }
+                    }
+                    trap_after := KitButtonSecondary{ text: "Trap After" }
+                    host := KitHost{}
+                }
+            })
+        }
+
+        let mut cx = fresh_test_cx();
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_popover_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+        win.draw(&mut cx, &mut root, 2.0);
+
+        let tl_pop = root.kit_popover(&cx, ids!(tl_pop));
+        let tr_pop = root.kit_popover(&cx, ids!(tr_pop));
+        let bl_pop = root.kit_popover(&cx, ids!(bl_pop));
+        let bottom_edge_pop = root.kit_popover(&cx, ids!(bottom_edge_pop));
+        let tl_btn_w = root.widget(&cx, ids!(tl_btn));
+        let tl_field = root.kit_field(&cx, ids!(tl_field));
+        let trap_before = root.button(&cx, ids!(trap_before));
+        let trap_before_w = root.widget(&cx, ids!(trap_before));
+        let trap_after = root.button(&cx, ids!(trap_after));
+        let trap_after_w = root.widget(&cx, ids!(trap_after));
+
+        // 1. Keyboard open on `tl_btn` flips TopStart -> Bottom, enters first real enabled NavStop
+        //    (`tl_field.input()`, skipping `tl_disabled` AND `tl_field` container!), and `Escape`
+        //    restores focus to `tl_btn`.
+        navigation::set_keyboard_modality(&mut cx, true);
+        cx.set_key_focus(tl_btn_w.area());
+        settle_focus(&mut cx, &root);
+        let open_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 1.0), &mut Scope::empty());
+            root.handle_event(cx, &key_up(KeyCode::ReturnKey, 1.02), &mut Scope::empty());
+        });
+        assert!(tl_pop.opened(&open_acts));
+        assert!(tl_pop.is_open());
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        settle_focus(&mut cx, &root);
+        assert_eq!(tl_pop.resolved_side(), Some(OverlaySide::Bottom));
+        assert_eq!(
+            cx.key_focus(),
+            tl_field.input().area(),
+            "initial popover focus must skip disabled buttons and non-interactive KitField wrappers"
+        );
+
+        // Settle 100ms animation and confirm zero continuous idle redraws!
+        let nf1 = next_frame_event(&mut cx, 1, 1.05);
+        root.handle_event(&mut cx, &nf1, &mut Scope::empty());
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let nf2 = next_frame_event(&mut cx, 2, 1.25);
+        root.handle_event(&mut cx, &nf2, &mut Scope::empty());
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let _ = std::mem::take(&mut cx.new_draw_event);
+        let nf3 = next_frame_event(&mut cx, 3, 1.40);
+        root.handle_event(&mut cx, &nf3, &mut Scope::empty());
+        assert!(
+            !cx.new_draw_event.will_redraw(),
+            "settled open KitPopover must produce zero continuous redraws"
+        );
+
+        // Escape closes popover and restores focus straight back to `tl_btn`.
+        let esc_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::Escape, 1.5), &mut Scope::empty());
+            root.handle_event(cx, &key_up(KeyCode::Escape, 1.52), &mut Scope::empty());
+        });
+        settle_focus(&mut cx, &root);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(tl_pop.closed(&esc_acts), Some(OverlayCloseReason::Escape));
+        assert!(!tl_pop.is_open());
+        assert_eq!(cx.key_focus(), tl_btn_w.area());
+
+        // 2. Right-edge (`tr_pop`) flips RightStart -> Left, and bottom-edge (`bottom_edge_pop`) flips Bottom -> Top.
+        tr_pop.open(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(tr_pop.resolved_side(), Some(OverlaySide::Left));
+        let tr_panel = tr_pop.panel_rect().expect("tr panel rect");
+        assert!(tr_panel.pos.x >= 6.0 && tr_panel.pos.x + tr_panel.size.x <= 634.0);
+        tr_pop.close(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        bottom_edge_pop.open(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(bottom_edge_pop.resolved_side(), Some(OverlaySide::Top));
+
+        // 3. Outside click non-penetration (both `trap_before` and `trap_after`!) + next click lands normally.
+        let before_pt = trap_before_w.area().rect(&cx).pos + dvec2(20.0, 10.0);
+        let click1_down = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(before_pt, 2.0), &mut Scope::empty());
+        });
+        let click1_up = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_up(before_pt, 2.04), &mut Scope::empty());
+        });
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(
+            bottom_edge_pop.closed(&click1_down),
+            Some(OverlayCloseReason::OutsidePointer)
+        );
+        assert!(
+            !trap_before.pressed(&click1_down)
+                && !trap_before.clicked(&click1_down)
+                && !trap_before.clicked(&click1_up),
+            "dismissing outside press must never penetrate underlying buttons declared before popover"
+        );
+        assert!(
+            cx.sweep_lock_area().is_none(),
+            "sweep_lock must release on MouseUp"
+        );
+
+        // Next independent click on `trap_before` MUST hit normally!
+        let click2_down = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(before_pt, 2.2), &mut Scope::empty());
+        });
+        let click2_up = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_up(before_pt, 2.24), &mut Scope::empty());
+        });
+        assert!(trap_before.pressed(&click2_down));
+        assert!(
+            trap_before.clicked(&click2_up),
+            "next click after popover dismissal must not be swallowed"
+        );
+
+        // Repeat outside-click test against `trap_after` (declared AFTER popover in tree!).
+        bottom_edge_pop.open(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let after_pt = trap_after_w.area().rect(&cx).pos + dvec2(20.0, 10.0);
+        let click3_down = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(after_pt, 2.4), &mut Scope::empty());
+        });
+        let click3_up = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_up(after_pt, 2.44), &mut Scope::empty());
+        });
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(
+            bottom_edge_pop.closed(&click3_down),
+            Some(OverlayCloseReason::OutsidePointer)
+        );
+        assert!(
+            !trap_after.pressed(&click3_down)
+                && !trap_after.clicked(&click3_down)
+                && !trap_after.clicked(&click3_up),
+            "dismissing outside press must never penetrate sibling buttons declared after popover"
+        );
+
+        // 4. Shrinking window while `bl_pop` is open clamps panel inside shrunken viewport;
+        //    scrolling follows anchor and auto-closes when scrolled completely out of view!
+        bl_pop.open(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let initial_panel = bl_pop.panel_rect().expect("bl initial panel");
+
+        win.size = dvec2(260.0, 360.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let shrunk_panel = bl_pop.panel_rect().expect("bl shrunk panel");
+        assert!(
+            shrunk_panel.size.x <= 248.5,
+            "shrunk window must clamp popover width inside viewport margins: {shrunk_panel:?}"
+        );
+        win.size = dvec2(640.0, 480.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        // Scroll partially (`40px`): popover stays open and follows shifted anchor!
+        root.widget(&cx, ids!(scroll_box))
+            .set_scroll_pos(&mut cx, dvec2(0.0, 40.0));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let nf10 = next_frame_event(&mut cx, 10, 3.0);
+        root.handle_event(&mut cx, &nf10, &mut Scope::empty());
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(
+            bl_pop.is_open(),
+            "partially scrolled anchor must keep popover open"
+        );
+        let followed_panel = bl_pop.panel_rect().expect("bl followed panel");
+        assert!(
+            (followed_panel.pos.y - initial_panel.pos.y).abs() > 10.0,
+            "popover must follow scrolling anchor: before={initial_panel:?}, after={followed_panel:?}"
+        );
+
+        // Scroll completely out of `scroll_box` (`280px`): auto-closes with `AnchorScrolledOut`!
+        root.widget(&cx, ids!(scroll_box))
+            .set_scroll_pos(&mut cx, dvec2(0.0, 280.0));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let nf11 = next_frame_event(&mut cx, 11, 3.2);
+        let scroll_out_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &nf11, &mut Scope::empty());
+        });
+        assert_eq!(
+            bl_pop.closed(&scroll_out_acts),
+            Some(OverlayCloseReason::AnchorScrolledOut)
+        );
+        assert!(!bl_pop.is_open());
+        assert!(cx.sweep_lock_area().is_none());
+
+        // 5. Scroll back, re-open `bl_pop`, verify theme reload preserves `is_open`, then hide
+        //    ancestor `ephemeral_wrap` -> `KitHost` watchdog closes with `AnchorUnmounted` & unlocks!
+        root.widget(&cx, ids!(scroll_box))
+            .set_scroll_pos(&mut cx, dvec2(0.0, 0.0));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        bl_pop.open(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(bl_pop.is_open());
+
+        for theme in [BaseTheme::Dark, BaseTheme::Light] {
+            set_base_theme(&mut cx, theme);
+            cx.with_vm(|vm| {
+                vm.with_reload(|vm| {
+                    makepad_widgets::script_mod(vm);
+                    super::script_mod(vm);
+                    let reloaded_val = build_popover_script(vm);
+                    root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                });
+            });
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+        }
+        assert!(
+            bl_pop.is_open(),
+            "theme reload must preserve open KitPopover"
+        );
+
+        root.widget(&cx, ids!(ephemeral_wrap))
+            .set_visible(&mut cx, false);
+        let unmount_acts = cx.capture_actions(|cx| {
+            cx.redraw_id += 1;
+            win.draw(cx, &mut root, 2.0);
+        });
+        assert_eq!(
+            bl_pop.closed(&unmount_acts),
+            Some(OverlayCloseReason::AnchorUnmounted)
+        );
+        assert!(!bl_pop.is_open());
+        assert!(
+            cx.sweep_lock_area().is_none(),
+            "ancestor unmount must release popover sweep_lock cleanly"
+        );
+    }
+
+    #[cfg(feature = "overlays")]
+    #[test]
+    fn context_menu_submenu_arrows_escape_stack_target_switch_and_single_invoke() {
+        fn secondary_down(abs: DVec2, time: f64) -> Event {
+            Event::MouseDown(MouseDownEvent {
+                abs,
+                button: MouseButton::SECONDARY,
+                window_id: WindowId(0, 1),
+                modifiers: KeyModifiers::default(),
+                handled: Cell::new(Area::Empty),
+                time,
+            })
+        }
+
+        fn secondary_up(abs: DVec2, time: f64) -> Event {
+            Event::MouseUp(MouseUpEvent {
+                abs,
+                button: MouseButton::SECONDARY,
+                window_id: WindowId(0, 1),
+                modifiers: KeyModifiers::default(),
+                time,
+            })
+        }
+
+        fn build_menu_entries() -> Vec<ContextMenuEntry> {
+            vec![
+                ContextMenuEntry::section_label("Workspace row"),
+                ContextMenuEntry::command("inspect", "Inspect quota").with_shortcut("⌘I"),
+                ContextMenuEntry::command("archive-locked", "Archive (locked)").disabled(),
+                ContextMenuEntry::separator(),
+                ContextMenuEntry::submenu(
+                    "share",
+                    "Share with team",
+                    vec![
+                        ContextMenuEntry::command("copy-link", "Copy invite link"),
+                        ContextMenuEntry::separator(),
+                        ContextMenuEntry::command("scim-locked", "SCIM sync").disabled(),
+                        ContextMenuEntry::submenu(
+                            "export",
+                            "Export snapshot",
+                            vec![
+                                ContextMenuEntry::command("export-json", "Export JSON"),
+                                ContextMenuEntry::command("export-csv", "Export CSV"),
+                            ],
+                        ),
+                    ],
+                ),
+                ContextMenuEntry::separator(),
+                ContextMenuEntry::command("delete", "Delete project").destructive(),
+            ]
+        }
+
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(720.0, 500.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 720 height: 500 flow: Down padding: 16 spacing: 14
+                        View{
+                            width: Fill height: Fit flow: Right spacing: 120
+                            ctx_a := KitContextMenu{
+                                target_id: "proj-alpha"
+                                focusable_trigger: true
+                                a11y_name: "Project Alpha actions"
+                                card_a := RoundedView{
+                                    width: 240 height: 48 align: Center
+                                    KitLabel{ text: "Project Alpha" }
+                                }
+                            }
+                            ctx_b := KitContextMenu{
+                                target_id: "proj-beta"
+                                focusable_trigger: true
+                                a11y_name: "Project Beta actions"
+                                card_b := RoundedView{
+                                    width: 240 height: 48 align: Center
+                                    KitLabel{ text: "Project Beta" }
+                                }
+                            }
+                        }
+                        outer_dialog := KitDialog{
+                            title: "Nested menu modal"
+                            confirm_text: "OK"
+                            cancel_text: "Cancel"
+                            card +: {
+                                body +: {
+                                    dlg_pop := KitPopover{
+                                        title: "Popover inside Dialog"
+                                        dlg_pop_btn := KitButtonOutline{ text: "Open inner popover" }
+                                        panel +: {
+                                            body +: {
+                                                dlg_ctx := KitContextMenu{
+                                                    target_id: "modal-item"
+                                                    focusable_trigger: true
+                                                    a11y_name: "Modal item actions"
+                                                    RoundedView{
+                                                        width: 220 height: 36 align: Center
+                                                        KitLabel{ text: "Right-click or Shift+F10" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            let ctx_a = root.kit_context_menu(&cx, ids!(ctx_a));
+            let ctx_b = root.kit_context_menu(&cx, ids!(ctx_b));
+            let dlg_ctx = root.kit_context_menu(&cx, ids!(dlg_ctx));
+            let host = root.kit_host(&cx, ids!(host));
+            ctx_a.set_entries(&mut cx, build_menu_entries());
+            ctx_b.set_entries(&mut cx, build_menu_entries());
+            dlg_ctx.set_entries(&mut cx, build_menu_entries());
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // 1. Right-click `ctx_a`, then right-click directly onto `ctx_b` without closing first:
+            //    immediately retargets to `"proj-beta"` and NEVER reuses `"proj-alpha"`!
+            let pt_a = root.widget(&cx, ids!(ctx_a)).area().rect(&cx).pos + dvec2(40.0, 20.0);
+            let pt_b = root.widget(&cx, ids!(ctx_b)).area().rect(&cx).pos + dvec2(40.0, 20.0);
+            let open_a_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &secondary_down(pt_a, 1.0), &mut Scope::empty());
+                root.handle_event(cx, &secondary_up(pt_a, 1.02), &mut Scope::empty());
+            });
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(ctx_a.opened(&open_a_acts).as_deref(), Some("proj-alpha"));
+            assert!(host.has_open_context_menu(&cx));
+
+            let retarget_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &secondary_down(pt_b, 1.1), &mut Scope::empty());
+                root.handle_event(cx, &secondary_up(pt_b, 1.12), &mut Scope::empty());
+            });
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(ctx_b.opened(&retarget_acts).as_deref(), Some("proj-beta"));
+            assert!(!ctx_a.is_open(&cx));
+            assert!(ctx_b.is_open(&cx));
+
+            // Clicking disabled row (index 2: "archive-locked") must NOT commit or close.
+            let dis_rect = host.context_menu_row_rect(0, 2).expect("disabled row");
+            let dis_pt = dis_rect.pos + dis_rect.size * 0.5;
+            let dis_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(dis_pt, 1.2), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(dis_pt, 1.22), &mut Scope::empty());
+            });
+            assert_eq!(ctx_b.invoked(&dis_acts), None);
+            assert!(ctx_b.is_open(&cx));
+
+            // Clicking enabled row (index 1: "inspect") + pressing Enter in the same batch
+            // fires `Invoked` strictly ONCE for `"proj-beta"` (zero stale `"proj-alpha"`!).
+            let inspect_rect = host.context_menu_row_rect(0, 1).expect("inspect row");
+            let inspect_pt = inspect_rect.pos + inspect_rect.size * 0.5;
+            let invoke_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(inspect_pt, 1.3), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(inspect_pt, 1.31), &mut Scope::empty());
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 1.31), &mut Scope::empty());
+            });
+            let invoked_vec: Vec<_> = invoke_acts
+                .iter()
+                .filter_map(|a| a.as_widget_action())
+                .filter_map(|wa| match wa.cast::<KitContextMenuAction>() {
+                    KitContextMenuAction::Invoked {
+                        target_id,
+                        command_id,
+                    } => Some((target_id, command_id)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                invoked_vec,
+                vec![("proj-beta".to_owned(), "inspect".to_owned())],
+                "MouseUp + Enter must never double-fire or reuse stale target_id"
+            );
+            assert!(!host.has_open_context_menu(&cx));
+
+            // 2. Full 5-layer stack inside `outer_dialog` -> `dlg_pop` -> `dlg_ctx` (opened by `Shift+F10`)
+            //    -> `"share"` submenu -> `"export"` submenu, verifying `ArrowRight` / `ArrowLeft`
+            //    and 1-layer-per-`Escape` unwinding all the way out!
+            let outer_dialog = root.kit_dialog(&cx, ids!(outer_dialog));
+            let dlg_pop = root.kit_popover(&cx, ids!(dlg_pop));
+            outer_dialog.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            dlg_pop.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            settle_focus(&mut cx, &root);
+
+            let dlg_ctx_w = root.widget(&cx, ids!(dlg_ctx));
+            cx.set_key_focus(dlg_ctx_w.area());
+            settle_focus(&mut cx, &root);
+
+            // Shift+F10 opens context menu anchored to `dlg_ctx`.
+            root.handle_event(
+                &mut cx,
+                &Event::KeyDown(KeyEvent {
+                    key_code: KeyCode::F10,
+                    is_repeat: false,
+                    modifiers: KeyModifiers {
+                        shift: true,
+                        ..KeyModifiers::default()
+                    },
+                    time: 2.0,
+                }),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 1);
+
+            // ArrowDown skips disabled+separator -> "share" submenu; ArrowRight enters depth 2.
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowDown, 2.1),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowRight, 2.2),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 2);
+
+            // ArrowDown in depth 2 skips separator+disabled -> "export" submenu; ArrowRight enters depth 3.
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowDown, 2.3),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowRight, 2.4),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 3);
+
+            // ArrowLeft pops depth 3 -> depth 2; ArrowRight re-enters depth 3.
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowLeft, 2.5),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 2);
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowRight, 2.6),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 3);
+
+            // Escape #1: depth 3 -> depth 2 (Popover and Dialog remain open!).
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 3.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 3.02), &mut Scope::empty());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 2);
+            assert!(dlg_pop.is_open());
+            assert!(outer_dialog.is_open());
+
+            // Escape #2: depth 2 -> depth 1 (root context menu still open!).
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 3.1),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 3.12), &mut Scope::empty());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 1);
+            assert!(dlg_pop.is_open());
+            assert!(outer_dialog.is_open());
+
+            // Escape #3: closes root context menu & restores focus to `dlg_ctx` (Popover and Dialog still open!).
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 3.2),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 3.22), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(host.context_menu_depth(), 0);
+            assert!(!dlg_ctx.is_open(&cx));
+            assert!(dlg_pop.is_open());
+            assert!(outer_dialog.is_open());
+            assert_eq!(cx.key_focus(), dlg_ctx_w.area());
+
+            // Escape #4: closes `dlg_pop` (Dialog still open!).
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 3.3),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 3.32), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!dlg_pop.is_open());
+            assert!(outer_dialog.is_open());
+
+            // Escape #5: closes `outer_dialog`!
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 3.4),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 3.42), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!outer_dialog.is_open());
         });
     }
 }

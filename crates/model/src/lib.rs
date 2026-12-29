@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 
 pub mod forms;
+pub mod overlays;
 pub use forms::*;
+pub use overlays::*;
 
 /// Typography presets for `KitLabel`, aligned with shadcn/ui Base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -637,7 +637,7 @@ def main() -> None:
         "this.focus_keyboard_input();\n"
         "this.to_wasm.ToWasmMouseDown({mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
-        "this.a11y?.focusTextAtPoint?.(e.clientX,e.clientY);\n"
+        "if(e.button===0)this.a11y?.focusTextAtPoint?.(e.clientX,e.clientY);\n"
         "this.resume_audio_from_gesture();\n"
         "}\n"
         "this.handlers.on_mouse_up=e=>{\n"
@@ -759,6 +759,25 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
+        "if(event.key===\"Tab\"||event.isComposing)return;\n"
+        "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey;",
+        "if(event.key===\"Tab\"||event.isComposing)return;\n"
+        "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey;\n"
+        "let hasMenu=false,hasListbox=false;\n"
+        "for(const[,n]of this.nodes){\n"
+        "if(this.has(n,\"hidden\"))continue;\n"
+        "const r=this.codec.roles[n.role];\n"
+        "if(r===\"menu\")hasMenu=true;\n"
+        "else if(r===\"listbox\")hasListbox=true;\n"
+        "}\n"
+        "if(hasMenu||(hasListbox&&(!text||[\"ArrowUp\",\"ArrowDown\",\"Enter\",\"Escape\"].includes(event.key)))){\n"
+        "this.rawKey(event,down);\n"
+        "return;\n"
+        "}",
+        "a11y.js forward open menu/listbox keys to rawKey instead of re-activating trigger button",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
         "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&!this.multiline(node)))return;",
         "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&(!this.multiline(node)||event.metaKey||event.ctrlKey))&&!((event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()===\"k\"))return;",
         "a11y.js textarea shortcut enter and cmd+k forward",
@@ -794,6 +813,12 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
+        "if(!el&&this.layer.contains(document.activeElement))document.activeElement.blur();",
+        "if(!el&&this.layer.contains(document.activeElement))this.app.canvas.focus({preventScroll:true});",
+        "a11y.js park cleared focus on canvas so rawKey shortcuts and open menus stay reachable",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
         "this.syncGeometry();\nthis.syncing=true;",
         "this.gestureFocus=null;\nthis.syncGeometry();\nthis.syncing=true;",
         "a11y.js clear gestureFocus on apply",
@@ -812,15 +837,18 @@ def main() -> None:
         "if(!this.enabled)return;\n"
         "const cr=this.app.canvas.getBoundingClientRect();\n"
         "const px=clientX-cr.left,py=clientY-cr.top;\n"
-        "let modalRoot=null;\n"
+        "let modalRoot=null,dialogRoot=null;\n"
         "for(const[id,node]of this.nodes){\n"
         "if(this.has(node,\"hidden\"))continue;\n"
-        "if(this.codec.roles[node.role]===\"listbox\")return;\n"
+        "const role=this.codec.roles[node.role];\n"
+        "if(role===\"listbox\"||role===\"menu\")return;\n"
         "if(this.has(node,\"modal\"))modalRoot=id;\n"
+        "else if(role===\"dialog\"&&node.bounds.w>0&&node.bounds.h>0)dialogRoot=id;\n"
         "}\n"
+        "const activeScope=dialogRoot!==null?dialogRoot:modalRoot;\n"
         "const inModal=id=>{\n"
-        "if(modalRoot===null)return true;\n"
-        "for(let cur=id;cur!==undefined;cur=this.parents.get(cur))if(cur===modalRoot)return true;\n"
+        "if(activeScope===null)return true;\n"
+        "for(let cur=id;cur!==undefined;cur=this.parents.get(cur))if(cur===activeScope)return true;\n"
         "return false;\n"
         "};\n"
         "let hitId=null;\n"

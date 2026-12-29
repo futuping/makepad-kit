@@ -1,5 +1,7 @@
 pub mod button;
 pub mod check_box;
+#[cfg(feature = "overlays")]
+pub mod context_menu;
 pub mod dialog;
 pub mod divider;
 pub mod field;
@@ -11,6 +13,8 @@ pub mod label;
 pub mod number_input;
 #[cfg(feature = "forms")]
 pub mod password_input;
+#[cfg(feature = "overlays")]
+pub mod popover;
 #[cfg(feature = "forms")]
 pub mod radio_group;
 #[cfg(feature = "forms")]

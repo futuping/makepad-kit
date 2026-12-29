@@ -104,6 +104,20 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "overlays")]
+            {
+                item.borrow::<crate::components::popover::KitPopover>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::context_menu::KitContextMenu>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "overlays"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -176,6 +190,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "forms")]
     if let Some(sl) = item.borrow::<crate::components::slider::KitSlider>() {
         return (!sl.enabled()).then(|| sl.area());
+    }
+    #[cfg(feature = "overlays")]
+    if let Some(cm) = item.borrow::<crate::components::context_menu::KitContextMenu>() {
+        return (!cm.enabled()).then(|| cm.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

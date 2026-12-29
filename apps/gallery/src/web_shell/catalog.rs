@@ -16,6 +16,8 @@ pub enum PageId {
     WorkspaceSettings,
     Button,
     Checkbox,
+    #[cfg(feature = "overlays")]
+    ContextMenu,
     Dialog,
     Divider,
     Field,
@@ -35,6 +37,8 @@ pub enum PageId {
     #[cfg(feature = "forms")]
     Textarea,
     Label,
+    #[cfg(feature = "overlays")]
+    Popover,
     Select,
     Switch,
     Tooltip,
@@ -63,6 +67,8 @@ impl PageId {
         Self::WorkspaceSettings,
         Self::Button,
         Self::Checkbox,
+        #[cfg(feature = "overlays")]
+        Self::ContextMenu,
         Self::Dialog,
         Self::Divider,
         Self::Field,
@@ -82,6 +88,8 @@ impl PageId {
         #[cfg(feature = "forms")]
         Self::Textarea,
         Self::Label,
+        #[cfg(feature = "overlays")]
+        Self::Popover,
         Self::Select,
         Self::Switch,
         Self::Tooltip,
@@ -129,6 +137,10 @@ impl PageId {
             "kitslider" => Some(Self::Slider),
             #[cfg(feature = "forms")]
             "text-area" | "kittextarea" => Some(Self::Textarea),
+            #[cfg(feature = "overlays")]
+            "contextmenu" | "kitcontextmenu" => Some(Self::ContextMenu),
+            #[cfg(feature = "overlays")]
+            "kitpopover" => Some(Self::Popover),
             _ => None,
         }
     }
@@ -365,6 +377,50 @@ View{
 }"#,
         usage_code: r#"if let Some(checked) = self.ui.kit_check_box(cx, ids!(terms)).changed(actions) {
     // Programmatic set_state / set_checked never emits echo actions
+}"#,
+    },
+    #[cfg(feature = "overlays")]
+    PageMeta {
+        id: PageId::ContextMenu,
+        slug: "context-menu",
+        default_case_id: "context-menu/default",
+        feature: Some("overlays"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_context_menu),
+        container_id: ids!(page_context_menu),
+        title: "Context Menu",
+        lead: "Displays a hierarchical command menu (`features = [\"overlays\"]`) at the pointer or keyboard focus with nested submenus and one-level-per-Escape unwinding.",
+        toc: [
+            ("Overview", 0.0),
+            ("Submenu Escape & Target Switching", 420.0),
+            ("Installation", 880.0),
+            ("Usage", 1160.0),
+            ("Keyboard & Touch", 1360.0),
+        ],
+        keywords: "context-menu context menu right-click secondary submenu flyout shortcut command overlays shift+f10",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["overlays"] }
+use mod.kit.*
+
+row_menu := KitContextMenu{
+    target_id: "project-alpha"
+    focusable_trigger: true
+    a11y_name: "Project Alpha actions"
+    RoundedView{
+        width: 260 height: 56 align: Center
+        KitLabel{ text: "Right-click or press Shift+F10" }
+    }
+}"#,
+        usage_code: r#"let menu = self.ui.kit_context_menu(cx, ids!(row_menu));
+menu.set_entries(cx, vec![
+    ContextMenuEntry::command("inspect", "Inspect quota").with_shortcut("⌘I"),
+    ContextMenuEntry::separator(),
+    ContextMenuEntry::submenu("share", "Share", vec![
+        ContextMenuEntry::command("copy-link", "Copy invite link"),
+    ]),
+]);
+if let Some((target_id, command_id)) = menu.invoked(actions) {
+    // Single command invocation bound to `target_id`
+    let _ = (target_id, command_id);
 }"#,
     },
     PageMeta {
@@ -814,6 +870,49 @@ if let Some((submitted, _mods)) = notes.submitted(actions) {
     max_lines: 1
     text_overflow: TextOverflow.Ellipsis
     text: "Long workspace heading truncated visually while keeping full a11y text"
+}"#,
+    },
+    #[cfg(feature = "overlays")]
+    PageMeta {
+        id: PageId::Popover,
+        slug: "popover",
+        default_case_id: "popover/default",
+        feature: Some("overlays"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_popover),
+        container_id: ids!(page_popover),
+        title: "Popover",
+        lead: "Displays rich interactive content in an anchored floating portal (`features = [\"overlays\"]`) with 4-corner viewport flipping, scroll tracking, and zero click-through.",
+        toc: [
+            ("Overview", 0.0),
+            ("4-Corner Flip & Scroll Tracking", 440.0),
+            ("Anchor Unmount & Focus Return", 920.0),
+            ("Installation", 1240.0),
+            ("Usage", 1500.0),
+        ],
+        keywords: "popover floating anchored panel flyout positioner flip scroll light-dismiss focus overlays",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["overlays"] }
+use mod.kit.*
+
+dimensions := KitPopover{
+    title: "Dimensions"
+    description: "Set the dimensions for the layer."
+    placement: KitPopoverPlacement.BottomStart
+    KitButtonOutline{ text: "Open Popover" }
+    panel +: {
+        body +: {
+            w_field := KitField{ label: "Width" text: "100%" }
+            apply_btn := KitButtonSm{ text: "Apply" }
+        }
+    }
+}"#,
+        usage_code: r#"let pop = self.ui.kit_popover(cx, ids!(dimensions));
+if self.ui.button(cx, ids!(apply_btn)).clicked(actions) {
+    pop.close(cx);
+}
+if let Some(reason) = pop.closed(actions) {
+    // Escape restores opener focus; OutsidePointer swallows dismissing click
+    let _ = reason;
 }"#,
     },
     PageMeta {

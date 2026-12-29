@@ -2,30 +2,399 @@
 //!
 //! Mount `KitHost{}` once as the last child of a window's `body` (`Walk::empty()`).
 //! Partitioned per `DrawPassId` so multi-window apps keep independent overlay state,
-//! enforces a single popup-menu layer (`KitSelect`) and a single tooltip layer
-//! (`KitTooltip` + backward-compatible upstream `TipAction`) per window, clips and
-//! scrolls tall `KitSelect` option lists inside short viewports, lays out true
-//! multi-line wrapped `KitTooltip` bubbles via `DrawText::layout`, coordinates
-//! layered `Escape` dismissal (`Select` menu -> topmost `Dialog`), implements
-//! assistive `Role::Option` actions, and swallows click-away pointer gestures
-//! without click-through or wedged focus-loss locks.
+//! enforces a single popup-menu layer (`KitSelect` / `KitContextMenu`) and a single
+//! tooltip layer (`KitTooltip` + backward-compatible upstream `TipAction`) per window,
+//! provides shared post-layout anchor resolution, 4-corner viewport flip/clamping,
+//! clipped-out / unmounted anchor watchdogs, opener focus capture & restoration, and
+//! layered `Escape` unwinding (`ContextMenu Submenu -> Menu -> Popover -> Dialog`).
 use crate::{
-    components::select::{KitSelect, KitSelectAction},
+    components::{
+        select::{KitSelect, KitSelectAction},
+        text_input::KitTextInput,
+    },
     makepad_widgets::{
-        overlay_place::{place_overlay, PlaceAlign, PlaceRequest, Placement, Side},
+        overlay_place::{place_overlay, PlaceAlign, PlaceRequest, Placed, Placement, Side},
         tip::{TipAction, TipPlace},
         widget::WidgetWeakRef,
         *,
     },
+    navigation,
 };
 use makepad_kit_model::{
-    can_commit_select_option, step_enabled_option_index, SelectMetrics, SelectOption, SelectSize,
-    TooltipMetrics, TooltipPlacement,
+    can_commit_select_option, step_enabled_option_index, ContextMenuActivateOutcome,
+    ContextMenuEntry, ContextMenuEscapeOutcome, ContextMenuMetrics, ContextMenuSession,
+    OverlayCloseReason, SelectMetrics, SelectOption, SelectSize, TooltipMetrics, TooltipPlacement,
 };
+#[cfg(feature = "overlays")]
+use makepad_kit_model::{OverlayAlign, OverlayPlacement, OverlaySide};
 use std::{cell::Cell, collections::HashMap, rc::Weak};
 
 const SELECT_MD: SelectMetrics = SelectSize::Default.metrics();
+const CTX_MD: ContextMenuMetrics = ContextMenuMetrics::DEFAULT;
 const TIP_MD: TooltipMetrics = TooltipMetrics::DEFAULT;
+
+/// Saved focus target before opening an overlay (`KitDialog`, `KitPopover`, `KitContextMenu`).
+///
+/// Always capture **before** mutably borrowing the opening overlay widget to avoid
+/// `RefCell` re-entrancy regardless of widget declaration order.
+#[derive(Clone, Default)]
+pub(crate) struct CapturedOpener {
+    focus: Area,
+    widget: WidgetWeakRef,
+    from_user: bool,
+}
+
+impl CapturedOpener {
+    #[cfg(feature = "overlays")]
+    pub(crate) fn from_parts(focus: Area, widget: WidgetWeakRef, from_user: bool) -> Self {
+        Self {
+            focus,
+            widget,
+            from_user,
+        }
+    }
+
+    pub(crate) fn capture(cx: &Cx) -> Self {
+        let current = cx.key_focus();
+        let focus = if !current.is_empty() {
+            current
+        } else {
+            cx.next_key_focus()
+        };
+        let widget = find_widget_by_area(cx, focus);
+        let from_user = cx.has_key_focus_from_user(focus);
+        Self {
+            focus,
+            widget,
+            from_user,
+        }
+    }
+
+    pub(crate) fn restore(&mut self, cx: &mut Cx) {
+        let weak_area = std::mem::take(&mut self.widget)
+            .upgrade()
+            .filter(|w| w.visible())
+            .map(|w| refresh_area_after_redraws(cx, w.area()))
+            .filter(|a| !a.is_empty());
+        let saved_area = refresh_area_after_redraws(cx, std::mem::take(&mut self.focus));
+        let restore = weak_area.unwrap_or(saved_area);
+        if !restore.is_empty() {
+            if self.from_user {
+                cx.restore_key_focus(restore, true);
+            } else {
+                cx.set_key_focus(restore);
+            }
+        } else {
+            cx.set_key_focus(Area::Empty);
+        }
+    }
+}
+
+pub(crate) fn find_widget_by_area(cx: &Cx, target: Area) -> WidgetWeakRef {
+    if target.is_empty() {
+        return WidgetWeakRef::default();
+    }
+    let tree = cx.widget_tree();
+    let root_uid = tree.root_uid();
+    if root_uid == WidgetUid(0) {
+        return WidgetWeakRef::default();
+    }
+    let root = tree.widget(root_uid);
+    if root.is_empty() {
+        return WidgetWeakRef::default();
+    }
+    fn walk(
+        w: &WidgetRef,
+        target: Area,
+        seen: &mut std::collections::HashSet<WidgetUid>,
+    ) -> Option<WidgetWeakRef> {
+        let uid = w.try_widget_uid()?;
+        if !seen.insert(uid) {
+            return None;
+        }
+        let mut child_hit = None;
+        w.children(&mut |_, child| {
+            if child_hit.is_none() {
+                child_hit = walk(&child, target, seen);
+            }
+        });
+        if child_hit.is_some() {
+            return child_hit;
+        }
+        (w.area() == target).then(|| w.downgrade())
+    }
+    let mut seen = std::collections::HashSet::new();
+    walk(&root, target, &mut seen).unwrap_or_default()
+}
+
+/// Live post-layout visibility and scroll-clip state of a tracked anchor `Area`.
+#[cfg(feature = "overlays")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AnchorTrackState {
+    Live { unclipped: Rect, clipped: Rect },
+    ClippedOut,
+    PendingRedraw,
+}
+
+#[cfg(feature = "overlays")]
+pub(crate) fn resolve_tracked_anchor_rect(cx: &Cx, area: Area) -> AnchorTrackState {
+    let Some(unclipped) = resolved_area_rect(cx, area) else {
+        return AnchorTrackState::PendingRedraw;
+    };
+    let clipped = area.clipped_rect_union(cx);
+    if clipped.size.x > 0.5 && clipped.size.y > 0.5 {
+        AnchorTrackState::Live { unclipped, clipped }
+    } else {
+        AnchorTrackState::ClippedOut
+    }
+}
+
+#[cfg(feature = "overlays")]
+pub(crate) fn model_placement_to_makepad(p: OverlayPlacement) -> Placement {
+    let (side, align) = p.split();
+    let s = match side {
+        OverlaySide::Top => Side::Top,
+        OverlaySide::Bottom => Side::Bottom,
+        OverlaySide::Left => Side::Left,
+        OverlaySide::Right => Side::Right,
+    };
+    let a = match align {
+        OverlayAlign::Start => PlaceAlign::Start,
+        OverlayAlign::Center => PlaceAlign::Center,
+        OverlayAlign::End => PlaceAlign::End,
+    };
+    Placement::new(s, a)
+}
+
+pub(crate) fn place_anchored_overlay(
+    anchor: Rect,
+    size: DVec2,
+    pass_size: DVec2,
+    margin: f64,
+    gap: f64,
+    placement: Placement,
+    match_anchor_width: bool,
+) -> Placed {
+    let bounds = Rect {
+        pos: dvec2(margin, margin),
+        size: dvec2(
+            (pass_size.x - 2.0 * margin).max(1.0),
+            (pass_size.y - 2.0 * margin).max(1.0),
+        ),
+    };
+    place_overlay(&PlaceRequest {
+        anchor,
+        size,
+        bounds,
+        gap,
+        placement,
+        match_anchor_width,
+    })
+}
+
+pub(crate) fn ancestors_visible_in_tree(
+    cx: &Cx,
+    host_uid: WidgetUid,
+    owner_uid: WidgetUid,
+) -> bool {
+    let tree = cx.widget_tree();
+    if tree.is_empty() || owner_uid == WidgetUid(0) || host_uid == WidgetUid(0) {
+        return true;
+    }
+    let mut host_ancestors = Vec::with_capacity(8);
+    let mut h = Some(host_uid);
+    while let Some(uid) = h.filter(|&u| u != WidgetUid(0)) {
+        if host_ancestors.len() > 128 {
+            break;
+        }
+        host_ancestors.push(uid);
+        h = tree.parent_of(uid);
+    }
+    if tree.widget(owner_uid).is_empty() {
+        let host_in_tree = tree.parent_of(host_uid).is_some() || tree.root_uid() == host_uid;
+        return !host_in_tree;
+    }
+    let mut cur = Some(owner_uid);
+    let mut depth = 0usize;
+    while let Some(uid) = cur.filter(|&u| u != WidgetUid(0)) {
+        if depth > 128 || host_ancestors.contains(&uid) {
+            break;
+        }
+        let node = tree.widget(uid);
+        if node.is_empty() || !node.visible() {
+            return false;
+        }
+        cur = tree.parent_of(uid);
+        depth += 1;
+    }
+    true
+}
+
+pub(crate) fn is_owner_alive_and_visible(
+    cx: &Cx,
+    host_uid: WidgetUid,
+    owner_uid: WidgetUid,
+    owner_alive: Option<&Weak<Cell<bool>>>,
+    anchor_area: Area,
+) -> bool {
+    if let Some(list_id) = anchor_area.draw_list_id() {
+        if cx.draw_lists.is_id_freed(list_id) {
+            return false;
+        }
+    }
+    if let Some(alive) = owner_alive {
+        let Some(cell) = alive.upgrade() else {
+            return false;
+        };
+        if !cell.get() {
+            return false;
+        }
+    }
+    ancestors_visible_in_tree(cx, host_uid, owner_uid)
+}
+
+/// Temporarily lifts `area`'s `DrawListId` from `cx.sweep_lock` while preserving
+/// any higher overlay locks pushed above it.
+pub(crate) fn lift_sweep_lock_for_area(
+    cx: &mut Cx,
+    ours: Area,
+    locked: &mut bool,
+) -> Option<Vec<Area>> {
+    if !*locked {
+        return None;
+    }
+    let mut above = Vec::new();
+    let mut found = false;
+    while let Some(top) = cx.sweep_lock_area() {
+        if top.draw_list_id() == ours.draw_list_id() {
+            cx.sweep_unlock(top);
+            found = true;
+            break;
+        }
+        cx.sweep_unlock(top);
+        above.push(top);
+    }
+    let mut lifted = Vec::new();
+    if found {
+        lifted.push(ours);
+        while let Some(top) = cx.sweep_lock_area() {
+            cx.sweep_unlock(top);
+            lifted.push(top);
+        }
+    } else {
+        *locked = false;
+    }
+    for area in above.into_iter().rev() {
+        cx.sweep_lock(area);
+    }
+    found.then_some(lifted)
+}
+
+/// Restores sweep locks previously lifted by [`lift_sweep_lock_for_area`].
+pub(crate) fn restore_sweep_lock_for_area(
+    cx: &mut Cx,
+    ours: Area,
+    keep_ours: bool,
+    lifted: Option<Vec<Area>>,
+) {
+    let Some(lifted) = lifted else {
+        return;
+    };
+    let mut now = Vec::new();
+    while let Some(top) = cx.sweep_lock_area() {
+        cx.sweep_unlock(top);
+        now.push(top);
+    }
+    for area in lifted.into_iter().rev() {
+        if !keep_ours && area.draw_list_id() == ours.draw_list_id() {
+            continue;
+        }
+        cx.sweep_lock(area);
+    }
+    for area in now.into_iter().rev() {
+        cx.sweep_lock(area);
+    }
+}
+
+pub(crate) fn subtree_collect_unavailable(cx: &Cx, subtree: &WidgetRef, out: &mut Vec<Area>) {
+    if subtree.try_widget_uid().is_none() {
+        return;
+    }
+    if let Some(area) = navigation::unavailable_area_for(cx, subtree) {
+        out.push(area);
+    }
+    subtree.children(&mut |_, child| subtree_collect_unavailable(cx, &child, out));
+}
+
+pub(crate) fn subtree_owns_area(subtree: &WidgetRef, target: Area) -> bool {
+    if subtree.try_widget_uid().is_none() || !subtree.visible() {
+        return false;
+    }
+    if subtree.area() == target {
+        return true;
+    }
+    let mut hit = false;
+    subtree.children(&mut |_, child| {
+        if !hit && subtree_owns_area(&child, target) {
+            hit = true;
+        }
+    });
+    hit
+}
+
+pub(crate) fn has_composing_or_dragging_in(cx: &Cx, subtree: &WidgetRef) -> bool {
+    if subtree.try_widget_uid().is_none() || !subtree.visible() {
+        return false;
+    }
+    if let Some(inp) = subtree.borrow::<KitTextInput>() {
+        if inp.focused(cx) && inp.is_composing() {
+            return true;
+        }
+    }
+    #[cfg(feature = "forms")]
+    if let Some(ta) = subtree.borrow::<crate::components::text_area::KitTextArea>() {
+        if ta.focused(cx) && ta.is_composing() {
+            return true;
+        }
+    }
+    #[cfg(feature = "forms")]
+    if let Some(sl) = subtree.borrow::<crate::components::slider::KitSlider>() {
+        if sl.is_dragging() {
+            return true;
+        }
+    }
+    let mut found = false;
+    subtree.children(&mut |_, child| {
+        if !found && has_composing_or_dragging_in(cx, &child) {
+            found = true;
+        }
+    });
+    found
+}
+
+pub(crate) fn first_registered_nav_stop_in(
+    cx: &mut Cx,
+    draw_list_id: DrawListId,
+    sections: &[&WidgetRef],
+) -> Option<Area> {
+    let mut unavailable = Vec::new();
+    for section in sections {
+        subtree_collect_unavailable(cx, section, &mut unavailable);
+    }
+    let stops: Vec<Area> = CxDraw::nav_scope_stops(cx, draw_list_id)
+        .into_iter()
+        .filter(|a| !a.is_empty() && a.is_valid(cx) && !unavailable.contains(a))
+        .collect();
+    if stops.is_empty() {
+        return None;
+    }
+    for section in sections {
+        if let Some(&stop) = stops.iter().find(|&&a| subtree_owns_area(section, a)) {
+            return Some(stop);
+        }
+    }
+    stops.into_iter().next()
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct SelectMenuRequest {
@@ -38,6 +407,17 @@ pub(crate) struct SelectMenuRequest {
     pub highlighted: Option<usize>,
     pub scroll_y: f64,
     pub opened_by_pointer_press: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct ContextMenuRequest {
+    pub owner_uid: WidgetUid,
+    pub owner_alive: Option<Weak<Cell<bool>>>,
+    pub trigger_area: Area,
+    pub anchor_rect: Rect,
+    pub is_point_anchor: bool,
+    pub opener: CapturedOpener,
+    pub session: ContextMenuSession,
 }
 
 #[derive(Clone)]
@@ -62,20 +442,50 @@ struct DrawnMenu {
 }
 
 #[derive(Clone, Debug)]
+struct DrawnContextLevel {
+    depth: usize,
+    rect: Rect,
+    inner_rect: Rect,
+    rows: Vec<Option<Rect>>,
+    entries: Vec<ContextMenuEntry>,
+    highlighted: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
 struct DrawnTooltip {
     text: String,
     rect: Rect,
     placement: TooltipPlacement,
 }
 
+#[derive(Clone)]
+struct RegisteredPopover {
+    uid: WidgetUid,
+    alive: Weak<Cell<bool>>,
+    backdrop_area: Area,
+}
+
+#[cfg(feature = "overlays")]
+#[derive(Clone)]
+struct RegisteredContextTarget {
+    uid: WidgetUid,
+    alive: Weak<Cell<bool>>,
+    area: Area,
+}
+
 #[derive(Default)]
 struct WindowOverlayState {
     open_menu: Option<SelectMenuRequest>,
+    open_context_menu: Option<ContextMenuRequest>,
+    #[cfg(feature = "overlays")]
+    context_targets: Vec<RegisteredContextTarget>,
     menu_cancel_scope: Option<CancelScope>,
     escape_consumed_by_menu: bool,
+    escape_consumed_by_popover: bool,
     escape_consumed_by_dialog: bool,
     menu_closed_on_keydown_for: Option<WidgetUid>,
     active_tooltip: Option<TooltipRequest>,
+    open_popovers: Vec<RegisteredPopover>,
     open_dialogs: Vec<(WidgetUid, Weak<Cell<bool>>)>,
 }
 
@@ -99,6 +509,16 @@ impl KitOverlayBus {
     fn find_menu_pass(&self, owner_uid: WidgetUid) -> Option<Option<DrawPassId>> {
         self.windows.iter().find_map(|(&pid, st)| {
             st.open_menu
+                .as_ref()
+                .is_some_and(|m| m.owner_uid == owner_uid)
+                .then_some(pid)
+        })
+    }
+
+    #[cfg(feature = "overlays")]
+    fn find_context_menu_pass(&self, owner_uid: WidgetUid) -> Option<Option<DrawPassId>> {
+        self.windows.iter().find_map(|(&pid, st)| {
+            st.open_context_menu
                 .as_ref()
                 .is_some_and(|m| m.owner_uid == owner_uid)
                 .then_some(pid)
@@ -155,7 +575,7 @@ pub(crate) fn resolved_area_rect(cx: &Cx, area: Area) -> Option<Rect> {
     (rect.size.x > 0.0 && rect.size.y > 0.0).then_some(rect)
 }
 
-fn rects_differ(a: Rect, b: Rect) -> bool {
+pub(crate) fn rects_differ(a: Rect, b: Rect) -> bool {
     (a.pos.x - b.pos.x).abs() > 0.05
         || (a.pos.y - b.pos.y).abs() > 0.05
         || (a.size.x - b.size.x).abs() > 0.05
@@ -252,6 +672,11 @@ script_mod! {
         ..mod.draw.DrawQuad
     }
 
+    mod.kit.DrawKitContextItemBase = #(DrawKitContextItem::script_component(vm))
+    set_type_default() do #(DrawKitContextItem::script_shader(vm)){
+        ..mod.draw.DrawQuad
+    }
+
     mod.kit.DrawKitTooltipBubbleBase = #(DrawKitTooltipBubble::script_component(vm))
     set_type_default() do #(DrawKitTooltipBubble::script_shader(vm)){
         ..mod.draw.DrawQuad
@@ -337,6 +762,46 @@ script_mod! {
             }
         }
 
+        draw_context_item +: {
+            radius: #(CTX_MD.item_radius_px as f32)
+            open_t: 1.0
+            hover_color: uniform(p.popover_hover)
+            danger_hover_color: uniform(p.destructive)
+            chevron_color: uniform(p.foreground)
+            sep_color: uniform(p.separator)
+
+            pixel: fn() {
+                let px = self.pos * self.rect_size
+                let dpi = max(self.draw_pass.dpi_factor, 0.001)
+                if self.is_separator > 0.5 {
+                    let h = max(1.0, floor(1.0 * dpi + 0.5)) / dpi
+                    let y0 = floor((self.rect_size.y - h) * 0.5 * dpi + 0.5) / dpi
+                    let cov = clamp((px.y - y0) * dpi + 0.5, 0.0, 1.0)
+                        - clamp((px.y - (y0 + h)) * dpi + 0.5, 0.0, 1.0)
+                    return Pal.premul(self.sep_color) * (cov * self.open_t)
+                }
+                let s = Sdf2d.viewport(px)
+                if self.highlighted > 0.5 || self.submenu_open > 0.5 {
+                    s.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, self.radius)
+                    if self.destructive > 0.5 && self.highlighted > 0.5 {
+                        s.fill(vec4(self.danger_hover_color.rgb, self.danger_hover_color.a * self.open_t))
+                    } else {
+                        s.fill(vec4(self.hover_color.rgb, self.hover_color.a * self.open_t))
+                    }
+                }
+                if self.has_submenu > 0.5 {
+                    let cx = self.rect_size.x - 10.0
+                    let cy = self.rect_size.y * 0.5
+                    s.move_to(cx - 2.2, cy - 4.0)
+                    s.line_to(cx + 1.8, cy)
+                    s.line_to(cx - 2.2, cy + 4.0)
+                    let dim = (1.0 - 0.5 * self.disabled) * self.open_t
+                    s.stroke(vec4(self.chevron_color.rgb, self.chevron_color.a * dim), 1.5)
+                }
+                return s.result
+            }
+        }
+
         draw_item_text +: {
             ink_centered: false
             color_dither: 0.0
@@ -345,6 +810,41 @@ script_mod! {
             text_overflow: TextOverflow.Ellipsis
             text_style: mod.kit.regular{
                 font_size: #(SELECT_MD.item_font_px * 0.75)
+                line_spacing: 1.0
+            }
+        }
+
+        draw_danger_item_text +: {
+            ink_centered: false
+            color_dither: 0.0
+            color: p.destructive_ink
+            max_lines: 1
+            text_overflow: TextOverflow.Ellipsis
+            text_style: mod.kit.regular{
+                font_size: #(CTX_MD.item_font_px * 0.75)
+                line_spacing: 1.0
+            }
+        }
+
+        draw_shortcut_text +: {
+            ink_centered: false
+            color_dither: 0.0
+            color: p.muted
+            max_lines: 1
+            text_style: mod.kit.regular{
+                font_size: #(CTX_MD.shortcut_font_px * 0.75)
+                line_spacing: 1.0
+            }
+        }
+
+        draw_section_text +: {
+            ink_centered: false
+            color_dither: 0.0
+            color: p.muted
+            max_lines: 1
+            text_overflow: TextOverflow.Ellipsis
+            text_style: mod.kit.medium{
+                font_size: #(CTX_MD.shortcut_font_px * 0.75)
                 line_spacing: 1.0
             }
         }
@@ -436,6 +936,29 @@ pub struct DrawKitMenuItem {
 
 #[derive(Script, ScriptHook)]
 #[repr(C)]
+pub struct DrawKitContextItem {
+    #[deref]
+    draw_super: DrawQuad,
+    #[live(8.0)]
+    radius: f32,
+    #[live(1.0)]
+    open_t: f32,
+    #[live]
+    highlighted: f32,
+    #[live]
+    submenu_open: f32,
+    #[live]
+    has_submenu: f32,
+    #[live]
+    destructive: f32,
+    #[live]
+    disabled: f32,
+    #[live]
+    is_separator: f32,
+}
+
+#[derive(Script, ScriptHook)]
+#[repr(C)]
 pub struct DrawKitTooltipBubble {
     #[deref]
     draw_super: DrawQuad,
@@ -468,7 +991,15 @@ pub struct KitHost {
     #[live]
     draw_menu_item: DrawKitMenuItem,
     #[live]
+    draw_context_item: DrawKitContextItem,
+    #[live]
     draw_item_text: DrawText,
+    #[live]
+    draw_danger_item_text: DrawText,
+    #[live]
+    draw_shortcut_text: DrawText,
+    #[live]
+    draw_section_text: DrawText,
     #[live]
     draw_tip_surface: DrawKitTooltipBubble,
     #[live]
@@ -495,13 +1026,25 @@ pub struct KitHost {
     #[rust]
     pressed_option: Option<usize>,
     #[rust]
+    pressed_context_row: Option<(u64, usize, usize)>,
+    #[rust]
     dragged_into_menu_from_trigger: bool,
     #[rust]
+    dragged_into_context_from_trigger: bool,
+    #[rust]
     drawn_menu: Option<DrawnMenu>,
+    #[rust]
+    drawn_context_levels: Vec<DrawnContextLevel>,
     #[rust]
     drawn_tooltip: Option<DrawnTooltip>,
     #[rust]
     base_item_ink: Option<Vec4f>,
+    #[rust]
+    base_danger_ink: Option<Vec4f>,
+    #[rust]
+    base_shortcut_ink: Option<Vec4f>,
+    #[rust]
+    base_section_ink: Option<Vec4f>,
     #[rust]
     base_tip_ink: Option<Vec4f>,
     #[rust]
@@ -509,7 +1052,7 @@ pub struct KitHost {
     #[rust]
     menu_anim_next_frame: NextFrame,
     #[rust]
-    menu_anim_key: Option<WidgetUid>,
+    menu_anim_key: Option<(WidgetUid, u64)>,
     #[rust]
     menu_anim_start: Option<f64>,
     #[rust]
@@ -544,6 +1087,9 @@ impl ScriptHook for KitHost {
         }
         self.walk = Walk::empty();
         self.base_item_ink = Some(self.draw_item_text.color);
+        self.base_danger_ink = Some(self.draw_danger_item_text.color);
+        self.base_shortcut_ink = Some(self.draw_shortcut_text.color);
+        self.base_section_ink = Some(self.draw_section_text.color);
         self.base_tip_ink = Some(self.draw_tip_text.color);
         let cx = vm.cx_mut();
         let _ = ensure_bus(cx);
@@ -570,6 +1116,10 @@ impl KitHost {
         self.is_active && Self::has_open_menu_in_pass(cx, self.last_pass_id)
     }
 
+    pub fn has_open_context_menu(&self, cx: &Cx) -> bool {
+        self.is_active && Self::has_open_context_menu_in_pass(cx, self.last_pass_id)
+    }
+
     pub fn open_menu_rect(&self) -> Option<Rect> {
         self.drawn_menu.as_ref().map(|m| m.rect)
     }
@@ -578,6 +1128,20 @@ impl KitHost {
         self.drawn_menu
             .as_ref()
             .and_then(|m| m.rows.get(index).copied().flatten())
+    }
+
+    pub fn context_menu_depth(&self) -> usize {
+        self.drawn_context_levels.len()
+    }
+
+    pub fn context_menu_level_rect(&self, depth: usize) -> Option<Rect> {
+        self.drawn_context_levels.get(depth).map(|l| l.rect)
+    }
+
+    pub fn context_menu_row_rect(&self, depth: usize, index: usize) -> Option<Rect> {
+        self.drawn_context_levels
+            .get(depth)
+            .and_then(|l| l.rows.get(index).copied().flatten())
     }
 
     pub fn active_tooltip(&self) -> Option<(&str, Rect, TooltipPlacement)> {
@@ -598,13 +1162,71 @@ impl KitHost {
                 .or_else(|| req.options.iter().position(|o| o.enabled));
         }
         let pass_id = pass_id_for_area(cx, req.trigger_area);
+        Self::close_context_menu_in_pass(
+            cx,
+            pass_id,
+            None,
+            OverlayCloseReason::Programmatic,
+            false,
+            false,
+        );
         let scope = cx.begin_cancel_scope();
         let st = ensure_bus(cx).state_mut(pass_id);
         st.escape_consumed_by_menu = false;
+        st.escape_consumed_by_popover = false;
         st.escape_consumed_by_dialog = false;
         st.menu_closed_on_keydown_for = None;
         st.menu_cancel_scope = Some(scope);
         st.open_menu = Some(req);
+        cx.redraw_all();
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn register_context_target(
+        cx: &mut Cx,
+        owner_uid: WidgetUid,
+        alive: Weak<Cell<bool>>,
+        area: Area,
+    ) {
+        let pass_id = pass_id_for_area(cx, area);
+        let st = ensure_bus(cx).state_mut(pass_id);
+        st.context_targets
+            .retain(|t| t.uid != owner_uid && t.alive.upgrade().is_some_and(|c| c.get()));
+        st.context_targets.push(RegisteredContextTarget {
+            uid: owner_uid,
+            alive,
+            area,
+        });
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn open_context_menu(cx: &mut Cx, req: ContextMenuRequest) {
+        if !req.session.is_open() {
+            return;
+        }
+        let pass_id = pass_id_for_area(cx, req.trigger_area);
+        Self::close_select_menu_in_pass(cx, pass_id, None, false, false);
+        Self::close_context_menu_in_pass(
+            cx,
+            pass_id,
+            None,
+            OverlayCloseReason::Programmatic,
+            false,
+            false,
+        );
+        let scope = cx.begin_cancel_scope();
+        let st = ensure_bus(cx).state_mut(pass_id);
+        st.escape_consumed_by_menu = false;
+        st.escape_consumed_by_popover = false;
+        st.escape_consumed_by_dialog = false;
+        st.menu_closed_on_keydown_for = None;
+        st.menu_cancel_scope = Some(scope);
+        st.open_context_menu = Some(req);
+        // Park `key_focus` off any opener `<button>` / control while the context menu owns
+        // keyboard navigation so the closing `ReturnKey` / `Space` never triggers a second
+        // `Hit::KeyDown` activation on an underlying companion button; `req.opener` restores
+        // focus cleanly after the menu closes.
+        cx.set_key_focus(Area::Empty);
         cx.redraw_all();
     }
 
@@ -656,6 +1278,23 @@ impl KitHost {
         }
     }
 
+    pub(crate) fn close_any_menu_in_pass(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        restore_focus: bool,
+        emit_dismissed: bool,
+    ) {
+        Self::close_select_menu_in_pass(cx, pass_id, None, restore_focus, emit_dismissed);
+        Self::close_context_menu_in_pass(
+            cx,
+            pass_id,
+            None,
+            OverlayCloseReason::Programmatic,
+            restore_focus,
+            emit_dismissed,
+        );
+    }
+
     pub(crate) fn close_select_menu(
         cx: &mut Cx,
         owner_uid: Option<WidgetUid>,
@@ -693,7 +1332,9 @@ impl KitHost {
                 (None, Area::Empty)
             } else {
                 let open = st.open_menu.take();
-                st.menu_cancel_scope = None;
+                if st.open_context_menu.is_none() {
+                    st.menu_cancel_scope = None;
+                }
                 match open {
                     Some(m) => (Some(m.owner_uid), m.trigger_area),
                     None => (None, Area::Empty),
@@ -714,33 +1355,165 @@ impl KitHost {
         }
     }
 
+    #[cfg(feature = "overlays")]
+    pub(crate) fn close_context_menu(
+        cx: &mut Cx,
+        owner_uid: Option<WidgetUid>,
+        reason: OverlayCloseReason,
+        emit_dismissed: bool,
+    ) {
+        let pass_id =
+            owner_uid.and_then(|uid| try_bus(cx).and_then(|b| b.find_context_menu_pass(uid)));
+        let restore_focus = reason.should_restore_focus();
+        if let Some(pid) = pass_id {
+            Self::close_context_menu_in_pass(
+                cx,
+                pid,
+                owner_uid,
+                reason,
+                restore_focus,
+                emit_dismissed,
+            );
+        } else {
+            let passes: Vec<Option<DrawPassId>> = try_bus(cx)
+                .map(|b| b.windows.keys().copied().collect())
+                .unwrap_or_default();
+            for pid in passes {
+                Self::close_context_menu_in_pass(
+                    cx,
+                    pid,
+                    owner_uid,
+                    reason,
+                    restore_focus,
+                    emit_dismissed,
+                );
+            }
+        }
+    }
+
+    pub(crate) fn close_context_menu_in_pass(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        owner_uid: Option<WidgetUid>,
+        reason: OverlayCloseReason,
+        restore_focus: bool,
+        emit_dismissed: bool,
+    ) {
+        let taken = {
+            let st = ensure_bus(cx).state_mut(pass_id);
+            let should_close = match (&st.open_context_menu, owner_uid) {
+                (Some(open), Some(target)) => open.owner_uid == target,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if !should_close {
+                None
+            } else {
+                let open = st.open_context_menu.take();
+                if st.open_menu.is_none() {
+                    st.menu_cancel_scope = None;
+                }
+                open
+            }
+        };
+        if let Some(mut req) = taken {
+            let uid = req.owner_uid;
+            let target_id = req.session.target_id().to_owned();
+            req.session.close();
+            if restore_focus {
+                req.opener.restore(cx);
+            }
+            #[cfg(feature = "overlays")]
+            if emit_dismissed {
+                cx.widget_action(
+                    uid,
+                    crate::components::context_menu::KitContextMenuAction::Dismissed {
+                        target_id,
+                        reason,
+                    },
+                );
+            }
+            #[cfg(not(feature = "overlays"))]
+            let _ = (uid, target_id, reason, emit_dismissed);
+            cx.redraw_all();
+        }
+    }
+
     pub(crate) fn is_select_menu_open(cx: &Cx, owner_uid: WidgetUid) -> bool {
         try_bus(cx)
             .and_then(|b| b.find_menu_pass(owner_uid))
             .is_some()
     }
 
+    #[cfg(feature = "overlays")]
+    pub(crate) fn is_context_menu_open(cx: &Cx, owner_uid: WidgetUid) -> bool {
+        try_bus(cx)
+            .and_then(|b| b.find_context_menu_pass(owner_uid))
+            .is_some()
+    }
+
     pub(crate) fn has_any_open_menu(cx: &Cx) -> bool {
-        try_bus(cx).is_some_and(|b| b.windows.values().any(|st| st.open_menu.is_some()))
+        try_bus(cx).is_some_and(|b| {
+            b.windows
+                .values()
+                .any(|st| st.open_menu.is_some() || st.open_context_menu.is_some())
+        })
     }
 
     pub(crate) fn has_open_menu_in_pass(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
         try_bus(cx)
             .and_then(|b| b.state(pass_id))
-            .is_some_and(|st| st.open_menu.is_some())
+            .is_some_and(|st| st.open_menu.is_some() || st.open_context_menu.is_some())
     }
 
-    pub(crate) fn menu_blocks_dialog_escape(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
+    pub(crate) fn has_open_context_menu_in_pass(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
+        try_bus(cx)
+            .and_then(|b| b.state(pass_id))
+            .is_some_and(|st| st.open_context_menu.is_some())
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn menu_blocks_popover_escape(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
         try_bus(cx)
             .and_then(|b| b.state(pass_id))
             .is_some_and(|st| {
-                st.open_menu.is_some() || st.escape_consumed_by_menu || st.escape_consumed_by_dialog
+                st.open_menu.is_some()
+                    || st.open_context_menu.is_some()
+                    || st.escape_consumed_by_menu
+                    || st.escape_consumed_by_popover
+            })
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn claim_popover_escape(cx: &mut Cx, pass_id: Option<DrawPassId>) -> bool {
+        let st = ensure_bus(cx).state_mut(pass_id);
+        if st.escape_consumed_by_popover || st.escape_consumed_by_menu {
+            return false;
+        }
+        st.escape_consumed_by_popover = true;
+        true
+    }
+
+    pub(crate) fn menu_blocks_dialog_escape(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
+        let live_popover = |p: &RegisteredPopover| p.alive.upgrade().is_some_and(|c| c.get());
+        try_bus(cx)
+            .and_then(|b| b.state(pass_id))
+            .is_some_and(|st| {
+                st.open_menu.is_some()
+                    || st.open_context_menu.is_some()
+                    || st.open_popovers.iter().any(live_popover)
+                    || st.escape_consumed_by_menu
+                    || st.escape_consumed_by_popover
+                    || st.escape_consumed_by_dialog
             })
     }
 
     pub(crate) fn claim_dialog_escape(cx: &mut Cx, pass_id: Option<DrawPassId>) -> bool {
         let st = ensure_bus(cx).state_mut(pass_id);
-        if st.escape_consumed_by_dialog || st.escape_consumed_by_menu {
+        if st.escape_consumed_by_dialog
+            || st.escape_consumed_by_popover
+            || st.escape_consumed_by_menu
+        {
             return false;
         }
         st.escape_consumed_by_dialog = true;
@@ -755,37 +1528,173 @@ impl KitHost {
         })
     }
 
+    #[cfg(feature = "overlays")]
+    pub(crate) fn register_open_popover(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        popover_uid: WidgetUid,
+        alive: Weak<Cell<bool>>,
+        backdrop_area: Area,
+    ) {
+        let st = ensure_bus(cx).state_mut(pass_id);
+        st.open_popovers
+            .retain(|p| p.uid != popover_uid && p.alive.upgrade().is_some_and(|c| c.get()));
+        st.open_popovers.push(RegisteredPopover {
+            uid: popover_uid,
+            alive,
+            backdrop_area,
+        });
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn update_popover_backdrop_area(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        popover_uid: WidgetUid,
+        backdrop_area: Area,
+    ) {
+        let bus = ensure_bus(cx);
+        for (&pid, st) in bus.windows.iter_mut() {
+            if pid == pass_id || pid.is_none() {
+                for p in &mut st.open_popovers {
+                    if p.uid == popover_uid {
+                        p.backdrop_area = backdrop_area;
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn migrate_open_popover_pass(
+        cx: &mut Cx,
+        old_pass: Option<DrawPassId>,
+        new_pass: Option<DrawPassId>,
+        popover_uid: WidgetUid,
+    ) {
+        if old_pass == new_pass {
+            return;
+        }
+        let bus = ensure_bus(cx);
+        let mut migrated = None;
+        if let Some(old_st) = bus.windows.get_mut(&old_pass) {
+            if let Some(pos) = old_st
+                .open_popovers
+                .iter()
+                .position(|p| p.uid == popover_uid)
+            {
+                migrated = Some(old_st.open_popovers.remove(pos));
+            }
+            old_st
+                .open_popovers
+                .retain(|p| p.alive.upgrade().is_some_and(|c| c.get()));
+        }
+        if let Some(entry) = migrated.filter(|p| p.alive.upgrade().is_some_and(|c| c.get())) {
+            let new_st = bus.state_mut(new_pass);
+            new_st
+                .open_popovers
+                .retain(|p| p.uid != entry.uid && p.alive.upgrade().is_some_and(|c| c.get()));
+            new_st.open_popovers.push(entry);
+        }
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn unregister_open_popover(
+        cx: &mut Cx,
+        _pass_id: Option<DrawPassId>,
+        popover_uid: WidgetUid,
+    ) {
+        let bus = ensure_bus(cx);
+        for st in bus.windows.values_mut() {
+            st.open_popovers
+                .retain(|p| p.uid != popover_uid && p.alive.upgrade().is_some_and(|c| c.get()));
+        }
+    }
+
+    #[cfg(feature = "overlays")]
+    pub(crate) fn is_topmost_popover(
+        cx: &Cx,
+        pass_id: Option<DrawPassId>,
+        popover_uid: WidgetUid,
+    ) -> bool {
+        let live = |p: &RegisteredPopover| p.alive.upgrade().is_some_and(|c| c.get());
+        try_bus(cx).is_some_and(|b| {
+            b.windows
+                .get(&pass_id)
+                .filter(|st| st.open_popovers.iter().any(live))
+                .or_else(|| b.windows.get(&None))
+                .and_then(|st| st.open_popovers.iter().rev().find(|p| live(p)))
+                .is_some_and(|p| p.uid == popover_uid)
+        })
+    }
+
+    /// Root-level watchdog ensuring dropped or ancestor-hidden `KitPopover`s never leave
+    /// orphaned `sweep_lock`s or ghost overlay panels on screen.
+    fn reconcile_open_popovers(&self, cx: &mut Cx, pass_id: Option<DrawPassId>) -> bool {
+        let snapshot: Vec<RegisteredPopover> =
+            ensure_bus(cx).state_mut(pass_id).open_popovers.clone();
+        if snapshot.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for entry in snapshot {
+            let alive_ok = entry.alive.upgrade().is_some_and(|c| c.get());
+            if !alive_ok {
+                if !entry.backdrop_area.is_empty() {
+                    let mut was_locked = true;
+                    let lifted = lift_sweep_lock_for_area(cx, entry.backdrop_area, &mut was_locked);
+                    if let Some(mut items) = lifted {
+                        items.retain(|a| a.draw_list_id() != entry.backdrop_area.draw_list_id());
+                        restore_sweep_lock_for_area(cx, entry.backdrop_area, true, Some(items));
+                    }
+                }
+                ensure_bus(cx)
+                    .state_mut(pass_id)
+                    .open_popovers
+                    .retain(|p| p.uid != entry.uid);
+                changed = true;
+                continue;
+            }
+            if !ancestors_visible_in_tree(cx, self.uid, entry.uid) {
+                #[cfg(feature = "overlays")]
+                {
+                    let w = cx.widget_tree().widget(entry.uid);
+                    if let Some(mut pop) = w.borrow_mut::<crate::components::popover::KitPopover>()
+                    {
+                        pop.close_from_host(cx, OverlayCloseReason::AnchorUnmounted);
+                    };
+                }
+                ensure_bus(cx)
+                    .state_mut(pass_id)
+                    .open_popovers
+                    .retain(|p| p.uid != entry.uid);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     fn is_menu_owner_alive(&self, cx: &Cx, req: &SelectMenuRequest) -> bool {
-        if let Some(list_id) = req.trigger_area.draw_list_id() {
-            if cx.draw_lists.is_id_freed(list_id) {
-                return false;
-            }
-        }
-        if let Some(alive) = &req.owner_alive {
-            let Some(cell) = alive.upgrade() else {
-                return false;
-            };
-            if !cell.get() {
-                return false;
-            }
-        }
-        self.ancestors_visible_if_in_tree(cx, req.owner_uid)
+        is_owner_alive_and_visible(
+            cx,
+            self.uid,
+            req.owner_uid,
+            req.owner_alive.as_ref(),
+            req.trigger_area,
+        )
+    }
+
+    fn is_context_menu_owner_alive(&self, cx: &Cx, req: &ContextMenuRequest) -> bool {
+        is_owner_alive_and_visible(
+            cx,
+            self.uid,
+            req.owner_uid,
+            req.owner_alive.as_ref(),
+            req.trigger_area,
+        )
     }
 
     fn is_tooltip_owner_alive(&self, cx: &Cx, req: &TooltipRequest) -> bool {
-        if let Some(list_id) = req.anchor_area.draw_list_id() {
-            if cx.draw_lists.is_id_freed(list_id) {
-                return false;
-            }
-        }
-        if let Some(alive) = &req.owner_alive {
-            let Some(cell) = alive.upgrade() else {
-                return false;
-            };
-            if !cell.get() {
-                return false;
-            }
-        }
         if let Some(child_weak) = &req.child_weak {
             let Some(child) = child_weak.upgrade() else {
                 return false;
@@ -794,41 +1703,13 @@ impl KitHost {
                 return false;
             }
         }
-        self.ancestors_visible_if_in_tree(cx, req.owner_uid)
-    }
-
-    fn ancestors_visible_if_in_tree(&self, cx: &Cx, owner_uid: WidgetUid) -> bool {
-        let tree = cx.widget_tree();
-        if tree.is_empty() || owner_uid == WidgetUid(0) {
-            return true;
-        }
-        let mut host_ancestors = Vec::with_capacity(8);
-        let mut h = Some(self.uid);
-        while let Some(uid) = h.filter(|&u| u != WidgetUid(0)) {
-            if host_ancestors.len() > 128 {
-                break;
-            }
-            host_ancestors.push(uid);
-            h = tree.parent_of(uid);
-        }
-        if tree.widget(owner_uid).is_empty() {
-            let host_in_tree = tree.parent_of(self.uid).is_some() || tree.root_uid() == self.uid;
-            return !host_in_tree;
-        }
-        let mut cur = Some(owner_uid);
-        let mut depth = 0usize;
-        while let Some(uid) = cur.filter(|&u| u != WidgetUid(0)) {
-            if depth > 128 || host_ancestors.contains(&uid) {
-                break;
-            }
-            let node = tree.widget(uid);
-            if node.is_empty() || !node.visible() {
-                return false;
-            }
-            cur = tree.parent_of(uid);
-            depth += 1;
-        }
-        true
+        is_owner_alive_and_visible(
+            cx,
+            self.uid,
+            req.owner_uid,
+            req.owner_alive.as_ref(),
+            req.anchor_area,
+        )
     }
 
     pub(crate) fn show_tooltip(cx: &mut Cx, req: TooltipRequest) {
@@ -904,7 +1785,7 @@ impl KitHost {
 
     pub(crate) fn unregister_open_dialog(
         cx: &mut Cx,
-        pass_id: Option<DrawPassId>,
+        _pass_id: Option<DrawPassId>,
         dialog_uid: WidgetUid,
     ) {
         let bus = ensure_bus(cx);
@@ -912,7 +1793,18 @@ impl KitHost {
             st.open_dialogs
                 .retain(|(u, w)| *u != dialog_uid && w.upgrade().is_some_and(|c| c.get()));
         }
-        let _ = pass_id;
+    }
+
+    pub(crate) fn topmost_dialog_uid(cx: &Cx, pass_id: Option<DrawPassId>) -> Option<WidgetUid> {
+        let live = |w: &Weak<Cell<bool>>| w.upgrade().is_some_and(|c| c.get());
+        try_bus(cx).and_then(|b| {
+            b.windows
+                .get(&pass_id)
+                .filter(|st| st.open_dialogs.iter().any(|(_, w)| live(w)))
+                .or_else(|| b.windows.get(&None))
+                .and_then(|st| st.open_dialogs.iter().rev().find(|(_, w)| live(w)))
+                .map(|(u, _)| *u)
+        })
     }
 
     pub(crate) fn is_topmost_dialog(
@@ -920,15 +1812,7 @@ impl KitHost {
         pass_id: Option<DrawPassId>,
         dialog_uid: WidgetUid,
     ) -> bool {
-        let live = |w: &Weak<Cell<bool>>| w.upgrade().is_some_and(|c| c.get());
-        try_bus(cx).is_some_and(|b| {
-            b.windows
-                .get(&pass_id)
-                .filter(|st| st.open_dialogs.iter().any(|(_, w)| live(w)))
-                .or_else(|| b.windows.get(&None))
-                .and_then(|st| st.open_dialogs.iter().rev().find(|(_, w)| live(w)))
-                .is_some_and(|(u, _)| *u == dialog_uid)
-        })
+        Self::topmost_dialog_uid(cx, pass_id) == Some(dialog_uid)
     }
 
     fn take_window_menu(&self, cx: &mut Cx) -> Option<SelectMenuRequest> {
@@ -953,6 +1837,35 @@ impl KitHost {
                     .and_then(|st| st.menu_cancel_scope.take());
                 let dst = bus.state_mut(self.last_pass_id);
                 dst.open_menu = Some(unassigned.clone());
+                dst.menu_cancel_scope = scope;
+                return Some(unassigned);
+            }
+        }
+        None
+    }
+
+    fn take_window_context_menu(&self, cx: &mut Cx) -> Option<ContextMenuRequest> {
+        let bus = ensure_bus(cx);
+        if bus
+            .windows
+            .get(&self.last_pass_id)
+            .and_then(|st| st.open_context_menu.as_ref())
+            .is_some()
+        {
+            return bus.state_mut(self.last_pass_id).open_context_menu.clone();
+        }
+        if self.last_pass_id.is_some() {
+            if let Some(unassigned) = bus
+                .windows
+                .get_mut(&None)
+                .and_then(|st| st.open_context_menu.take())
+            {
+                let scope = bus
+                    .windows
+                    .get_mut(&None)
+                    .and_then(|st| st.menu_cancel_scope.take());
+                let dst = bus.state_mut(self.last_pass_id);
+                dst.open_context_menu = Some(unassigned.clone());
                 dst.menu_cancel_scope = scope;
                 return Some(unassigned);
             }
@@ -1049,6 +1962,48 @@ impl KitHost {
         cx.redraw_all();
     }
 
+    fn finish_context_invocation(
+        &mut self,
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        target_id: String,
+        command_id: String,
+        restore_focus: bool,
+    ) {
+        let taken = {
+            let st = ensure_bus(cx).state_mut(pass_id);
+            let open = st.open_context_menu.take();
+            if st.open_menu.is_none() {
+                st.menu_cancel_scope = None;
+            }
+            if let Some(ref req) = open {
+                st.menu_closed_on_keydown_for = Some(req.owner_uid);
+            }
+            open
+        };
+        self.pressed_context_row = None;
+        self.dragged_into_context_from_trigger = false;
+
+        if let Some(mut req) = taken {
+            if restore_focus {
+                req.opener.restore(cx);
+            }
+            #[cfg(feature = "overlays")]
+            cx.widget_action(
+                req.owner_uid,
+                crate::components::context_menu::KitContextMenuAction::Invoked {
+                    target_id,
+                    command_id,
+                },
+            );
+            #[cfg(not(feature = "overlays"))]
+            let _ = (target_id, command_id);
+        }
+        self.release_menu_lock(cx);
+        self.redraw_layers(cx);
+        cx.redraw_all();
+    }
+
     fn row_at_point(&self, abs: DVec2) -> Option<usize> {
         let menu = self.drawn_menu.as_ref()?;
         if !menu.inner_rect.contains(abs) {
@@ -1057,6 +2012,124 @@ impl KitHost {
         menu.rows
             .iter()
             .position(|slot| slot.is_some_and(|r| r.contains(abs)))
+    }
+
+    fn any_context_surface_contains(&self, abs: DVec2) -> bool {
+        self.drawn_context_levels
+            .iter()
+            .rev()
+            .any(|l| l.rect.contains(abs))
+    }
+
+    fn context_row_at_point(&self, abs: DVec2) -> Option<(usize, usize)> {
+        for level in self.drawn_context_levels.iter().rev() {
+            if !level.rect.contains(abs) {
+                continue;
+            }
+            if !level.inner_rect.contains(abs) {
+                return None;
+            }
+            let row = level
+                .rows
+                .iter()
+                .position(|slot| slot.is_some_and(|r| r.contains(abs)))?;
+            return Some((level.depth, row));
+        }
+        None
+    }
+
+    /// When a secondary press (right-click) occurs outside an already-open popup menu,
+    /// immediately opens any eligible `KitContextMenu` trigger under `abs` in one gesture
+    /// (respecting active modal `KitDialog` scrims without borrowing currently-active ancestor `View`s).
+    #[cfg(feature = "overlays")]
+    fn try_retarged_context_menu_at_point(
+        &self,
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        abs: DVec2,
+    ) -> bool {
+        let mut candidates = ensure_bus(cx).state_mut(pass_id).context_targets.clone();
+        if pass_id.is_some() {
+            if let Some(none_st) = ensure_bus(cx).windows.get(&None) {
+                for extra in &none_st.context_targets {
+                    if !candidates.iter().any(|c| c.uid == extra.uid) {
+                        candidates.push(extra.clone());
+                    }
+                }
+            }
+        }
+        if candidates.is_empty() {
+            return false;
+        }
+        let modal_uid = Self::topmost_dialog_uid(cx, pass_id);
+        let is_inside_modal = |uid: WidgetUid| -> bool {
+            let Some(m_uid) = modal_uid else {
+                return true;
+            };
+            let tree = cx.widget_tree();
+            let mut cur = Some(uid);
+            let mut depth = 0usize;
+            while let Some(u) = cur.filter(|&x| x != WidgetUid(0)) {
+                if u == m_uid {
+                    return true;
+                }
+                if depth > 128 {
+                    break;
+                }
+                cur = tree.parent_of(u);
+                depth += 1;
+            }
+            false
+        };
+
+        let mut hit_uid = None;
+        for cand in candidates.iter().rev() {
+            if !cand.alive.upgrade().is_some_and(|c| c.get()) {
+                continue;
+            }
+            if !is_inside_modal(cand.uid) {
+                continue;
+            }
+            if !ancestors_visible_in_tree(cx, self.uid, cand.uid) {
+                continue;
+            }
+            let live_area = refresh_area_after_redraws(cx, cand.area);
+            let clip = live_area.clipped_rect_union(cx);
+            let rect = if clip.size.x > 0.0 && clip.size.y > 0.0 {
+                clip
+            } else {
+                resolved_area_rect(cx, live_area).unwrap_or_default()
+            };
+            if rect.contains(abs) {
+                hit_uid = Some(cand.uid);
+                break;
+            }
+        }
+        let Some(uid) = hit_uid else {
+            return false;
+        };
+        let hit_widget = cx.widget_tree().widget(uid);
+        let mut opened = false;
+        if let Some(mut cm) =
+            hit_widget.borrow_mut::<crate::components::context_menu::KitContextMenu>()
+        {
+            if cm.enabled() && cm.visible() {
+                let tid = cm.target_id().to_owned();
+                cm.open_anchored_with_opener(cx, tid, Some(abs), false, CapturedOpener::default());
+                opened = true;
+            }
+        }
+        opened
+    }
+
+    #[cfg(not(feature = "overlays"))]
+    fn try_retarged_context_menu_at_point(
+        &self,
+        _cx: &mut Cx,
+        _pass_id: Option<DrawPassId>,
+        _abs: DVec2,
+    ) -> bool {
+        false
     }
 
     fn placement_for_tooltip(place: TooltipPlacement) -> Placement {
@@ -1120,8 +2193,10 @@ impl KitHost {
 impl Widget for KitHost {
     fn semantics(&self, _cx: &Cx, node: &mut a11y_tree::Node) {
         node.role = a11y_tree::Role::Generic;
-        let has_content =
-            self.is_active && (self.drawn_menu.is_some() || self.drawn_tooltip.is_some());
+        let has_content = self.is_active
+            && (self.drawn_menu.is_some()
+                || !self.drawn_context_levels.is_empty()
+                || self.drawn_tooltip.is_some());
         node.states.set(a11y_tree::States::HIDDEN, !has_content);
     }
 
@@ -1175,6 +2250,116 @@ impl Widget for KitHost {
                 ));
             }
         }
+        for level in &self.drawn_context_levels {
+            // `NodeId::part` encodes the part key in the high `u16`, so keep all part keys `< 65535`.
+            let menu_key = 10 + level.depth as u64;
+            let parent_menu = (level.depth > 0).then(|| 10 + (level.depth - 1) as u64);
+            let interactive_total = level
+                .entries
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        ContextMenuEntry::Command { .. } | ContextMenuEntry::Submenu { .. }
+                    )
+                })
+                .count() as u32;
+            out.push((
+                menu_key,
+                parent_menu,
+                Node {
+                    role: Role::Menu,
+                    bounds: makepad_platform::a11y::semantic_rect(level.rect),
+                    set_size: interactive_total,
+                    ..Default::default()
+                },
+            ));
+            let mut pos_in_set = 0u32;
+            for (row_idx, entry) in level.entries.iter().enumerate() {
+                let bounds_rect = level.rows.get(row_idx).copied().flatten().unwrap_or(Rect {
+                    pos: level.inner_rect.pos,
+                    size: dvec2(level.inner_rect.size.x, 0.0),
+                });
+                let part_key = 2000 + (level.depth as u64) * 256 + row_idx as u64;
+                match entry {
+                    ContextMenuEntry::Command {
+                        id,
+                        label,
+                        shortcut,
+                        enabled,
+                        ..
+                    } => {
+                        pos_in_set += 1;
+                        let mut states = States::empty();
+                        states.set(States::DISABLED, !*enabled);
+                        states.set(States::SELECTED, level.highlighted == Some(row_idx));
+                        if *enabled {
+                            states.insert(States::FOCUSABLE);
+                        }
+                        let actions = if *enabled {
+                            Actions::PRESS | Actions::FOCUS
+                        } else {
+                            Actions::empty()
+                        };
+                        out.push((
+                            part_key,
+                            Some(menu_key),
+                            Node {
+                                role: Role::MenuItem,
+                                name: label.clone(),
+                                value: id.clone(),
+                                key_shortcut: shortcut.clone(),
+                                bounds: makepad_platform::a11y::semantic_rect(bounds_rect),
+                                states,
+                                actions,
+                                pos_in_set,
+                                set_size: interactive_total,
+                                ..Default::default()
+                            },
+                        ));
+                    }
+                    ContextMenuEntry::Submenu {
+                        id,
+                        label,
+                        enabled,
+                        children,
+                    } => {
+                        pos_in_set += 1;
+                        let is_enabled = *enabled && !children.is_empty();
+                        let is_expanded = self.drawn_context_levels.len() > level.depth + 1
+                            && level.highlighted == Some(row_idx);
+                        let mut states = States::HAS_POPUP;
+                        states.set(States::DISABLED, !is_enabled);
+                        states.set(States::EXPANDED, is_expanded);
+                        states.set(States::SELECTED, level.highlighted == Some(row_idx));
+                        if is_enabled {
+                            states.insert(States::FOCUSABLE);
+                        }
+                        let actions = if is_enabled {
+                            Actions::PRESS | Actions::EXPAND | Actions::FOCUS
+                        } else {
+                            Actions::empty()
+                        };
+                        out.push((
+                            part_key,
+                            Some(menu_key),
+                            Node {
+                                role: Role::MenuItem,
+                                name: label.clone(),
+                                value: id.clone(),
+                                bounds: makepad_platform::a11y::semantic_rect(bounds_rect),
+                                states,
+                                actions,
+                                pos_in_set,
+                                set_size: interactive_total,
+                                ..Default::default()
+                            },
+                        ));
+                    }
+                    ContextMenuEntry::Separator | ContextMenuEntry::Label(_) => {}
+                }
+            }
+        }
         if let Some(tip) = &self.drawn_tooltip {
             out.push((
                 2,
@@ -1202,11 +2387,55 @@ impl Widget for KitHost {
         let Some(key) = cx.a11y.action_part_key(request.node) else {
             return ActionResult::Unhandled;
         };
+        let pass_id = self.last_pass_id;
+        if key >= 2000 {
+            let rel = (key - 2000) as usize;
+            let depth = rel / 256;
+            let row_idx = rel % 256;
+            match request.action {
+                A::PRESS | A::SELECT | A::EXPAND => {
+                    let outcome = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .map(|m| m.session.activate_at(depth, row_idx, true))
+                        .unwrap_or(ContextMenuActivateOutcome::Ignored);
+                    match outcome {
+                        ContextMenuActivateOutcome::Invoked {
+                            target_id,
+                            command_id,
+                            ..
+                        } => {
+                            self.finish_context_invocation(
+                                cx, pass_id, target_id, command_id, true,
+                            );
+                            return ActionResult::Handled;
+                        }
+                        ContextMenuActivateOutcome::OpenedSubmenu { .. } => {
+                            self.redraw_layers(cx);
+                            return ActionResult::Handled;
+                        }
+                        ContextMenuActivateOutcome::Ignored => return ActionResult::Disabled,
+                    }
+                }
+                A::FOCUS => {
+                    let changed = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .is_some_and(|m| m.session.hover_at(depth, Some(row_idx)));
+                    if changed {
+                        self.redraw_layers(cx);
+                    }
+                    return ActionResult::Handled;
+                }
+                _ => return ActionResult::Unhandled,
+            }
+        }
         if key < 100 {
             return ActionResult::Unhandled;
         }
         let index = (key - 100) as usize;
-        let pass_id = self.last_pass_id;
         let opt_enabled = ensure_bus(cx)
             .state_mut(pass_id)
             .open_menu
@@ -1253,14 +2482,20 @@ impl Widget for KitHost {
         }
         let pass_id = self.last_pass_id;
 
+        if matches!(event, Event::Actions(_)) && self.reconcile_open_popovers(cx, pass_id) {
+            cx.redraw_all();
+        }
+
         if self.anchor_sync_next_frame.is_event(event).is_some() {
-            let mut needs_redraw = false;
+            let mut needs_redraw = self.reconcile_open_popovers(cx, pass_id);
             let menu_check = ensure_bus(cx).state_mut(pass_id).open_menu.clone();
             if let Some(m) = menu_check {
                 if !self.is_menu_owner_alive(cx, &m) {
                     let st = ensure_bus(cx).state_mut(pass_id);
                     st.open_menu = None;
-                    st.menu_cancel_scope = None;
+                    if st.open_context_menu.is_none() {
+                        st.menu_cancel_scope = None;
+                    }
                     needs_redraw = true;
                 } else if let Some(live_rect) = Self::resolved_area_rect(cx, m.trigger_area) {
                     let moved = rects_differ(live_rect, m.anchor_rect);
@@ -1269,6 +2504,32 @@ impl Widget for KitHost {
                     }
                     if moved {
                         needs_redraw = true;
+                    }
+                }
+            }
+            let ctx_check = ensure_bus(cx).state_mut(pass_id).open_context_menu.clone();
+            if let Some(cm) = ctx_check {
+                if !self.is_context_menu_owner_alive(cx, &cm) {
+                    Self::close_context_menu_in_pass(
+                        cx,
+                        pass_id,
+                        Some(cm.owner_uid),
+                        OverlayCloseReason::AnchorUnmounted,
+                        false,
+                        true,
+                    );
+                    needs_redraw = true;
+                } else if !cm.is_point_anchor {
+                    if let Some(live_rect) = Self::resolved_area_rect(cx, cm.trigger_area) {
+                        let moved = rects_differ(live_rect, cm.anchor_rect);
+                        if let Some(cur) =
+                            ensure_bus(cx).state_mut(pass_id).open_context_menu.as_mut()
+                        {
+                            cur.anchor_rect = live_rect;
+                        }
+                        if moved {
+                            needs_redraw = true;
+                        }
                     }
                 }
             }
@@ -1354,12 +2615,15 @@ impl Widget for KitHost {
                 {
                     let st = ensure_bus(cx).state_mut(pass_id);
                     st.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_popover = false;
                     st.escape_consumed_by_dialog = false;
                     st.menu_closed_on_keydown_for = None;
                 }
                 self.swallow_pointer_until_up = false;
                 self.pressed_option = None;
+                self.pressed_context_row = None;
                 self.dragged_into_menu_from_trigger = false;
+                self.dragged_into_context_from_trigger = false;
                 if !Self::has_open_menu_in_pass(cx, pass_id) {
                     self.release_menu_lock(cx);
                 }
@@ -1369,6 +2633,7 @@ impl Widget for KitHost {
                 st.menu_closed_on_keydown_for = None;
                 if key.key_code == KeyCode::Escape {
                     st.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_popover = false;
                     st.escape_consumed_by_dialog = false;
                 }
             }
@@ -1377,12 +2642,14 @@ impl Widget for KitHost {
                 st.menu_closed_on_keydown_for = None;
                 if !key.is_repeat {
                     st.escape_consumed_by_menu = false;
+                    st.escape_consumed_by_popover = false;
                     st.escape_consumed_by_dialog = false;
                 }
             }
             Event::MouseDown(_) | Event::MouseMove(_) => {
                 let st = ensure_bus(cx).state_mut(pass_id);
                 st.escape_consumed_by_menu = false;
+                st.escape_consumed_by_popover = false;
                 st.escape_consumed_by_dialog = false;
                 st.menu_closed_on_keydown_for = None;
             }
@@ -1437,7 +2704,13 @@ impl Widget for KitHost {
             }
         }
 
-        let menu_is_open = Self::has_open_menu_in_pass(cx, pass_id);
+        let select_menu_open = try_bus(cx)
+            .and_then(|b| b.state(pass_id))
+            .is_some_and(|st| st.open_menu.is_some());
+        let context_menu_open = try_bus(cx)
+            .and_then(|b| b.state(pass_id))
+            .is_some_and(|st| st.open_context_menu.is_some());
+        let menu_is_open = select_menu_open || context_menu_open;
 
         if !menu_is_open && self.swallow_pointer_until_up {
             let backdrop_area = self.draw_menu_backdrop.area();
@@ -1455,11 +2728,20 @@ impl Widget for KitHost {
 
         if !menu_is_open {
             self.dragged_into_menu_from_trigger = false;
+            self.dragged_into_context_from_trigger = false;
+            self.pressed_option = None;
+            self.pressed_context_row = None;
             self.release_menu_lock(cx);
             return;
         }
 
-        // Track wheel / trackpad scrolling inside the open menu surface.
+        // Branch A: `KitContextMenu` (`K-022`) hierarchical submenu stack.
+        if context_menu_open {
+            self.handle_context_menu_event(cx, pass_id, event);
+            return;
+        }
+
+        // Branch B: `KitSelect` (`K-010`) popup listbox.
         if let Event::Scroll(se) = event {
             if let Some(drawn) = &self.drawn_menu {
                 if drawn.rect.contains(se.abs) && drawn.max_scroll_y > 0.0 {
@@ -1477,7 +2759,6 @@ impl Widget for KitHost {
             }
         }
 
-        // Keyboard handling while a `KitSelect` popup menu is open.
         if let Event::KeyDown(key) = event {
             match key.key_code {
                 KeyCode::Escape if !key.is_repeat => {
@@ -1578,7 +2859,6 @@ impl Widget for KitHost {
             }
         }
 
-        // Support press-drag-release starting on the `KitSelect` trigger into the popup menu.
         if let Event::MouseMove(mm) = event {
             let hovered = self.row_at_point(mm.abs);
             let changed = {
@@ -1628,9 +2908,6 @@ impl Widget for KitHost {
             }
         }
 
-        // Pointer handling on the menu backdrop & option rows.
-        // Use `hits_with_sweep_area(..., backdrop_area)` while keeping `backdrop_area`
-        // sweep-locked on top so underlying `KitDialog` scrim locks never block option clicks!
         let backdrop_area = self.draw_menu_backdrop.area();
         if !backdrop_area.is_valid(cx) {
             return;
@@ -1700,6 +2977,7 @@ impl Widget for KitHost {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, _walk: Walk) -> DrawStep {
         if !self.visible {
             self.drawn_menu = None;
+            self.drawn_context_levels.clear();
             self.drawn_tooltip = None;
             self.release_menu_lock(cx.cx);
             return DrawStep::done();
@@ -1709,7 +2987,6 @@ impl Widget for KitHost {
         self.last_pass_id = pass_id;
         let redraw_id = cx.cx.redraw_id;
 
-        // Enforce single active `KitHost` per window/pass on each redraw.
         if let Some(pid) = pass_id {
             let bus = ensure_bus(cx.cx);
             match bus.active_host_by_pass.get(&pid).copied() {
@@ -1718,6 +2995,7 @@ impl Widget for KitHost {
                 {
                     self.is_active = false;
                     self.drawn_menu = None;
+                    self.drawn_context_levels.clear();
                     self.drawn_tooltip = None;
                     self.area = Area::Empty;
                     self.release_menu_lock(cx.cx);
@@ -1731,6 +3009,8 @@ impl Widget for KitHost {
         } else {
             self.is_active = true;
         }
+
+        let _ = self.reconcile_open_popovers(cx.cx, pass_id);
 
         let pass_size = Self::pass_dimensions(cx);
 
@@ -1747,17 +3027,34 @@ impl Widget for KitHost {
             if m.options.is_empty() || !self.is_menu_owner_alive(cx.cx, m) {
                 let st = ensure_bus(cx.cx).state_mut(pass_id);
                 st.open_menu = None;
-                st.menu_cancel_scope = None;
+                if st.open_context_menu.is_none() {
+                    st.menu_cancel_scope = None;
+                }
                 open_menu = None;
             }
         }
 
-        // 1. Popup Menu Layer (`KitSelect`) with viewport clipping & scrolling
+        let mut open_ctx = self.take_window_context_menu(cx.cx);
+        if let Some(ref cm) = open_ctx {
+            if !cm.session.is_open() || !self.is_context_menu_owner_alive(cx.cx, cm) {
+                let st = ensure_bus(cx.cx).state_mut(pass_id);
+                st.open_context_menu = None;
+                if st.open_menu.is_none() {
+                    st.menu_cancel_scope = None;
+                }
+                open_ctx = None;
+            }
+        }
+
+        // 1. Popup Menu Layer (`KitSelect` OR `KitContextMenu` submenu stack)
         self.drawn_menu = None;
+        self.drawn_context_levels.clear();
         if let Some(mut menu_list) = self.menu_draw_list.take() {
             Self::begin_layer_list(&mut menu_list, cx, pass_size);
 
-            if let Some(mut open) = open_menu {
+            if let Some(open_cm) = open_ctx {
+                self.draw_context_menu_stack(cx, pass_id, pass_size, open_cm);
+            } else if let Some(mut open) = open_menu {
                 self.draw_menu_backdrop
                     .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
 
@@ -1798,8 +3095,9 @@ impl Widget for KitHost {
                         }
                         open.anchor_rect
                     };
-                if self.menu_anim_key != Some(open.owner_uid) {
-                    self.menu_anim_key = Some(open.owner_uid);
+                let anim_key = (open.owner_uid, 0u64);
+                if self.menu_anim_key != Some(anim_key) {
+                    self.menu_anim_key = Some(anim_key);
                     self.menu_anim_start = None;
                     self.menu_anim_t = 0.50;
                     self.menu_anim_next_frame = cx.new_next_frame();
@@ -1835,7 +3133,6 @@ impl Widget for KitHost {
                     size: inner_rect.size,
                 };
                 let max_scroll_y = (total_rows_h - inner_rect.size.y).max(0.0);
-                // Keep initial selection/highlight scrolled into view on first open.
                 let clamped_scroll = if open.scroll_y == 0.0 {
                     if let Some(hi) = open.highlighted {
                         scroll_row_into_view(0.0, hi, item_h, inner_rect.size.y)
@@ -1851,7 +3148,6 @@ impl Widget for KitHost {
                     live_open.scroll_y = clamped_scroll;
                 }
 
-                // Clip all option rows strictly inside `inner_rect`.
                 cx.begin_turtle(
                     Walk::fixed(visual_inner_rect.size.x, visual_inner_rect.size.y)
                         .with_abs_pos(visual_inner_rect.pos),
@@ -1955,7 +3251,10 @@ impl Widget for KitHost {
             self.menu_draw_list = Some(menu_list);
         }
 
-        if self.drawn_menu.is_some() || self.swallow_pointer_until_up {
+        if self.drawn_menu.is_some()
+            || !self.drawn_context_levels.is_empty()
+            || self.swallow_pointer_until_up
+        {
             self.ensure_menu_lock(cx.cx);
         } else {
             self.release_menu_lock(cx.cx);
@@ -2004,8 +3303,6 @@ impl Widget for KitHost {
                     let max_w = TIP_MD.max_width_px as f64;
                     let inner_max_w = (max_w - 2.0 * pad_x).max(24.0) as f32;
 
-                    // Measure and wrap with Makepad's real text layouter so multi-word,
-                    // CJK, spaceless tokens, and explicit newlines match `bubble_h` 1:1.
                     let laid = self.draw_tip_text.layout(
                         cx.cx.cx,
                         0.0,
@@ -2021,21 +3318,15 @@ impl Widget for KitHost {
                     let bubble_h = (text_h + 2.0 * pad_y).ceil();
 
                     let margin = TIP_MD.viewport_margin_px as f64;
-                    let bounds = Rect {
-                        pos: dvec2(margin, margin),
-                        size: dvec2(
-                            (pass_size.x - 2.0 * margin).max(1.0),
-                            (pass_size.y - 2.0 * margin).max(1.0),
-                        ),
-                    };
-                    let placed = place_overlay(&PlaceRequest {
+                    let placed = place_anchored_overlay(
                         anchor,
-                        size: dvec2(bubble_w, bubble_h),
-                        bounds,
-                        gap: TIP_MD.gap_px as f64,
-                        placement: Self::placement_for_tooltip(tip.placement),
-                        match_anchor_width: false,
-                    });
+                        dvec2(bubble_w, bubble_h),
+                        pass_size,
+                        margin,
+                        TIP_MD.gap_px as f64,
+                        Self::placement_for_tooltip(tip.placement),
+                        false,
+                    );
                     let chosen_side = Self::side_to_tooltip_placement(placed.side);
 
                     let slide_px = (1.0 - tip_open_t) as f64 * 2.0;
@@ -2117,6 +3408,754 @@ impl Widget for KitHost {
     }
 }
 
+impl KitHost {
+    fn handle_context_menu_event(
+        &mut self,
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        event: &Event,
+    ) {
+        if let Event::KeyDown(key) = event {
+            match key.key_code {
+                KeyCode::Escape if !key.is_repeat => {
+                    let (outcome, owner_uid) = {
+                        let st = ensure_bus(cx).state_mut(pass_id);
+                        st.escape_consumed_by_menu = true;
+                        match st.open_context_menu.as_mut() {
+                            Some(open) => (open.session.handle_escape(), Some(open.owner_uid)),
+                            None => (ContextMenuEscapeOutcome::NotOpen, None),
+                        }
+                    };
+                    match outcome {
+                        ContextMenuEscapeOutcome::PoppedSubmenu { .. } => {
+                            self.pressed_context_row = None;
+                            self.redraw_layers(cx);
+                            cx.redraw_all();
+                        }
+                        ContextMenuEscapeOutcome::ClosedRoot => {
+                            ensure_bus(cx).state_mut(pass_id).menu_closed_on_keydown_for =
+                                owner_uid;
+                            Self::close_context_menu_in_pass(
+                                cx,
+                                pass_id,
+                                None,
+                                OverlayCloseReason::Escape,
+                                true,
+                                true,
+                            );
+                            self.swallow_pointer_until_up = false;
+                            self.pressed_context_row = None;
+                            self.dragged_into_context_from_trigger = false;
+                            self.release_menu_lock(cx);
+                            self.redraw_layers(cx);
+                        }
+                        ContextMenuEscapeOutcome::NotOpen => {}
+                    }
+                    return;
+                }
+                KeyCode::Tab => {
+                    let owner = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_ref()
+                        .map(|m| m.owner_uid);
+                    ensure_bus(cx).state_mut(pass_id).menu_closed_on_keydown_for = owner;
+                    Self::close_context_menu_in_pass(
+                        cx,
+                        pass_id,
+                        None,
+                        OverlayCloseReason::TabOut,
+                        true,
+                        true,
+                    );
+                    self.swallow_pointer_until_up = false;
+                    self.pressed_context_row = None;
+                    self.dragged_into_context_from_trigger = false;
+                    self.release_menu_lock(cx);
+                    self.redraw_layers(cx);
+                    return;
+                }
+                KeyCode::ArrowDown | KeyCode::ArrowUp | KeyCode::Home | KeyCode::End => {
+                    let changed = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .is_some_and(|open| match key.key_code {
+                            KeyCode::ArrowDown => open.session.step_vertical(1),
+                            KeyCode::ArrowUp => open.session.step_vertical(-1),
+                            KeyCode::Home => open.session.jump_home(),
+                            KeyCode::End => open.session.jump_end(),
+                            _ => false,
+                        });
+                    if changed {
+                        self.redraw_layers(cx);
+                    }
+                    return;
+                }
+                KeyCode::ArrowRight if !key.is_repeat => {
+                    let changed = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .is_some_and(|open| open.session.enter_submenu());
+                    if changed {
+                        self.redraw_layers(cx);
+                    }
+                    return;
+                }
+                KeyCode::ArrowLeft if !key.is_repeat => {
+                    let changed = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .is_some_and(|open| open.session.leave_submenu());
+                    if changed {
+                        self.redraw_layers(cx);
+                    }
+                    return;
+                }
+                KeyCode::ReturnKey | KeyCode::NumpadEnter | KeyCode::Space if !key.is_repeat => {
+                    let outcome = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .map(|open| open.session.activate_highlighted())
+                        .unwrap_or(ContextMenuActivateOutcome::Ignored);
+                    match outcome {
+                        ContextMenuActivateOutcome::OpenedSubmenu { .. } => {
+                            self.redraw_layers(cx);
+                        }
+                        ContextMenuActivateOutcome::Invoked {
+                            target_id,
+                            command_id,
+                            ..
+                        } => {
+                            self.finish_context_invocation(
+                                cx, pass_id, target_id, command_id, true,
+                            );
+                        }
+                        ContextMenuActivateOutcome::Ignored => {}
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+
+        // Secondary click outside an open context menu: immediately retarget onto another
+        // `KitContextMenu` under the pointer if one exists, or dismiss cleanly.
+        if let Event::MouseDown(me) = event {
+            if me.button.is_secondary() && !self.any_context_surface_contains(me.abs) {
+                self.pressed_context_row = None;
+                self.dragged_into_context_from_trigger = false;
+                Self::close_context_menu_in_pass(
+                    cx,
+                    pass_id,
+                    None,
+                    OverlayCloseReason::OutsidePointer,
+                    false,
+                    true,
+                );
+                if !self.try_retarged_context_menu_at_point(cx, pass_id, me.abs) {
+                    self.swallow_pointer_until_up = true;
+                }
+                self.redraw_layers(cx);
+                return;
+            }
+        }
+
+        if let Event::MouseMove(mm) = event {
+            if let Some((depth, row)) = self.context_row_at_point(mm.abs) {
+                self.dragged_into_context_from_trigger = true;
+                let changed = ensure_bus(cx)
+                    .state_mut(pass_id)
+                    .open_context_menu
+                    .as_mut()
+                    .is_some_and(|open| open.session.hover_at(depth, Some(row)));
+                if changed {
+                    self.redraw_layers(cx);
+                }
+            }
+        }
+
+        // Support right-press -> drag into menu -> right-release selection without misfiring
+        // when releasing an unmoved right-click that merely opened the menu.
+        if let Event::MouseUp(mu) = event {
+            if mu.button.is_secondary() && self.dragged_into_context_from_trigger {
+                self.dragged_into_context_from_trigger = false;
+                if let Some((depth, row)) = self.context_row_at_point(mu.abs) {
+                    let outcome = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .map(|open| open.session.activate_at(depth, row, false))
+                        .unwrap_or(ContextMenuActivateOutcome::Ignored);
+                    if let ContextMenuActivateOutcome::Invoked {
+                        target_id,
+                        command_id,
+                        ..
+                    } = outcome
+                    {
+                        self.finish_context_invocation(cx, pass_id, target_id, command_id, false);
+                        return;
+                    }
+                }
+            }
+        }
+
+        let backdrop_area = self.draw_menu_backdrop.area();
+        if !backdrop_area.is_valid(cx) {
+            return;
+        }
+        self.ensure_menu_lock(cx);
+
+        match event.hits_with_sweep_area(cx, backdrop_area, backdrop_area) {
+            Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                self.dragged_into_context_from_trigger = false;
+                if !self.any_context_surface_contains(fe.abs) {
+                    self.pressed_context_row = None;
+                    self.swallow_pointer_until_up = true;
+                    Self::close_context_menu_in_pass(
+                        cx,
+                        pass_id,
+                        None,
+                        OverlayCloseReason::OutsidePointer,
+                        false,
+                        true,
+                    );
+                    self.redraw_layers(cx);
+                    return;
+                }
+                if let Some((depth, row)) = self.context_row_at_point(fe.abs) {
+                    let epoch = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .map(|open| {
+                            open.session.hover_at(depth, Some(row));
+                            open.session.session_epoch()
+                        })
+                        .unwrap_or(0);
+                    self.pressed_context_row = Some((epoch, depth, row));
+                    self.redraw_layers(cx);
+                } else {
+                    self.pressed_context_row = None;
+                }
+            }
+            Hit::FingerMove(fe) => {
+                if let Some((depth, row)) = self.context_row_at_point(fe.abs) {
+                    let changed = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_mut()
+                        .is_some_and(|open| open.session.hover_at(depth, Some(row)));
+                    if changed {
+                        self.redraw_layers(cx);
+                    }
+                }
+            }
+            Hit::FingerUp(fe) if fe.is_primary_hit() && !fe.cancelled => {
+                let pressed = self.pressed_context_row.take();
+                if let Some((depth, row)) = self.context_row_at_point(fe.abs) {
+                    let cur_epoch = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_context_menu
+                        .as_ref()
+                        .map_or(0, |m| m.session.session_epoch());
+                    let matches_press =
+                        pressed.is_none_or(|(ep, d, r)| ep == cur_epoch && d == depth && r == row);
+                    if matches_press {
+                        let outcome = ensure_bus(cx)
+                            .state_mut(pass_id)
+                            .open_context_menu
+                            .as_mut()
+                            .map(|open| open.session.activate_at(depth, row, false))
+                            .unwrap_or(ContextMenuActivateOutcome::Ignored);
+                        match outcome {
+                            ContextMenuActivateOutcome::Invoked {
+                                target_id,
+                                command_id,
+                                ..
+                            } => {
+                                self.finish_context_invocation(
+                                    cx, pass_id, target_id, command_id, false,
+                                );
+                            }
+                            ContextMenuActivateOutcome::OpenedSubmenu { .. } => {
+                                self.redraw_layers(cx);
+                            }
+                            ContextMenuActivateOutcome::Ignored => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_context_menu_stack(
+        &mut self,
+        cx: &mut Cx2d,
+        pass_id: Option<DrawPassId>,
+        pass_size: DVec2,
+        open: ContextMenuRequest,
+    ) {
+        self.draw_menu_backdrop
+            .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+
+        let anim_key = (open.owner_uid, open.session.session_epoch());
+        if self.menu_anim_key != Some(anim_key) {
+            self.menu_anim_key = Some(anim_key);
+            self.menu_anim_start = None;
+            self.menu_anim_t = 0.50;
+            self.menu_anim_next_frame = cx.new_next_frame();
+        }
+        let open_t = self.menu_anim_t.clamp(0.0, 1.0);
+        let slide_y = (1.0 - open_t) as f64 * -2.0;
+
+        let root_anchor = if open.is_point_anchor {
+            open.anchor_rect
+        } else if let Some(live_rect) = Self::resolved_area_rect(cx.cx, open.trigger_area) {
+            if let Some(cur) = ensure_bus(cx.cx)
+                .state_mut(pass_id)
+                .open_context_menu
+                .as_mut()
+            {
+                cur.anchor_rect = live_rect;
+            }
+            live_rect
+        } else {
+            if !open.trigger_area.is_empty() {
+                self.anchor_sync_next_frame = cx.new_next_frame();
+            }
+            open.anchor_rect
+        };
+
+        let pad = CTX_MD.popup_padding_px as f64;
+        let item_pad_x = CTX_MD.item_pad_x_px as f64;
+        let item_gap = CTX_MD.item_gap_px as f64;
+        let chevron_w = CTX_MD.chevron_reserve_px as f64;
+        let margin = CTX_MD.viewport_margin_px as f64;
+
+        let base_ink = self.base_item_ink.unwrap_or(self.draw_item_text.color);
+        let base_danger = self
+            .base_danger_ink
+            .unwrap_or(self.draw_danger_item_text.color);
+        let base_shortcut = self
+            .base_shortcut_ink
+            .unwrap_or(self.draw_shortcut_text.color);
+        let base_section = self
+            .base_section_ink
+            .unwrap_or(self.draw_section_text.color);
+
+        let depth_count = open.session.depth();
+        let mut prev_parent_row_rect: Option<Rect> = None;
+
+        for depth in 0..depth_count {
+            let Some(entries) = open.session.entries_at_depth(depth) else {
+                break;
+            };
+            let highlighted = open.session.highlighted_at_depth(depth);
+            let open_child_parent_idx = open
+                .session
+                .levels()
+                .get(depth + 1)
+                .and_then(|l| l.parent_index);
+
+            let mut max_row_w = 0.0f64;
+            let mut total_rows_h = 0.0f64;
+            for entry in entries {
+                total_rows_h += entry.row_height_px(CTX_MD);
+                match entry {
+                    ContextMenuEntry::Command {
+                        label, shortcut, ..
+                    } => {
+                        let lw = self
+                            .draw_item_text
+                            .prepare_single_line_run(cx, label)
+                            .map(|r| r.width_in_lpxs as f64)
+                            .unwrap_or_else(|| {
+                                label.chars().count() as f64 * CTX_MD.item_font_px as f64 * 0.58
+                            });
+                        let sw = if shortcut.is_empty() {
+                            0.0
+                        } else {
+                            item_gap
+                                + self
+                                    .draw_shortcut_text
+                                    .prepare_single_line_run(cx, shortcut)
+                                    .map(|r| r.width_in_lpxs as f64)
+                                    .unwrap_or_else(|| {
+                                        shortcut.chars().count() as f64
+                                            * CTX_MD.shortcut_font_px as f64
+                                            * 0.62
+                                    })
+                        };
+                        max_row_w = max_row_w.max(lw + sw + 2.0 * item_pad_x + 4.0);
+                    }
+                    ContextMenuEntry::Submenu { label, .. } => {
+                        let lw = self
+                            .draw_item_text
+                            .prepare_single_line_run(cx, label)
+                            .map(|r| r.width_in_lpxs as f64)
+                            .unwrap_or_else(|| {
+                                label.chars().count() as f64 * CTX_MD.item_font_px as f64 * 0.58
+                            });
+                        max_row_w =
+                            max_row_w.max(lw + item_gap + chevron_w + 2.0 * item_pad_x + 4.0);
+                    }
+                    ContextMenuEntry::Label(text) => {
+                        let lw = self
+                            .draw_section_text
+                            .prepare_single_line_run(cx, text)
+                            .map(|r| r.width_in_lpxs as f64)
+                            .unwrap_or_else(|| {
+                                text.chars().count() as f64 * CTX_MD.shortcut_font_px as f64 * 0.58
+                            });
+                        max_row_w = max_row_w.max(lw + 2.0 * item_pad_x + 4.0);
+                    }
+                    ContextMenuEntry::Separator => {}
+                }
+            }
+
+            let content_w = (max_row_w + 2.0 * pad)
+                .ceil()
+                .clamp(CTX_MD.min_width_px as f64, CTX_MD.max_width_px as f64);
+            let content_h = (total_rows_h + 2.0 * pad).ceil();
+
+            let (level_anchor, placement, gap) = if depth == 0 {
+                (
+                    root_anchor,
+                    Placement::BOTTOM_START,
+                    if open.is_point_anchor { 2.0 } else { 4.0 },
+                )
+            } else {
+                let parent_r = prev_parent_row_rect.unwrap_or(root_anchor);
+                // Shift submenu anchor up by `pad` (`-4px` alignOffset) so the submenu's
+                // first row aligns cleanly with its parent trigger row.
+                let aligned_anchor = Rect {
+                    pos: dvec2(parent_r.pos.x, parent_r.pos.y - pad),
+                    size: dvec2(parent_r.size.x, parent_r.size.y + 2.0 * pad),
+                };
+                (
+                    aligned_anchor,
+                    Placement::new(Side::Right, PlaceAlign::Start),
+                    2.0,
+                )
+            };
+
+            let placed = place_anchored_overlay(
+                level_anchor,
+                dvec2(content_w, content_h),
+                pass_size,
+                margin,
+                gap,
+                placement,
+                false,
+            );
+            let visual_rect = Rect {
+                pos: dvec2(placed.rect.pos.x, placed.rect.pos.y + slide_y),
+                size: placed.rect.size,
+            };
+
+            self.draw_menu_surface.radius = CTX_MD.radius_px as f32;
+            self.draw_menu_surface.open_t = open_t;
+            self.draw_menu_surface.draw_abs(cx, visual_rect);
+
+            let inner_rect = Rect {
+                pos: dvec2(placed.rect.pos.x + pad, placed.rect.pos.y + pad),
+                size: dvec2(
+                    (placed.rect.size.x - 2.0 * pad).max(1.0),
+                    (placed.rect.size.y - 2.0 * pad).max(1.0),
+                ),
+            };
+            let visual_inner = Rect {
+                pos: dvec2(inner_rect.pos.x, inner_rect.pos.y + slide_y),
+                size: inner_rect.size,
+            };
+
+            cx.begin_turtle(
+                Walk::fixed(visual_rect.size.x, visual_rect.size.y).with_abs_pos(visual_rect.pos),
+                Layout {
+                    clip_x: true,
+                    clip_y: true,
+                    ..Layout::default()
+                },
+            );
+
+            let mut cur_y = inner_rect.pos.y;
+            let mut rows = Vec::with_capacity(entries.len());
+            let mut next_parent_rect = None;
+
+            for (idx, entry) in entries.iter().enumerate() {
+                let row_h = entry.row_height_px(CTX_MD);
+                let logical_row = Rect {
+                    pos: dvec2(inner_rect.pos.x, cur_y),
+                    size: dvec2(inner_rect.size.x, row_h),
+                };
+                cur_y += row_h;
+
+                let clipped = intersect_rect(logical_row, inner_rect);
+                rows.push(clipped);
+                if open_child_parent_idx == Some(idx) {
+                    next_parent_rect = Some(Rect {
+                        pos: dvec2(placed.rect.pos.x, logical_row.pos.y),
+                        size: dvec2(placed.rect.size.x, row_h),
+                    });
+                }
+                if clipped.is_none() {
+                    continue;
+                }
+
+                let visual_row = Rect {
+                    pos: dvec2(visual_inner.pos.x, logical_row.pos.y + slide_y),
+                    size: dvec2(visual_inner.size.x, row_h),
+                };
+
+                match entry {
+                    ContextMenuEntry::Separator => {
+                        // `-mx-1 my-1 h-px bg-border` bleeds across the `4px` popup padding up to the `1px` border.
+                        let sep_rect = Rect {
+                            pos: dvec2(visual_rect.pos.x + 1.0, visual_row.pos.y),
+                            size: dvec2((visual_rect.size.x - 2.0).max(1.0), row_h),
+                        };
+                        self.draw_context_item.open_t = open_t;
+                        self.draw_context_item.is_separator = 1.0;
+                        self.draw_context_item.highlighted = 0.0;
+                        self.draw_context_item.submenu_open = 0.0;
+                        self.draw_context_item.has_submenu = 0.0;
+                        self.draw_context_item.destructive = 0.0;
+                        self.draw_context_item.disabled = 0.0;
+                        self.draw_context_item.draw_abs(cx, sep_rect);
+                    }
+                    ContextMenuEntry::Label(text) => {
+                        self.draw_section_text.color = Vec4f {
+                            w: base_section.w * open_t,
+                            ..base_section
+                        };
+                        let text_w = (visual_row.size.x - 2.0 * item_pad_x).max(1.0);
+                        let laid = self.draw_section_text.layout(
+                            cx.cx.cx,
+                            0.0,
+                            0.0,
+                            Some((text_w as f32) / self.draw_section_text.font_scale.max(0.0001)),
+                            false,
+                            Align::default(),
+                            text,
+                        );
+                        let th =
+                            (laid.size_in_lpxs.height * self.draw_section_text.font_scale) as f64;
+                        let y_off = ((visual_row.size.y - th) * 0.5).max(0.0);
+                        cx.begin_turtle(
+                            Walk::fixed(text_w, visual_row.size.y).with_abs_pos(dvec2(
+                                visual_row.pos.x + item_pad_x,
+                                visual_row.pos.y,
+                            )),
+                            Layout {
+                                padding: Inset {
+                                    top: y_off,
+                                    ..Inset::default()
+                                },
+                                clip_x: true,
+                                clip_y: true,
+                                ..Layout::default()
+                            },
+                        );
+                        self.draw_section_text
+                            .draw_walk_laidout(cx, Walk::fit(), &laid);
+                        cx.end_turtle();
+                    }
+                    ContextMenuEntry::Command {
+                        label,
+                        shortcut,
+                        enabled,
+                        destructive,
+                        ..
+                    } => {
+                        self.draw_context_item.open_t = open_t;
+                        self.draw_context_item.is_separator = 0.0;
+                        self.draw_context_item.highlighted = if *enabled && highlighted == Some(idx)
+                        {
+                            1.0
+                        } else {
+                            0.0
+                        };
+                        self.draw_context_item.submenu_open = 0.0;
+                        self.draw_context_item.has_submenu = 0.0;
+                        self.draw_context_item.destructive = if *destructive { 1.0 } else { 0.0 };
+                        self.draw_context_item.disabled = if *enabled { 0.0 } else { 1.0 };
+                        self.draw_context_item.draw_abs(cx, visual_row);
+
+                        let alpha = (if *enabled { 1.0 } else { 0.5 }) * open_t;
+                        let mut shortcut_reserve = 0.0f64;
+                        if !shortcut.is_empty() {
+                            self.draw_shortcut_text.color = Vec4f {
+                                w: base_shortcut.w * alpha,
+                                ..base_shortcut
+                            };
+                            let slaid = self.draw_shortcut_text.layout(
+                                cx.cx.cx,
+                                0.0,
+                                0.0,
+                                None,
+                                false,
+                                Align::default(),
+                                shortcut,
+                            );
+                            let sw = (slaid.size_in_lpxs.width * self.draw_shortcut_text.font_scale)
+                                as f64;
+                            let sh = (slaid.size_in_lpxs.height
+                                * self.draw_shortcut_text.font_scale)
+                                as f64;
+                            shortcut_reserve = sw + item_gap;
+                            let sy_off = ((visual_row.size.y - sh) * 0.5).max(0.0);
+                            cx.begin_turtle(
+                                Walk::fixed(sw + 2.0, visual_row.size.y).with_abs_pos(dvec2(
+                                    (visual_row.pos.x + visual_row.size.x - item_pad_x - sw)
+                                        .max(visual_row.pos.x + item_pad_x),
+                                    visual_row.pos.y,
+                                )),
+                                Layout {
+                                    padding: Inset {
+                                        top: sy_off,
+                                        ..Inset::default()
+                                    },
+                                    clip_x: true,
+                                    clip_y: true,
+                                    ..Layout::default()
+                                },
+                            );
+                            self.draw_shortcut_text
+                                .draw_walk_laidout(cx, Walk::fit(), &slaid);
+                            cx.end_turtle();
+                        }
+
+                        let label_w =
+                            (visual_row.size.x - 2.0 * item_pad_x - shortcut_reserve).max(1.0);
+                        let dt = if *destructive {
+                            self.draw_danger_item_text.color = Vec4f {
+                                w: base_danger.w * alpha,
+                                ..base_danger
+                            };
+                            &mut self.draw_danger_item_text
+                        } else {
+                            self.draw_item_text.color = Vec4f {
+                                w: base_ink.w * alpha,
+                                ..base_ink
+                            };
+                            &mut self.draw_item_text
+                        };
+                        let laid = dt.layout(
+                            cx.cx.cx,
+                            0.0,
+                            0.0,
+                            Some((label_w as f32) / dt.font_scale.max(0.0001)),
+                            false,
+                            Align::default(),
+                            label,
+                        );
+                        let th = (laid.size_in_lpxs.height * dt.font_scale) as f64;
+                        let y_off = ((visual_row.size.y - th) * 0.5).max(0.0);
+                        cx.begin_turtle(
+                            Walk::fixed(label_w, visual_row.size.y).with_abs_pos(dvec2(
+                                visual_row.pos.x + item_pad_x,
+                                visual_row.pos.y,
+                            )),
+                            Layout {
+                                padding: Inset {
+                                    top: y_off,
+                                    ..Inset::default()
+                                },
+                                clip_x: true,
+                                clip_y: true,
+                                ..Layout::default()
+                            },
+                        );
+                        dt.draw_walk_laidout(cx, Walk::fit(), &laid);
+                        cx.end_turtle();
+                    }
+                    ContextMenuEntry::Submenu {
+                        label,
+                        enabled,
+                        children,
+                        ..
+                    } => {
+                        let is_enabled = *enabled && !children.is_empty();
+                        let sub_open = open_child_parent_idx == Some(idx);
+                        self.draw_context_item.open_t = open_t;
+                        self.draw_context_item.is_separator = 0.0;
+                        self.draw_context_item.highlighted =
+                            if is_enabled && highlighted == Some(idx) {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                        self.draw_context_item.submenu_open = if sub_open { 1.0 } else { 0.0 };
+                        self.draw_context_item.has_submenu = 1.0;
+                        self.draw_context_item.destructive = 0.0;
+                        self.draw_context_item.disabled = if is_enabled { 0.0 } else { 1.0 };
+                        self.draw_context_item.draw_abs(cx, visual_row);
+
+                        let alpha = (if is_enabled { 1.0 } else { 0.5 }) * open_t;
+                        self.draw_item_text.color = Vec4f {
+                            w: base_ink.w * alpha,
+                            ..base_ink
+                        };
+                        let label_w = (visual_row.size.x - 2.0 * item_pad_x - chevron_w).max(1.0);
+                        let laid = self.draw_item_text.layout(
+                            cx.cx.cx,
+                            0.0,
+                            0.0,
+                            Some((label_w as f32) / self.draw_item_text.font_scale.max(0.0001)),
+                            false,
+                            Align::default(),
+                            label,
+                        );
+                        let th = (laid.size_in_lpxs.height * self.draw_item_text.font_scale) as f64;
+                        let y_off = ((visual_row.size.y - th) * 0.5).max(0.0);
+                        cx.begin_turtle(
+                            Walk::fixed(label_w, visual_row.size.y).with_abs_pos(dvec2(
+                                visual_row.pos.x + item_pad_x,
+                                visual_row.pos.y,
+                            )),
+                            Layout {
+                                padding: Inset {
+                                    top: y_off,
+                                    ..Inset::default()
+                                },
+                                clip_x: true,
+                                clip_y: true,
+                                ..Layout::default()
+                            },
+                        );
+                        self.draw_item_text
+                            .draw_walk_laidout(cx, Walk::fit(), &laid);
+                        cx.end_turtle();
+                    }
+                }
+            }
+
+            cx.end_turtle();
+
+            self.drawn_context_levels.push(DrawnContextLevel {
+                depth,
+                rect: placed.rect,
+                inner_rect,
+                rows,
+                entries: entries.to_vec(),
+                highlighted,
+            });
+            prev_parent_row_rect = next_parent_rect;
+        }
+
+        self.draw_item_text.color = base_ink;
+        self.draw_danger_item_text.color = base_danger;
+        self.draw_shortcut_text.color = base_shortcut;
+        self.draw_section_text.color = base_section;
+        self.draw_menu_surface.radius = SELECT_MD.popup_radius_px as f32;
+    }
+}
+
 impl KitHostRef {
     pub fn is_active_host(&self) -> bool {
         self.borrow().is_some_and(|h| h.is_active_host())
@@ -2126,12 +4165,29 @@ impl KitHostRef {
         self.borrow().is_some_and(|h| h.has_open_menu(cx))
     }
 
+    pub fn has_open_context_menu(&self, cx: &Cx) -> bool {
+        self.borrow().is_some_and(|h| h.has_open_context_menu(cx))
+    }
+
     pub fn open_menu_rect(&self) -> Option<Rect> {
         self.borrow().and_then(|h| h.open_menu_rect())
     }
 
     pub fn open_menu_row_rect(&self, index: usize) -> Option<Rect> {
         self.borrow().and_then(|h| h.open_menu_row_rect(index))
+    }
+
+    pub fn context_menu_depth(&self) -> usize {
+        self.borrow().map_or(0, |h| h.context_menu_depth())
+    }
+
+    pub fn context_menu_level_rect(&self, depth: usize) -> Option<Rect> {
+        self.borrow().and_then(|h| h.context_menu_level_rect(depth))
+    }
+
+    pub fn context_menu_row_rect(&self, depth: usize, index: usize) -> Option<Rect> {
+        self.borrow()
+            .and_then(|h| h.context_menu_row_rect(depth, index))
     }
 
     pub fn active_tooltip(&self) -> Option<(String, Rect, TooltipPlacement)> {

@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 default = []
 forms = []
+overlays = []
 
 [dependencies]
 makepad-widgets.workspace = true

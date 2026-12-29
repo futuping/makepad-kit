@@ -10,12 +10,11 @@
 //! runtime state across theme reloads, restores focus to the opener regardless
 //! of declaration order, and blocks background pointer hits without click-through.
 use crate::{
-    components::{
-        host::{refresh_area_after_redraws, KitHost},
-        text_input::KitTextInput,
+    components::host::{
+        first_registered_nav_stop_in, has_composing_or_dragging_in, lift_sweep_lock_for_area,
+        restore_sweep_lock_for_area, CapturedOpener, KitHost,
     },
-    makepad_widgets::{overlay_place::claim_escape, widget::WidgetWeakRef, *},
-    navigation,
+    makepad_widgets::{overlay_place::claim_escape, *},
 };
 pub use makepad_kit_model::DialogMetrics;
 
@@ -254,11 +253,7 @@ pub struct KitDialog {
     #[rust]
     wants_initial_focus: bool,
     #[rust]
-    opener_focus: Area,
-    #[rust]
-    opener_widget: WidgetWeakRef,
-    #[rust]
-    opener_focus_from_user: bool,
+    opener: CapturedOpener,
     #[rust]
     cancel_scope: Option<CancelScope>,
     #[rust]
@@ -434,57 +429,8 @@ impl KitDialog {
         self.open_internal(cx, true);
     }
 
-    fn find_widget_by_area(cx: &Cx, target: Area) -> WidgetWeakRef {
-        if target.is_empty() {
-            return WidgetWeakRef::default();
-        }
-        let tree = cx.widget_tree();
-        let root_uid = tree.root_uid();
-        if root_uid == WidgetUid(0) {
-            return WidgetWeakRef::default();
-        }
-        let root = tree.widget(root_uid);
-        if root.is_empty() {
-            return WidgetWeakRef::default();
-        }
-        fn walk(
-            w: &WidgetRef,
-            target: Area,
-            seen: &mut std::collections::HashSet<WidgetUid>,
-        ) -> Option<WidgetWeakRef> {
-            let uid = w.try_widget_uid()?;
-            if !seen.insert(uid) {
-                return None;
-            }
-            let mut child_hit = None;
-            w.children(&mut |_, child| {
-                if child_hit.is_none() {
-                    child_hit = walk(&child, target, seen);
-                }
-            });
-            if child_hit.is_some() {
-                return child_hit;
-            }
-            (w.area() == target).then(|| w.downgrade())
-        }
-        let mut seen = std::collections::HashSet::new();
-        walk(&root, target, &mut seen).unwrap_or_default()
-    }
-
-    pub(crate) fn capture_opener(cx: &Cx) -> (Area, WidgetWeakRef, bool) {
-        let current = cx.key_focus();
-        let focus = if !current.is_empty() {
-            current
-        } else {
-            cx.next_key_focus()
-        };
-        let weak = Self::find_widget_by_area(cx, focus);
-        let from_user = cx.has_key_focus_from_user(focus);
-        (focus, weak, from_user)
-    }
-
     fn open_internal(&mut self, cx: &mut Cx, emit_action: bool) {
-        let pre = (!self.is_open).then(|| Self::capture_opener(cx));
+        let pre = (!self.is_open).then(|| CapturedOpener::capture(cx));
         self.open_with_captured(cx, emit_action, pre);
     }
 
@@ -492,19 +438,16 @@ impl KitDialog {
         &mut self,
         cx: &mut Cx,
         emit_action: bool,
-        captured: Option<(Area, WidgetWeakRef, bool)>,
+        captured: Option<CapturedOpener>,
     ) {
-        // Idempotent when already open: never overwrite `opener_focus` or steal inner focus.
+        // Idempotent when already open: never overwrite `opener` or steal inner focus.
         if self.is_open {
             return;
         }
         if KitHost::has_open_menu_in_pass(cx, self.last_pass_id) {
-            KitHost::close_select_menu_in_pass(cx, self.last_pass_id, None, false, false);
+            KitHost::close_any_menu_in_pass(cx, self.last_pass_id, false, false);
         }
-        let (focus, weak, from_user) = captured.unwrap_or_else(|| Self::capture_opener(cx));
-        self.opener_focus = focus;
-        self.opener_widget = weak;
-        self.opener_focus_from_user = from_user;
+        self.opener = captured.unwrap_or_else(|| CapturedOpener::capture(cx));
 
         self.is_open = true;
         self.open = true;
@@ -545,7 +488,7 @@ impl KitDialog {
             return;
         }
         if KitHost::has_open_menu_in_pass(cx, self.last_pass_id) {
-            KitHost::close_select_menu_in_pass(cx, self.last_pass_id, None, false, false);
+            KitHost::close_any_menu_in_pass(cx, self.last_pass_id, false, false);
         }
         self.is_open = false;
         self.open = false;
@@ -575,22 +518,8 @@ impl KitDialog {
         }
         self.draw_scrim.redraw(cx);
 
-        let weak_area = std::mem::take(&mut self.opener_widget)
-            .upgrade()
-            .filter(|w| w.visible())
-            .map(|w| refresh_area_after_redraws(cx, w.area()))
-            .filter(|a| !a.is_empty());
-        let saved_area = refresh_area_after_redraws(cx, std::mem::take(&mut self.opener_focus));
-        let restore = weak_area.unwrap_or(saved_area);
-        if !restore.is_empty() {
-            if self.opener_focus_from_user {
-                cx.restore_key_focus(restore, true);
-            } else {
-                cx.set_key_focus(restore);
-            }
-        } else {
-            cx.set_key_focus(Area::Empty);
-        }
+        let mut opener = std::mem::take(&mut self.opener);
+        opener.restore(cx);
 
         if let Some(act) = action {
             cx.widget_action(self.widget_uid(), act);
@@ -625,56 +554,11 @@ impl KitDialog {
     }
 
     fn lift_lock(&mut self, cx: &mut Cx) -> Option<Vec<Area>> {
-        if !self.locked {
-            return None;
-        }
-        let ours = self.draw_scrim.area();
-        let mut above = Vec::new();
-        let mut found = false;
-        while let Some(top) = cx.sweep_lock_area() {
-            if top.draw_list_id() == ours.draw_list_id() {
-                cx.sweep_unlock(top);
-                found = true;
-                break;
-            }
-            cx.sweep_unlock(top);
-            above.push(top);
-        }
-        let mut lifted = Vec::new();
-        if found {
-            lifted.push(ours);
-            while let Some(top) = cx.sweep_lock_area() {
-                cx.sweep_unlock(top);
-                lifted.push(top);
-            }
-        } else {
-            self.locked = false;
-        }
-        for area in above.into_iter().rev() {
-            cx.sweep_lock(area);
-        }
-        found.then_some(lifted)
+        lift_sweep_lock_for_area(cx, self.draw_scrim.area(), &mut self.locked)
     }
 
     fn restore_lock(&mut self, cx: &mut Cx, lifted: Option<Vec<Area>>) {
-        let Some(lifted) = lifted else {
-            return;
-        };
-        let mut now = Vec::new();
-        while let Some(top) = cx.sweep_lock_area() {
-            cx.sweep_unlock(top);
-            now.push(top);
-        }
-        let ours = self.draw_scrim.area();
-        for area in lifted.into_iter().rev() {
-            if !self.is_open && area.draw_list_id() == ours.draw_list_id() {
-                continue;
-            }
-            cx.sweep_lock(area);
-        }
-        for area in now.into_iter().rev() {
-            cx.sweep_lock(area);
-        }
+        restore_sweep_lock_for_area(cx, self.draw_scrim.area(), self.is_open, lifted);
     }
 
     fn sync_chrome(&self, cx: &mut Cx) {
@@ -719,82 +603,11 @@ impl KitDialog {
         }
     }
 
-    fn subtree_collect_unavailable(cx: &Cx, subtree: &WidgetRef, out: &mut Vec<Area>) {
-        if subtree.try_widget_uid().is_none() {
-            return;
-        }
-        if let Some(area) = navigation::unavailable_area_for(cx, subtree) {
-            out.push(area);
-        }
-        subtree.children(&mut |_, child| Self::subtree_collect_unavailable(cx, &child, out));
-    }
-
-    fn subtree_owns_area(subtree: &WidgetRef, target: Area) -> bool {
-        if subtree.try_widget_uid().is_none() || !subtree.visible() {
-            return false;
-        }
-        if subtree.area() == target {
-            return true;
-        }
-        let mut hit = false;
-        subtree.children(&mut |_, child| {
-            if !hit && Self::subtree_owns_area(&child, target) {
-                hit = true;
-            }
-        });
-        hit
-    }
-
-    fn has_composing_input_in(cx: &Cx, subtree: &WidgetRef) -> bool {
-        if subtree.try_widget_uid().is_none() || !subtree.visible() {
-            return false;
-        }
-        if let Some(inp) = subtree.borrow::<KitTextInput>() {
-            if inp.focused(cx) && inp.is_composing() {
-                return true;
-            }
-        }
-        #[cfg(feature = "forms")]
-        if let Some(ta) = subtree.borrow::<crate::components::text_area::KitTextArea>() {
-            if ta.focused(cx) && ta.is_composing() {
-                return true;
-            }
-        }
-        #[cfg(feature = "forms")]
-        if let Some(sl) = subtree.borrow::<crate::components::slider::KitSlider>() {
-            if sl.is_dragging() {
-                return true;
-            }
-        }
-        let mut found = false;
-        subtree.children(&mut |_, child| {
-            if !found && Self::has_composing_input_in(cx, &child) {
-                found = true;
-            }
-        });
-        found
-    }
-
     fn first_registered_dialog_stop(&self, cx: &mut Cx, draw_list_id: DrawListId) -> Option<Area> {
-        let card = self.view.widget(cx, ids!(card));
-        let mut unavailable = Vec::new();
-        Self::subtree_collect_unavailable(cx, &card, &mut unavailable);
-        let stops: Vec<Area> = CxDraw::nav_scope_stops(cx, draw_list_id)
-            .into_iter()
-            .filter(|a| !a.is_empty() && a.is_valid(cx) && !unavailable.contains(a))
-            .collect();
-        if stops.is_empty() {
-            return None;
-        }
         let body = self.view.widget(cx, ids!(body));
         let footer = self.view.widget(cx, ids!(footer));
         let header = self.view.widget(cx, ids!(header));
-        for section in [&body, &footer, &header] {
-            if let Some(&stop) = stops.iter().find(|&&a| Self::subtree_owns_area(section, a)) {
-                return Some(stop);
-            }
-        }
-        stops.into_iter().next()
+        first_registered_nav_stop_in(cx, draw_list_id, &[&body, &footer, &header])
     }
 }
 
@@ -825,7 +638,7 @@ impl Widget for KitDialog {
             if key.key_code == KeyCode::Escape
                 && !key.is_repeat
                 && !KitHost::menu_blocks_dialog_escape(cx, self.last_pass_id)
-                && !Self::has_composing_input_in(cx, &card)
+                && !has_composing_or_dragging_in(cx, &card)
                 && KitHost::is_topmost_dialog(cx, self.last_pass_id, self.widget_uid())
             {
                 if KitHost::claim_dialog_escape(cx, self.last_pass_id) {
@@ -1017,7 +830,7 @@ impl KitDialogRef {
         if self.is_open() {
             return;
         }
-        let captured = KitDialog::capture_opener(cx);
+        let captured = CapturedOpener::capture(cx);
         if let Some(mut d) = self.borrow_mut() {
             d.open_with_captured(cx, true, Some(captured));
         }

@@ -10,10 +10,15 @@ edition = "2021"
 [features]
 default = []
 forms = ["makepad-kit/forms"]
+overlays = ["makepad-kit/overlays"]
 
 [[example]]
 name = "advanced_forms"
 required-features = ["forms"]
+
+[[example]]
+name = "advanced_overlays"
+required-features = ["overlays"]
 
 [dependencies]
 makepad-kit = { path = "../../../crates/kit", default-features = false }

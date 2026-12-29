@@ -6,6 +6,7 @@ pub mod catalog;
 mod pages_a;
 mod pages_b;
 mod pages_forms;
+mod pages_overlays;
 pub mod theme;
 pub mod widgets;
 
@@ -157,6 +158,7 @@ script_mod! {
                             View{ height: 4 width: Fill }
                             nav_button := SidebarItem{ text: "Button" active: true }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
+                            nav_context_menu := SidebarItem{ text: "Context Menu" }
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
                             nav_field := SidebarItem{ text: "Field" }
@@ -170,6 +172,7 @@ script_mod! {
                             nav_slider := SidebarItem{ text: "Slider" }
                             nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
+                            nav_popover := SidebarItem{ text: "Popover" }
                             nav_select := SidebarItem{ text: "Select" }
                             nav_switch := SidebarItem{ text: "Switch" }
                             nav_tooltip := SidebarItem{ text: "Tooltip" }
@@ -248,6 +251,7 @@ script_mod! {
                             page_settings := SettingsPage{ visible: false }
                             page_button := ButtonPage{ visible: true }
                             page_checkbox := CheckboxPage{ visible: false }
+                            page_context_menu := ContextMenuPage{ visible: false }
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
                             page_field := FieldPage{ visible: false }
@@ -261,6 +265,7 @@ script_mod! {
                             page_slider := SliderPage{ visible: false }
                             page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
+                            page_popover := PopoverPage{ visible: false }
                             page_select := SelectPage{ visible: false }
                             page_switch := SwitchPage{ visible: false }
                             page_tooltip := TooltipPage{ visible: false }
@@ -549,6 +554,12 @@ pub struct PortalState {
     sl_tx_commits: usize,
     #[cfg(feature = "forms")]
     sl_tx_canceled: usize,
+    #[cfg(feature = "overlays")]
+    pop_trap_clicks: usize,
+    #[cfg(feature = "overlays")]
+    pop_trigger_mounted: bool,
+    #[cfg(feature = "overlays")]
+    ctx_hero_invocations: usize,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -571,6 +582,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_a::script_mod(vm);
     pages_b::script_mod(vm);
     pages_forms::script_mod(vm);
+    pages_overlays::script_mod(vm);
     self::script_mod(vm);
 }
 
@@ -591,6 +603,17 @@ impl PortalState {
             .set_text_reset(cx, "ws_01J9MAKEPADKIT");
         self.last_settings_note =
             "Ready. Enroll SSO & hardware key before enabling 2FA.".to_owned();
+        #[cfg(feature = "overlays")]
+        {
+            self.pop_trigger_mounted = true;
+            let entries = Self::sample_portal_context_entries();
+            ui.kit_context_menu(cx, ids!(ctx_hero))
+                .set_entries(cx, entries.clone());
+            ui.kit_context_menu(cx, ids!(ctx_row_a))
+                .set_entries(cx, entries.clone());
+            ui.kit_context_menu(cx, ids!(ctx_row_b))
+                .set_entries(cx, entries);
+        }
         self.sync_page(cx, ui, false);
     }
 
@@ -640,6 +663,16 @@ impl PortalState {
                 (ids!(nav_search_input), ids!(page_search_input)),
                 (ids!(nav_slider), ids!(page_slider)),
                 (ids!(nav_textarea), ids!(page_textarea)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
+        }
+        #[cfg(not(feature = "overlays"))]
+        {
+            for (nav_id, page_id) in [
+                (ids!(nav_context_menu), ids!(page_context_menu)),
+                (ids!(nav_popover), ids!(page_popover)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
@@ -773,6 +806,14 @@ impl PortalState {
                 .set_revealed(cx, false);
             ui.kit_password_input(cx, ids!(pw_reveal_sel))
                 .set_revealed(cx, false);
+        }
+        #[cfg(feature = "overlays")]
+        {
+            ui.kit_popover(cx, ids!(pop_hero)).close(cx);
+            ui.kit_popover(cx, ids!(pop_corner_tl)).close(cx);
+            ui.kit_popover(cx, ids!(pop_corner_tr)).close(cx);
+            ui.kit_popover(cx, ids!(pop_ephemeral)).close(cx);
+            ui.kit_context_menu(cx, ids!(ctx_hero)).close(cx);
         }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
@@ -1338,14 +1379,206 @@ impl PortalState {
             return;
         }
 
-        // 8. Optional `forms` Interactive Component Demos
+        // 8. Optional `forms` & `overlays` Interactive Component Demos
         #[cfg(feature = "forms")]
         if self.handle_forms_page_actions(cx, ui, actions) {
+            return;
+        }
+        #[cfg(feature = "overlays")]
+        if self.handle_overlays_page_actions(cx, ui, actions) {
             return;
         }
 
         // 9. Embedded Workspace Settings Block Actions
         self.handle_settings_block_actions(cx, ui, actions);
+    }
+
+    #[cfg(feature = "overlays")]
+    fn sample_portal_context_entries() -> Vec<ContextMenuEntry> {
+        vec![
+            ContextMenuEntry::section_label("Project actions"),
+            ContextMenuEntry::command("inspect", "Inspect quota").with_shortcut("⌘I"),
+            ContextMenuEntry::command("duplicate", "Duplicate target").with_shortcut("⌘D"),
+            ContextMenuEntry::command("archive-locked", "Archive (Locked)").disabled(),
+            ContextMenuEntry::separator(),
+            ContextMenuEntry::submenu(
+                "share",
+                "Share with team",
+                vec![
+                    ContextMenuEntry::command("copy-link", "Copy invite link"),
+                    ContextMenuEntry::separator(),
+                    ContextMenuEntry::command("scim-locked", "SCIM sync (Enterprise)").disabled(),
+                    ContextMenuEntry::submenu(
+                        "export",
+                        "Export snapshot",
+                        vec![
+                            ContextMenuEntry::command("export-json", "Export JSON"),
+                            ContextMenuEntry::command("export-csv", "Export CSV"),
+                        ],
+                    ),
+                ],
+            ),
+            ContextMenuEntry::separator(),
+            ContextMenuEntry::command("delete", "Delete project").destructive(),
+        ]
+    }
+
+    #[cfg(feature = "overlays")]
+    fn handle_overlays_page_actions(
+        &mut self,
+        cx: &mut Cx,
+        ui: &WidgetRef,
+        actions: &Actions,
+    ) -> bool {
+        // K-021 Popover demos
+        let pop_hero = ui.kit_popover(cx, ids!(pop_hero));
+        if ui.button(cx, ids!(pop_apply_btn)).clicked(actions) {
+            let w = ui.kit_field(cx, ids!(pop_w_field)).text();
+            let mw = ui.kit_field(cx, ids!(pop_maxw_field)).text();
+            pop_hero.close(cx);
+            ui.label(cx, ids!(pop_hero_status)).set_text(
+                cx,
+                &format!("popover/default · Width: {w} · Max: {mw} · LastClose: Apply"),
+            );
+            self.record_event(cx, ui, format!("Applied Popover ({w})"));
+            return true;
+        }
+        if let Some(reason) = pop_hero.closed(actions) {
+            let w = ui.kit_field(cx, ids!(pop_w_field)).text();
+            let mw = ui.kit_field(cx, ids!(pop_maxw_field)).text();
+            ui.label(cx, ids!(pop_hero_status)).set_text(
+                cx,
+                &format!("popover/default · Width: {w} · Max: {mw} · LastClose: {reason:?}"),
+            );
+            self.record_event(cx, ui, format!("Popover closed ({reason:?})"));
+            return true;
+        }
+        if ui.button(cx, ids!(pop_trap_btn)).clicked(actions) {
+            self.pop_trap_clicks += 1;
+            ui.button(cx, ids!(pop_trap_btn))
+                .set_text(cx, &format!("Background trap ({})", self.pop_trap_clicks));
+            self.record_event(cx, ui, format!("Trap click #{}", self.pop_trap_clicks));
+            return true;
+        }
+
+        if ui.button(cx, ids!(pop_scroll_jump_btn)).clicked(actions) {
+            ui.view(cx, ids!(pop_scroll_demo))
+                .set_scroll_pos(cx, dvec2(0.0, 160.0));
+            ui.label(cx, ids!(pop_scroll_status))
+                .set_text(cx, "Scrolled +160px");
+            return true;
+        }
+        if ui.button(cx, ids!(pop_scroll_reset_btn)).clicked(actions) {
+            ui.view(cx, ids!(pop_scroll_demo))
+                .set_scroll_pos(cx, dvec2(0.0, 0.0));
+            ui.label(cx, ids!(pop_scroll_status))
+                .set_text(cx, "Scroll reset to 0px");
+            return true;
+        }
+        for (cid, label) in [
+            (ids!(pop_corner_tl), "Top-Left"),
+            (ids!(pop_corner_tr), "Top-Right"),
+        ] {
+            if let Some(reason) = ui.kit_popover(cx, cid).closed(actions) {
+                ui.label(cx, ids!(pop_scroll_status))
+                    .set_text(cx, &format!("{label} closed: {reason:?}"));
+                return true;
+            }
+        }
+
+        if ui
+            .button(cx, ids!(pop_ephemeral_delete_btn))
+            .clicked(actions)
+        {
+            self.pop_trigger_mounted = false;
+            ui.view(cx, ids!(pop_unmount_wrap)).set_visible(cx, false);
+            ui.button(cx, ids!(pop_toggle_mount_btn))
+                .set_text(cx, "Remount trigger");
+            return true;
+        }
+        if ui.button(cx, ids!(pop_toggle_mount_btn)).clicked(actions) {
+            self.pop_trigger_mounted = !self.pop_trigger_mounted;
+            ui.view(cx, ids!(pop_unmount_wrap))
+                .set_visible(cx, self.pop_trigger_mounted);
+            ui.button(cx, ids!(pop_toggle_mount_btn)).set_text(
+                cx,
+                if self.pop_trigger_mounted {
+                    "Unmount trigger"
+                } else {
+                    "Remount trigger"
+                },
+            );
+            ui.label(cx, ids!(pop_unmount_status)).set_text(
+                cx,
+                if self.pop_trigger_mounted {
+                    "popover/anchor-unmount · Trigger: Mounted"
+                } else {
+                    "popover/anchor-unmount · Trigger: Unmounted"
+                },
+            );
+            return true;
+        }
+        if let Some(reason) = ui.kit_popover(cx, ids!(pop_ephemeral)).closed(actions) {
+            ui.label(cx, ids!(pop_unmount_status))
+                .set_text(cx, &format!("popover/anchor-unmount · Closed: {reason:?}"));
+            self.record_event(cx, ui, format!("Ephemeral Popover -> {reason:?}"));
+            return true;
+        }
+
+        // K-022 ContextMenu demos
+        let ctx_hero = ui.kit_context_menu(cx, ids!(ctx_hero));
+        if ui.button(cx, ids!(ctx_hero_open_btn)).clicked(actions) {
+            ctx_hero.open(cx);
+            self.record_event(cx, ui, "Opened ContextMenu");
+            return true;
+        }
+        if let Some((target_id, command_id)) = ctx_hero.invoked(actions) {
+            self.ctx_hero_invocations += 1;
+            ui.label(cx, ids!(ctx_hero_status)).set_text(
+                cx,
+                &format!(
+                    "context-menu/default · Invocations: {} · Last: {target_id}:{command_id}",
+                    self.ctx_hero_invocations
+                ),
+            );
+            self.record_event(cx, ui, format!("ContextMenu {target_id} -> {command_id}"));
+            return true;
+        }
+        if let Some((target_id, reason)) = ctx_hero.dismissed(actions) {
+            ui.label(cx, ids!(ctx_hero_status)).set_text(
+                cx,
+                &format!(
+                    "context-menu/default · Invocations: {} · Dismissed({target_id}, {reason:?})",
+                    self.ctx_hero_invocations
+                ),
+            );
+            return true;
+        }
+
+        let ctx_a = ui.kit_context_menu(cx, ids!(ctx_row_a));
+        let ctx_b = ui.kit_context_menu(cx, ids!(ctx_row_b));
+        if ui.button(cx, ids!(ctx_open_a_btn)).clicked(actions) {
+            ctx_a.open(cx);
+            return true;
+        }
+        if ui.button(cx, ids!(ctx_open_b_btn)).clicked(actions) {
+            ctx_b.open(cx);
+            return true;
+        }
+        for ctx_ref in [&ctx_a, &ctx_b] {
+            if let Some(tid) = ctx_ref.opened(actions) {
+                ui.label(cx, ids!(ctx_rows_status))
+                    .set_text(cx, &format!("Opened target: {tid:?}"));
+                return true;
+            }
+            if let Some((tid, cmd)) = ctx_ref.invoked(actions) {
+                ui.label(cx, ids!(ctx_rows_status))
+                    .set_text(cx, &format!("Target: {tid} · Command: {cmd}"));
+                self.record_event(cx, ui, format!("{tid} -> {cmd}"));
+                return true;
+            }
+        }
+        false
     }
 
     #[cfg(feature = "forms")]
@@ -2107,6 +2340,18 @@ mod tests {
             assert_eq!(PageId::from_slug("radio-group"), Some(PageId::RadioGroup));
             assert_eq!(PageId::from_slug("slider"), Some(PageId::Slider));
             assert!(PageId::component_count() >= 18);
+        }
+        #[cfg(feature = "overlays")]
+        {
+            assert_eq!(PageId::from_slug("context-menu"), Some(PageId::ContextMenu));
+            assert_eq!(
+                PageId::ContextMenu.meta().default_case_id,
+                "context-menu/default"
+            );
+            assert_eq!(PageId::ContextMenu.meta().feature, Some("overlays"));
+            assert_eq!(PageId::from_slug("popover"), Some(PageId::Popover));
+            assert_eq!(PageId::Popover.meta().default_case_id, "popover/default");
+            assert_eq!(PageId::Popover.meta().feature, Some("overlays"));
         }
     }
 
