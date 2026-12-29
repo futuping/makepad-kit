@@ -1,7 +1,7 @@
 //! Standalone external consumer exercising v0.2 `forms` controls (`K-013 KitTextArea`,
 //! `K-014 KitPasswordInput`, `K-015 KitNumberInput`, `K-016 KitRadioGroup`,
-//! `K-017 KitSlider`, `K-018 KitSearchInput`, `K-019 KitComboBox`) using only `makepad-kit`
-//! with `features = ["forms"]` (no `overlays` dependency required).
+//! `K-017 KitSlider`, `K-018 KitSearchInput`, `K-019 KitComboBox`, `K-020 KitForm`)
+//! using only `makepad-kit` with `features = ["forms"]` (no `overlays` dependency required).
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::makepad_widgets::makepad_draw::text::selection::{Cursor, Selection};
 use makepad_kit::prelude::*;
@@ -28,8 +28,9 @@ script_mod! {
                         width: Fill height: 32 flow: Right align: Align{y: 0.5} spacing: 12
                         KitLabelTitle{text: "Advanced Forms"}
                         KitDividerVertical{}
-                        KitLabelCaption{text: "v0.2 K-013 .. K-019"}
+                        KitLabelCaption{text: "v0.2 K-013 .. K-020"}
                         View{width: Fill height: 1}
+                        form_modal_btn := KitButtonOutline{text: "Form Modal"}
                         reset_btn := KitButtonGhost{text: "Reset"}
                         toggle_theme := KitButtonOutline{text: "Toggle theme"}
                     }
@@ -367,6 +368,10 @@ script_mod! {
                         cb_stale_status := KitLabelCaption{text: "CbStale: 0"}
                         cb_retry_status := KitLabelCaption{text: "CbRetries: 0"}
                         cb_clear_status := KitLabelCaption{text: "CbClears: 0"}
+                        form_req_status := KitLabelCaption{text: "FormReqs: 0"}
+                        form_commit_status := KitLabelCaption{text: "FormCommits: 1"}
+                        form_stale_status := KitLabelCaption{text: "FormStale: 0"}
+                        form_bad_status := KitLabelCaption{text: "FormFirstBad: none"}
                     }
 
                     cb_dialog := KitDialog{
@@ -380,6 +385,87 @@ script_mod! {
                                     a11y_name: "Modal reviewer"
                                     option_ids: ["r1", "r2"]
                                     options: ["李明 (Li Ming)", "王芳 (Wang Fang)"]
+                                }
+                            }
+                        }
+                    }
+
+                    form_dialog := KitDialog{
+                        title: "Create project (K-020 Form)"
+                        description: "Scrollable form with focus-order validation, single in-flight lock, and zero-echo rollback."
+                        dialog_width: 520.0
+                        confirm_text: ""
+                        cancel_text: ""
+                        card +: {
+                            width: 520
+                            body +: {
+                                spacing: 10
+                                proj_form := KitForm{
+                                    width: Fill
+                                    a11y_name: "Create project form"
+                                    submit_text: "Save project"
+                                    submitting_text: "Saving..."
+                                    cancel_text: "Discard form"
+                                    body +: {
+                                        height: 176
+                                        clip_x: false
+                                        clip_y: true
+                                        scroll_bars: ScrollBars{ show_scroll_x: false show_scroll_y: true }
+
+                                        fm_name := KitField{
+                                            label: "Project name"
+                                            required: true
+                                            text: "Acme Cloud"
+                                        }
+                                        fm_slug := KitField{
+                                            label: "Project handle (`taken` rejects)"
+                                            required: true
+                                            text: "acme-cloud"
+                                        }
+                                        fm_region := KitSelect{
+                                            width: Fill
+                                            a11y_name: "Form region"
+                                            option_ids: ["us-east", "eu-legacy", "ap-tokyo"]
+                                            options: ["US East", "EU Legacy (Deprecated)", "AP Tokyo"]
+                                            disabled_ids: ["eu-legacy"]
+                                            selected_id: "eu-legacy"
+                                        }
+                                        View{ width: Fill height: 110 }
+                                        fm_quota := KitNumberInput{
+                                            width: Fill
+                                            a11y_name: "Form quota GiB"
+                                            has_min: true
+                                            min: 1.0
+                                            has_max: true
+                                            max: 100.0
+                                            step: 5.0
+                                            value: 25.0
+                                        }
+                                        fm_quota_err := KitFormErrorLabel{ visible: false text: "" }
+                                    }
+                                }
+                                View{
+                                    width: Fill height: 28 flow: Right spacing: 6
+                                    clip_x: false clip_y: false
+                                    fm_prep_offscreen_btn := KitButtonOutline{
+                                        height: 28
+                                        draw_bg.border_radius: 8.0
+                                        text: "Prep Offscreen"
+                                    }
+                                    fm_hold_sw := KitSwitchSm{
+                                        text: "Hold submit"
+                                        checked: true
+                                    }
+                                    fm_reject_btn := KitButtonOutline{
+                                        height: 28
+                                        draw_bg.border_radius: 8.0
+                                        text: "Reject+Stale"
+                                    }
+                                    fm_resolve_btn := KitButtonOutline{
+                                        height: 28
+                                        draw_bg.border_radius: 8.0
+                                        text: "Resolve OK"
+                                    }
                                 }
                             }
                         }
@@ -430,6 +516,18 @@ pub struct App {
     cb_clears: usize,
     #[rust]
     pending_dlg_combo_ime: bool,
+    #[rust]
+    form_seeded: bool,
+    #[rust]
+    form_reqs: usize,
+    #[rust]
+    form_commits: usize,
+    #[rust]
+    form_stale: usize,
+    #[rust]
+    form_first_bad: String,
+    #[rust]
+    form_pending_ticket: Option<FormSubmitTicket>,
 }
 
 impl App {
@@ -565,6 +663,65 @@ impl App {
         self.ui
             .label(cx, ids!(cb_clear_status))
             .set_text(cx, &format!("CbClears: {}", self.cb_clears));
+        self.ui
+            .label(cx, ids!(form_req_status))
+            .set_text(cx, &format!("FormReqs: {}", self.form_reqs));
+        self.ui
+            .label(cx, ids!(form_commit_status))
+            .set_text(cx, &format!("FormCommits: {}", self.form_commits));
+        self.ui
+            .label(cx, ids!(form_stale_status))
+            .set_text(cx, &format!("FormStale: {}", self.form_stale));
+        let bad = if self.form_first_bad.is_empty() {
+            "none"
+        } else {
+            self.form_first_bad.as_str()
+        };
+        self.ui
+            .label(cx, ids!(form_bad_status))
+            .set_text(cx, &format!("FormFirstBad: {bad}"));
+    }
+
+    fn ensure_form_registered(&mut self, cx: &mut Cx) {
+        if self.form_seeded {
+            return;
+        }
+        self.form_seeded = true;
+        self.form_commits = 1;
+        let form = self.ui.kit_form(cx, ids!(proj_form));
+        // Deliberately register `quota` first and `name` last to test focus-order validation!
+        form.register_field(
+            cx,
+            "quota",
+            ids!(fm_quota),
+            Some(std::rc::Rc::new(|v, _| {
+                let parsed = v.trim().parse::<f64>().ok()?;
+                (!(1.0..=100.0).contains(&parsed)).then(|| "Quota 1..100 GiB required.".to_owned())
+            })),
+        );
+        form.bind_error_label(cx, "quota", ids!(fm_quota_err));
+        form.register_field(cx, "region", ids!(fm_region), None);
+        form.register_field(
+            cx,
+            "slug",
+            ids!(fm_slug),
+            Some(std::rc::Rc::new(|v, _| {
+                let ok = v.len() >= 3
+                    && v.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                (!ok).then(|| "Use 3+ lowercase slug chars.".to_owned())
+            })),
+        );
+        form.register_field(
+            cx,
+            "name",
+            ids!(fm_name),
+            Some(std::rc::Rc::new(|v, _| {
+                v.trim()
+                    .is_empty()
+                    .then(|| "Project name is required.".to_owned())
+            })),
+        );
     }
 
     fn normalize_notes(&mut self, cx: &mut Cx) {
@@ -628,6 +785,11 @@ impl App {
         cb_as.close(cx);
         let _ = cb_as.restore_selected_id(cx, "", None);
         self.ui.kit_dialog(cx, ids!(cb_dialog)).close(cx);
+        let form = self.ui.kit_form(cx, ids!(proj_form));
+        let _ = cx.capture_actions(|cx| {
+            let _ = form.cancel(cx);
+        });
+        self.ui.kit_dialog(cx, ids!(form_dialog)).close(cx);
         self.applying_programmatic = false;
         self.changes = 0;
         self.submits = 0;
@@ -642,6 +804,11 @@ impl App {
         self.cb_stale = 0;
         self.cb_retries = 0;
         self.cb_clears = 0;
+        self.form_reqs = 0;
+        self.form_commits = 1;
+        self.form_stale = 0;
+        self.form_first_bad.clear();
+        self.form_pending_ticket = None;
         self.refresh_status(cx);
     }
 
@@ -692,6 +859,7 @@ impl App {
 
 impl MatchEvent for App {
     fn handle_startup(&mut self, cx: &mut Cx) {
+        self.ensure_form_registered(cx);
         self.refresh_status(cx);
     }
 
@@ -904,6 +1072,82 @@ impl MatchEvent for App {
             if cb_async.cleared(actions).is_some() {
                 self.cb_clears += 1;
             }
+            self.refresh_status(cx);
+        }
+
+        self.ensure_form_registered(cx);
+        let proj_form = self.ui.kit_form(cx, ids!(proj_form));
+        if self.ui.button(cx, ids!(form_modal_btn)).clicked(actions) {
+            self.ui.kit_dialog(cx, ids!(form_dialog)).open(cx);
+            self.refresh_status(cx);
+            return;
+        }
+        if self
+            .ui
+            .button(cx, ids!(fm_prep_offscreen_btn))
+            .clicked(actions)
+        {
+            self.applying_programmatic = true;
+            self.ui
+                .kit_field(cx, ids!(fm_name))
+                .input()
+                .set_text_reset(cx, "");
+            self.ui.widget(cx, ids!(fm_quota)).set_text(cx, "-");
+            self.ui
+                .view(cx, ids!(proj_form.body))
+                .set_scroll_pos(cx, dvec2(0.0, 240.0));
+            self.ui.kit_number_input(cx, ids!(fm_quota)).focus(cx);
+            self.applying_programmatic = false;
+            self.refresh_status(cx);
+            return;
+        }
+        if self.ui.button(cx, ids!(fm_reject_btn)).clicked(actions) {
+            if let Some(ticket) = self.form_pending_ticket.take() {
+                if let Ok(first_bad) = proj_form.complete_submit_failure(
+                    cx,
+                    &ticket,
+                    Some("Handle conflict in organization.".to_owned()),
+                    &[("slug".to_owned(), "Handle already taken.".to_owned())],
+                ) {
+                    self.form_first_bad = first_bad.unwrap_or_default();
+                }
+                // Immediately verify that a late duplicate response for `ticket` is rejected!
+                if proj_form.complete_submit_success(cx, &ticket).is_err() {
+                    self.form_stale += 1;
+                }
+                self.refresh_status(cx);
+            }
+            return;
+        }
+        if self.ui.button(cx, ids!(fm_resolve_btn)).clicked(actions) {
+            if let Some(ticket) = self.form_pending_ticket.take() {
+                if proj_form.complete_submit_success(cx, &ticket).is_ok() {
+                    self.form_commits += 1;
+                    self.form_first_bad.clear();
+                }
+                self.refresh_status(cx);
+            }
+            return;
+        }
+        if let Some(ticket) = proj_form.submitted(actions) {
+            self.form_reqs += 1;
+            self.form_first_bad.clear();
+            if self.ui.kit_switch(cx, ids!(fm_hold_sw)).checked() {
+                self.form_pending_ticket = Some(ticket);
+            } else if proj_form.complete_submit_success(cx, &ticket).is_ok() {
+                self.form_commits += 1;
+            }
+            self.refresh_status(cx);
+            return;
+        }
+        if let Some((first_bad, _)) = proj_form.validation_failed(actions) {
+            self.form_first_bad = first_bad;
+            self.refresh_status(cx);
+            return;
+        }
+        if proj_form.cancelled(actions).is_some() {
+            self.form_pending_ticket = None;
+            self.form_first_bad.clear();
             self.refresh_status(cx);
         }
     }

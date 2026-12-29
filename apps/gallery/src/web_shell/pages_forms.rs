@@ -779,6 +779,190 @@ script_mod! {
             }
         }
     }
+
+    // K-020 Form (`form/default`, `form/reject-submit`)
+    mod.web_pages.FormPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 460 height: Fit flow: Down spacing: 10
+                    form_hero := KitForm{
+                        width: Fill
+                        a11y_name: "Project configuration form"
+                        submit_text: "Save project"
+                        submitting_text: "Saving..."
+                        cancel_text: "Cancel"
+                        body +: {
+                            height: 214
+                            clip_x: false
+                            clip_y: true
+                            scroll_bars: ScrollBars{ show_scroll_x: false show_scroll_y: true }
+
+                            form_name := KitField{
+                                label: "Project name"
+                                required: true
+                                text: "Acme Cloud"
+                                description: "Displayed across billing and audit exports."
+                            }
+                            form_slug := KitField{
+                                label: "Project handle"
+                                required: true
+                                text: "acme-cloud"
+                                description: "3+ lowercase letters, digits, or hyphens."
+                            }
+                            FlowView{
+                                width: Fill height: Fit flow: Down spacing: 6
+                                KitLabel{ text: "Primary region (grandfathered eu-legacy)" }
+                                form_region := KitSelect{
+                                    width: Fill
+                                    a11y_name: "Primary region"
+                                    option_ids: ["us-east", "eu-legacy", "ap-tokyo"]
+                                    options: ["US East (Virginia)", "EU Legacy (Deprecated)", "AP Tokyo"]
+                                    disabled_ids: ["eu-legacy"]
+                                    selected_id: "eu-legacy"
+                                }
+                            }
+                            FlowView{
+                                width: Fill height: Fit flow: Down spacing: 6
+                                KitLabel{ text: "Project owner" }
+                                form_owner := KitComboBox{
+                                    width: Fill
+                                    a11y_name: "Project owner"
+                                    option_ids: ["u7", "u9", "u-legacy", "u12"]
+                                    options: ["Lee", "Lee", "Legacy Owner (Disabled)", "陈默 (Chen Mo)"]
+                                    disabled_ids: ["u-legacy"]
+                                    selected_id: "u-legacy"
+                                }
+                                form_owner_err := KitFormErrorLabel{ visible: false text: "" }
+                            }
+                            FlowView{
+                                width: Fill height: Fit flow: Down spacing: 6
+                                KitLabel{ text: "Storage quota (1..500 GiB)" }
+                                form_quota := KitNumberInput{
+                                    width: Fill
+                                    a11y_name: "Storage quota GiB"
+                                    has_min: true
+                                    min: 1.0
+                                    has_max: true
+                                    max: 500.0
+                                    step: 5.0
+                                    value: 50.0
+                                }
+                                form_quota_err := KitFormErrorLabel{ visible: false text: "" }
+                            }
+                        }
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        form_offscreen_err_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Off-screen Name Error"
+                        }
+                        form_hold_sw := KitSwitchSm{
+                            text: "Hold in-flight"
+                            checked: false
+                        }
+                        form_resolve_ok_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Resolve OK"
+                        }
+                    }
+                    form_hero_status := KitLabelCaption{
+                        text: "form/default · Clean · Committed#1 · Requests: 0 · Echoes: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8\n 9\n10" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nform_hero := KitForm{\n    a11y_name: \"Project configuration form\"\n    submit_text: \"Save project\"\n    cancel_text: \"Cancel\"\n    body +: { form_name := KitField{ label: \"Project name\" required: true } }\n}\n// Cancel rolls back even grandfathered disabled IDs (`eu-legacy`) with Echoes: 0."
+                }
+            }
+        }
+
+        H2{ text: "In-Flight Lock & Server Reject" }
+        BodyCopy{
+            text: "Rapid Enter presses or double-clicking Save emit strictly one `FormSubmitTicket` (`form/reject-submit`) while `is_submitting() == true`. When the server rejects a submission, 100% of live drafts are preserved, an accessible `Role::Alert` banner and field error are shown, and any late response from an older revision or cancelled epoch is discarded."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 460 height: Fit flow: Down spacing: 10
+                    form_reject := KitForm{
+                        width: Fill
+                        a11y_name: "Server conflict rehearsal form"
+                        submit_text: "Submit handle"
+                        submitting_text: "Submitting..."
+                        cancel_text: "Rollback"
+                        body +: {
+                            form_rej_slug := KitField{
+                                label: "Reserved handle (`taken` triggers server conflict)"
+                                required: true
+                                text: "taken"
+                            }
+                            form_rej_note := KitField{
+                                label: "Audit note (draft preserved on error)"
+                                text: "Keep my unsaved draft intact"
+                            }
+                        }
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        form_sim_stale_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Simulate Stale Response"
+                        }
+                    }
+                    form_reject_status := KitLabelCaption{
+                        text: "form/reject-submit · Ready · Requests: 0 · IgnoredStale: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7" }
+                CodeBody{
+                    text: "if let Some(ticket) = form.submitted(actions) {\n    // Server error preserves live drafts and focuses first invalid field:\n    let _ = form.complete_submit_failure(\n        cx, &ticket,\n        Some(\"Handle conflict in organization.\".to_owned()),\n        &[(\"slug\".to_owned(), \"Handle already taken.\".to_owned())],\n    );\n}"
+                }
+            }
+        }
+
+        H2{ text: "Disabled" }
+        BodyCopy{
+            text: "Setting `enabled: false` marks `Role::Form` disabled, locks footer Submit and Cancel actions, and blocks Enter-key submission."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 420 height: Fit flow: Down spacing: 10
+                    form_disabled := KitForm{
+                        width: Fill
+                        enabled: false
+                        a11y_name: "Archived project form"
+                        submit_text: "Archived"
+                        cancel_text: "Cancel"
+                        body +: {
+                            KitField{
+                                label: "Archived project"
+                                text: "Read-only historical snapshot"
+                                enabled: false
+                            }
+                        }
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1" }
+                CodeBody{
+                    text: "KitForm{ a11y_name: \"Archived project form\" enabled: false ... }"
+                }
+            }
+        }
+    }
 }
 
 #[cfg(not(feature = "forms"))]
@@ -787,6 +971,7 @@ script_mod! {
     use mod.widgets.*
 
     mod.web_pages.ComboboxPage = View{ visible: false }
+    mod.web_pages.FormPage = View{ visible: false }
     mod.web_pages.NumberInputPage = View{ visible: false }
     mod.web_pages.PasswordInputPage = View{ visible: false }
     mod.web_pages.RadioGroupPage = View{ visible: false }

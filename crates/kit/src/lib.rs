@@ -99,6 +99,11 @@ pub mod prelude {
             ComboBoxQueryTicket, ComboBoxReleaseOutcome, ComboBoxState, KitComboBox,
             KitComboBoxAction, KitComboBoxRef, KitComboBoxWidgetExt, KitComboBoxWidgetRefExt,
         },
+        form::{
+            FormAsyncReject, FormFieldState, FormMetrics, FormState, FormSubmitOutcome,
+            FormSubmitTicket, FormValidator, KitForm, KitFormAction, KitFormErrorLabel, KitFormRef,
+            KitFormWidgetExt, KitFormWidgetRefExt,
+        },
         number_input::{
             KitNumberInput, KitNumberInputAction, KitNumberInputRef, KitNumberInputWidgetExt,
             KitNumberInputWidgetRefExt, NumberCommitOutcome, NumberDraftStatus, NumberInputError,
@@ -169,6 +174,8 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::select::script_mod(vm);
     components::tooltip::script_mod(vm);
     components::dialog::script_mod(vm);
+    #[cfg(feature = "forms")]
+    components::form::script_mod(vm);
     #[cfg(feature = "overlays")]
     {
         components::popover::script_mod(vm);
@@ -224,7 +231,10 @@ mod tests {
             cx.widget_tree().set_root_widget(root.clone());
             self.pass.set_size(cx, self.size);
             cx.passes[self.pass.draw_pass_id()].dpi_factor = Some(dpi_factor);
-            let event = DrawEvent::default();
+            let event = DrawEvent {
+                redraw_all: true,
+                ..Default::default()
+            };
             let mut draw = CxDraw::new(cx, &event);
             let mut cx2d = Cx2d::new(&mut draw);
             cx2d.begin_pass(&self.pass, Some(dpi_factor));
@@ -4629,5 +4639,334 @@ mod tests {
             win.draw(&mut cx, &mut root, 2.0);
             assert!(!dlg.is_open(), "3rd Escape must close enclosing KitDialog");
         });
+    }
+
+    #[cfg(feature = "forms")]
+    #[test]
+    fn form_scrolls_offscreen_first_invalid_in_focus_order_locks_inflight_preserves_draft_and_rolls_back_zero_echo(
+    ) {
+        fn build_form_script(vm: &mut ScriptVm) -> ScriptValue {
+            script_eval!(vm, {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+                View{
+                    width: 620 height: 420 flow: Down padding: 12
+                    proj_form := KitForm{
+                        width: Fill
+                        a11y_name: "Create project form"
+                        submit_text: "Create project"
+                        submitting_text: "Creating..."
+                        cancel_text: "Discard"
+                        body +: {
+                            height: 180
+                            clip_x: false
+                            clip_y: true
+                            scroll_bars: ScrollBars{ show_scroll_x: false show_scroll_y: true }
+
+                            name_field := KitField{
+                                label: "Project name"
+                                required: true
+                                text: "Acme Cloud"
+                            }
+                            slug_field := KitField{
+                                label: "Project slug"
+                                required: true
+                                text: "acme-cloud"
+                            }
+                            region_sel := KitSelect{
+                                width: Fill
+                                a11y_name: "Primary region"
+                                option_ids: ["us-east", "eu-legacy", "ap-tokyo"]
+                                options: ["US East", "EU Legacy (Deprecated)", "AP Tokyo"]
+                                disabled_ids: ["eu-legacy"]
+                                selected_id: "eu-legacy"
+                            }
+                            owner_cb := KitComboBox{
+                                width: Fill
+                                a11y_name: "Project owner"
+                                option_ids: ["u7", "u9", "u-legacy"]
+                                options: ["Lee", "Lee", "Legacy Owner (Disabled)"]
+                                disabled_ids: ["u-legacy"]
+                                selected_id: "u-legacy"
+                            }
+                            View{ width: Fill height: 140 }
+                            quota_num := KitNumberInput{
+                                width: Fill
+                                a11y_name: "Quota GiB"
+                                has_min: true
+                                min: 1.0
+                                has_max: true
+                                max: 100.0
+                                step: 1.0
+                                value: 25.0
+                            }
+                        }
+                    }
+                    host := KitHost{}
+                }
+            })
+        }
+
+        let mut cx = fresh_test_cx();
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(620.0, 420.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_form_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+
+        let form = root.kit_form(&cx, ids!(proj_form));
+        let name_field = root.kit_field(&cx, ids!(name_field));
+        let slug_field = root.kit_field(&cx, ids!(slug_field));
+        let region_sel = root.kit_select(&cx, ids!(region_sel));
+        let owner_cb = root.kit_combo_box(&cx, ids!(owner_cb));
+        let quota_num = root.kit_number_input(&cx, ids!(quota_num));
+
+        let bind_validators = |cx: &mut Cx, form: &KitFormRef| {
+            // Register deliberately OUT OF visual focus order (`quota` first, `name` last!)
+            // to prove `KitForm` resolves first-invalid strictly in visual/Tab focus order!
+            form.register_field(
+                cx,
+                "quota",
+                ids!(quota_num),
+                Some(std::rc::Rc::new(|v, _| {
+                    let parsed = v.trim().parse::<f64>().ok()?;
+                    (!(1.0..=100.0).contains(&parsed))
+                        .then(|| "Quota must be between 1 and 100 GiB.".to_owned())
+                })),
+            );
+            form.register_field(cx, "owner", ids!(owner_cb), None);
+            form.register_field(cx, "region", ids!(region_sel), None);
+            form.register_field(
+                cx,
+                "slug",
+                ids!(slug_field),
+                Some(std::rc::Rc::new(|v, _| {
+                    let ok = v.len() >= 3
+                        && v.chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                    (!ok).then(|| "Use 3+ lowercase letters, digits, or hyphens.".to_owned())
+                })),
+            );
+            form.register_field(
+                cx,
+                "name",
+                ids!(name_field),
+                Some(std::rc::Rc::new(|v, _| {
+                    v.trim()
+                        .is_empty()
+                        .then(|| "Project name is required.".to_owned())
+                })),
+            );
+        };
+        bind_validators(&mut cx, &form);
+
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(!form.is_dirty());
+        assert_eq!(form.committed_value("region").as_deref(), Some("eu-legacy"));
+        assert_eq!(form.committed_value("owner").as_deref(), Some("u-legacy"));
+
+        // 1. Make top `name_field` invalid ("") AND bottom `quota_num` invalid ("-"), then scroll
+        //    `body` all the way to the bottom (`scroll_y = 260`) so `name_field` is COMPLETELY
+        //    scrolled out of view above the 180px scroll viewport!
+        name_field.input().focus(&mut cx);
+        settle_focus(&mut cx, &root);
+        name_field.input().set_text_reset(&mut cx, "");
+        quota_num.focus(&mut cx);
+        settle_focus(&mut cx, &root);
+        root.widget(&cx, ids!(quota_num)).set_text(&mut cx, "-");
+
+        let form_body = root.view(&cx, ids!(proj_form.body));
+        form_body.set_scroll_pos(&mut cx, dvec2(0.0, 260.0));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        let before_scroll_y = form_body
+            .borrow()
+            .and_then(|v| v.scroll_extent())
+            .map_or(0.0, |e| e.pos.y);
+        assert!(
+            before_scroll_y > 120.0,
+            "expected form body scrolled near bottom, got {before_scroll_y}"
+        );
+        assert_eq!(
+            name_field.input().area().clipped_rect(&cx).size.y,
+            0.0,
+            "name_field must be completely clipped out above viewport before submit"
+        );
+
+        // Press Enter in `quota_num` (or click Submit): 0 submit tickets, reveals errors, scrolls
+        // UP to off-screen `name_field` (FIRST in focus order, ahead of `quota_num`!), and focuses it!
+        let bad_submit_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 1.0), &mut Scope::empty());
+            root.handle_event(cx, &key_up(KeyCode::ReturnKey, 1.02), &mut Scope::empty());
+        });
+        settle_focus(&mut cx, &root);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        assert_eq!(form.submitted(&bad_submit_acts), None);
+        assert_eq!(
+            form.validation_failed(&bad_submit_acts).map(|(first, _)| first),
+            Some("name".to_owned()),
+            "must target first invalid field in focus order ('name'), not registration order ('quota')"
+        );
+        assert_eq!(cx.key_focus(), name_field.input().area());
+        let after_scroll_y = form_body
+            .borrow()
+            .and_then(|v| v.scroll_extent())
+            .map_or(999.0, |e| e.pos.y);
+        let name_full_h = name_field.input().area().rect(&cx).size.y;
+        let name_clipped_h = name_field.input().area().clipped_rect(&cx).size.y;
+        let field_clipped_h = name_field.area().clipped_rect(&cx).size.y;
+        assert!(
+            after_scroll_y < 24.0
+                && field_clipped_h >= 40.0
+                && name_full_h > 10.0
+                && (name_clipped_h - name_full_h).abs() < 0.5,
+            "off-screen first invalid field must be scrolled into view: scroll_y={after_scroll_y}, field_clipped_h={field_clipped_h}, name_clipped_h={name_clipped_h}/{name_full_h}"
+        );
+
+        // 2. Fix `name_field` & `quota_num`, pick new `region` & `owner`, then fire rapid Enter
+        //    AND double-click Submit -> STRICTLY ONE `Submitted` ticket!
+        root.handle_event(
+            &mut cx,
+            &Event::TextInput(TextInputEvent {
+                input: "Nova Studio".to_owned(),
+                replace_last: false,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            }),
+            &mut Scope::empty(),
+        );
+        quota_num.set_value(&mut cx, Some(40.0));
+        assert!(region_sel.set_selected_id(&mut cx, "us-east"));
+        assert!(owner_cb.set_selected_id(&mut cx, "u9"));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        let submit_btn_rect = root
+            .widget(&cx, ids!(proj_form.form_submit_btn))
+            .area()
+            .rect(&cx);
+        let submit_pt = submit_btn_rect.pos + submit_btn_rect.size * 0.5;
+        let burst_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 2.0), &mut Scope::empty());
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 2.02), &mut Scope::empty());
+            root.handle_event(cx, &mouse_down(submit_pt, 2.04), &mut Scope::empty());
+            root.handle_event(cx, &mouse_up(submit_pt, 2.06), &mut Scope::empty());
+            root.handle_event(cx, &mouse_down(submit_pt, 2.08), &mut Scope::empty());
+            root.handle_event(cx, &mouse_up(submit_pt, 2.10), &mut Scope::empty());
+        });
+        let submitted_tickets: Vec<FormSubmitTicket> = burst_acts
+            .iter()
+            .filter_map(|a| a.as_widget_action())
+            .filter_map(|wa| match wa.cast::<KitFormAction>() {
+                KitFormAction::Submitted(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            submitted_tickets.len(),
+            1,
+            "rapid Enter + double-click Save must emit strictly ONE submit request"
+        );
+        let ticket1 = submitted_tickets[0].clone();
+        assert!(form.is_submitting());
+
+        // 3. Server failure preserves 100% of live drafts, displays form alert + field error,
+        //    focuses `slug_field`, and rejects stale stragglers after user edits draft!
+        let fail_first = form
+            .complete_submit_failure(
+                &mut cx,
+                &ticket1,
+                Some("Handle conflict in organization.".to_owned()),
+                &[("slug".to_owned(), "Handle already taken.".to_owned())],
+            )
+            .expect("ticket1 failure applies");
+        settle_focus(&mut cx, &root);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(fail_first.as_deref(), Some("slug"));
+        assert!(!form.is_submitting());
+        assert_eq!(cx.key_focus(), slug_field.input().area());
+        assert_eq!(form.draft_value("name").as_deref(), Some("Nova Studio"));
+        assert_eq!(
+            form.form_error().as_deref(),
+            Some("Handle conflict in organization.")
+        );
+
+        // User edits `slug` to `"nova-studio"`; stale `ticket1` response must be rejected!
+        slug_field.input().set_text_reset(&mut cx, "");
+        root.handle_event(
+            &mut cx,
+            &Event::TextInput(TextInputEvent {
+                input: "nova-studio".to_owned(),
+                replace_last: false,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            }),
+            &mut Scope::empty(),
+        );
+        assert_eq!(
+            form.complete_submit_success(&mut cx, &ticket1),
+            Err(FormAsyncReject::NotInFlight)
+        );
+        assert_eq!(slug_field.text(), "nova-studio");
+
+        // Theme reload preserves form runtime flags and visible error banner!
+        for theme in [BaseTheme::Dark, BaseTheme::Light] {
+            set_base_theme(&mut cx, theme);
+            cx.with_vm(|vm| {
+                vm.with_reload(|vm| {
+                    makepad_widgets::script_mod(vm);
+                    super::script_mod(vm);
+                    let reloaded_val = build_form_script(vm);
+                    root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                });
+            });
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+        }
+        assert_eq!(
+            form.form_error().as_deref(),
+            Some("Handle conflict in organization.")
+        );
+
+        // 4. Cancel restores the entire committed snapshot — INCLUDING grandfathered disabled
+        //    `"eu-legacy"` (`KitSelect`) and `"u-legacy"` (`KitComboBox`) — with ZERO echo actions!
+        let cancel_rect = root
+            .widget(&cx, ids!(proj_form.form_cancel_btn))
+            .area()
+            .rect(&cx);
+        let cancel_pt = cancel_rect.pos + cancel_rect.size * 0.5;
+        let cancel_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(cancel_pt, 3.0), &mut Scope::empty());
+            root.handle_event(cx, &mouse_up(cancel_pt, 3.03), &mut Scope::empty());
+        });
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        assert!(form.cancelled(&cancel_acts).is_some());
+        assert!(!form.is_dirty());
+        assert_eq!(form.form_error(), None);
+        assert_eq!(name_field.text(), "Acme Cloud");
+        assert_eq!(slug_field.text(), "acme-cloud");
+        assert_eq!(region_sel.selected_id().as_deref(), Some("eu-legacy"));
+        assert_eq!(owner_cb.selected_id().as_deref(), Some("u-legacy"));
+        assert_eq!(quota_num.value(), Some(25.0));
+
+        // Zero control Changed/Committed echoes during cancel rollback!
+        assert_eq!(name_field.changed(&cancel_acts), None);
+        assert_eq!(slug_field.changed(&cancel_acts), None);
+        assert_eq!(region_sel.changed(&cancel_acts), None);
+        assert_eq!(owner_cb.changed(&cancel_acts), None);
+        assert_eq!(quota_num.committed(&cancel_acts), None);
+        assert_eq!(form.field_changed(&cancel_acts), None);
     }
 }

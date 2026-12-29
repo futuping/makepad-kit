@@ -1820,6 +1820,527 @@ impl ComboBoxState {
     }
 }
 
+// ============================================================================
+// K-020 KitForm — Field registration, dirty/touched, focus-order first-invalid,
+// single in-flight submit lock, failure draft preservation & zero-echo rollback
+// ============================================================================
+
+/// Layout metrics for `KitForm` (`K-020`), aligned with `shadcn/ui` `base-nova`
+/// `FieldGroup` (`gap-5` `20px`), `FieldSet` (`gap-4` `16px`), and `FieldError` (`14px` destructive).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FormMetrics {
+    pub section_gap_px: u8,
+    pub field_gap_px: u8,
+    pub footer_gap_px: u8,
+    pub error_banner_radius_px: u8,
+    pub error_banner_pad_x_px: u8,
+    pub error_banner_pad_y_px: u8,
+    pub error_font_px: f32,
+}
+
+impl FormMetrics {
+    pub const TEMPLATE: &'static str = "KitForm";
+    pub const DEFAULT: Self = Self {
+        section_gap_px: 20,
+        field_gap_px: 16,
+        footer_gap_px: 8,
+        error_banner_radius_px: 10,
+        error_banner_pad_x_px: 12,
+        error_banner_pad_y_px: 10,
+        error_font_px: 14.0,
+    };
+}
+
+/// Per-field draft, committed snapshot, `dirty`/`touched`, and validation error state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormFieldState {
+    pub id: String,
+    pub committed_value: String,
+    pub draft_value: String,
+    pub touched: bool,
+    pub enabled: bool,
+    pub error: Option<String>,
+    pub server_error: Option<String>,
+}
+
+impl FormFieldState {
+    pub fn new(id: impl Into<String>, initial_committed: impl Into<String>) -> Self {
+        let committed = initial_committed.into();
+        Self {
+            id: id.into(),
+            draft_value: committed.clone(),
+            committed_value: committed,
+            touched: false,
+            enabled: true,
+            error: None,
+            server_error: None,
+        }
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.draft_value != self.committed_value
+    }
+
+    pub fn effective_error(&self) -> Option<&str> {
+        self.server_error.as_deref().or(self.error.as_deref())
+    }
+
+    pub fn is_valid(&self) -> bool {
+        !self.enabled || self.effective_error().is_none()
+    }
+
+    pub fn visible_error(&self, submit_attempted: bool) -> Option<&str> {
+        if !self.enabled || (!self.touched && !submit_attempted && self.server_error.is_none()) {
+            None
+        } else {
+            self.effective_error()
+        }
+    }
+}
+
+/// Immutable async submission ticket minted once per valid `try_begin_submit` while idle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormSubmitTicket {
+    pub form_epoch: u64,
+    pub submit_seq: u64,
+    pub draft_revision: u64,
+    pub values: std::collections::BTreeMap<String, String>,
+}
+
+/// Result of attempting to submit `FormState`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormSubmitOutcome {
+    BlockedDisabled,
+    /// Rapid `Enter` presses, key repeats, or double-clicking `"Save"` while a request is in flight
+    /// produce zero extra requests.
+    BlockedInFlight {
+        active_seq: u64,
+    },
+    /// Validation failed: reveals errors on all fields and names the first invalid enabled field
+    /// in visual/keyboard focus order (`first_invalid_id`) so `KitForm` scrolls to and focuses it.
+    Invalid {
+        first_invalid_id: String,
+        invalid_ids: Vec<String>,
+    },
+    /// All enabled fields passed validation; locks `is_submitting() == true` with a single ticket.
+    Started(FormSubmitTicket),
+}
+
+/// Reason a late or mismatched async submit completion was discarded without clobbering live drafts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormAsyncReject {
+    Unmounted,
+    StaleEpoch { expected: u64, got: u64 },
+    NotInFlight,
+    StaleSubmit { active_seq: u64, got_seq: u64 },
+}
+
+/// Pure GUI-free coordinator for `KitForm` (`K-020`).
+#[derive(Clone, Debug)]
+pub struct FormState {
+    registration_order: Vec<String>,
+    fields: std::collections::BTreeMap<String, FormFieldState>,
+    enabled: bool,
+    unmounted: bool,
+    submit_attempted: bool,
+    form_epoch: u64,
+    next_submit_seq: u64,
+    draft_revision: u64,
+    in_flight: Option<(u64, u64)>,
+    form_error: Option<String>,
+}
+
+impl Default for FormState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FormState {
+    pub fn new() -> Self {
+        Self {
+            registration_order: Vec::new(),
+            fields: std::collections::BTreeMap::new(),
+            enabled: true,
+            unmounted: false,
+            submit_attempted: false,
+            form_epoch: 1,
+            next_submit_seq: 0,
+            draft_revision: 0,
+            in_flight: None,
+            form_error: None,
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    pub fn form_epoch(&self) -> u64 {
+        self.form_epoch
+    }
+
+    pub fn draft_revision(&self) -> u64 {
+        self.draft_revision
+    }
+
+    pub fn submit_attempted(&self) -> bool {
+        self.submit_attempted
+    }
+
+    pub fn is_submitting(&self) -> bool {
+        self.in_flight.is_some()
+    }
+
+    pub fn active_submit_seq(&self) -> Option<u64> {
+        self.in_flight.map(|(_, seq)| seq)
+    }
+
+    pub fn form_error(&self) -> Option<&str> {
+        self.form_error.as_deref()
+    }
+
+    pub fn set_form_error(&mut self, message: Option<impl Into<String>>) {
+        self.form_error = message.map(Into::into).filter(|s| !s.trim().is_empty());
+    }
+
+    pub fn register_field(&mut self, id: impl Into<String>, committed_value: impl Into<String>) {
+        let id = id.into();
+        if id.is_empty() {
+            return;
+        }
+        let committed = committed_value.into();
+        if let Some(existing) = self.fields.get_mut(&id) {
+            existing.committed_value = committed.clone();
+            existing.draft_value = committed;
+            existing.touched = false;
+            existing.error = None;
+            existing.server_error = None;
+        } else {
+            self.registration_order.push(id.clone());
+            self.fields
+                .insert(id.clone(), FormFieldState::new(id, committed));
+        }
+    }
+
+    pub fn registration_order(&self) -> &[String] {
+        &self.registration_order
+    }
+
+    pub fn field(&self, id: &str) -> Option<&FormFieldState> {
+        self.fields.get(id)
+    }
+
+    pub fn draft_value(&self, id: &str) -> Option<&str> {
+        self.fields.get(id).map(|f| f.draft_value.as_str())
+    }
+
+    pub fn committed_value(&self, id: &str) -> Option<&str> {
+        self.fields.get(id).map(|f| f.committed_value.as_str())
+    }
+
+    pub fn draft_snapshot(&self) -> std::collections::BTreeMap<String, String> {
+        self.fields
+            .iter()
+            .map(|(k, f)| (k.clone(), f.draft_value.clone()))
+            .collect()
+    }
+
+    pub fn committed_snapshot(&self) -> std::collections::BTreeMap<String, String> {
+        self.fields
+            .iter()
+            .map(|(k, f)| (k.clone(), f.committed_value.clone()))
+            .collect()
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.fields.values().any(FormFieldState::dirty)
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.fields.values().all(FormFieldState::is_valid)
+    }
+
+    /// Updates a field's live draft from user input, advancing `draft_revision`.
+    pub fn on_field_edit(&mut self, id: &str, new_draft: impl Into<String>) -> bool {
+        let Some(field) = self.fields.get_mut(id) else {
+            return false;
+        };
+        let next = new_draft.into();
+        if field.draft_value == next {
+            return false;
+        }
+        field.draft_value = next;
+        field.server_error = None;
+        self.draft_revision = self.draft_revision.wrapping_add(1).max(1);
+        true
+    }
+
+    /// Echo-free programmatic draft synchronization (does not mark `touched`).
+    pub fn sync_field_draft(&mut self, id: &str, new_draft: impl Into<String>) -> bool {
+        let Some(field) = self.fields.get_mut(id) else {
+            return false;
+        };
+        let next = new_draft.into();
+        let changed = field.draft_value != next;
+        field.draft_value = next;
+        changed
+    }
+
+    pub fn mark_field_touched(&mut self, id: &str) -> bool {
+        let Some(field) = self.fields.get_mut(id) else {
+            return false;
+        };
+        let was = field.touched;
+        field.touched = true;
+        !was
+    }
+
+    pub fn set_field_enabled(&mut self, id: &str, enabled: bool) {
+        if let Some(field) = self.fields.get_mut(id) {
+            field.enabled = enabled;
+        }
+    }
+
+    pub fn set_field_error(&mut self, id: &str, error: Option<impl Into<String>>) {
+        if let Some(field) = self.fields.get_mut(id) {
+            field.error = error.map(Into::into).filter(|s| !s.trim().is_empty());
+        }
+    }
+
+    pub fn set_field_server_error(&mut self, id: &str, error: Option<impl Into<String>>) {
+        if let Some(field) = self.fields.get_mut(id) {
+            let clean = error.map(Into::into).filter(|s| !s.trim().is_empty());
+            if clean.is_some() {
+                field.touched = true;
+            }
+            field.server_error = clean;
+        }
+    }
+
+    pub fn clear_server_errors(&mut self) {
+        for f in self.fields.values_mut() {
+            f.server_error = None;
+        }
+    }
+
+    pub fn visible_field_error(&self, id: &str) -> Option<&str> {
+        self.fields
+            .get(id)
+            .and_then(|f| f.visible_error(self.submit_attempted))
+    }
+
+    /// Returns all invalid enabled field IDs ordered strictly by `focus_order` first, followed by
+    /// any remaining registered fields in registration order.
+    pub fn invalid_field_ids(&self, focus_order: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        for id in focus_order {
+            if let Some(f) = self.fields.get(id) {
+                if f.enabled && f.effective_error().is_some() && !out.contains(id) {
+                    out.push(id.clone());
+                }
+            }
+        }
+        for id in &self.registration_order {
+            if let Some(f) = self.fields.get(id) {
+                if f.enabled && f.effective_error().is_some() && !out.contains(id) {
+                    out.push(id.clone());
+                }
+            }
+        }
+        out
+    }
+
+    pub fn first_invalid_id(&self, focus_order: &[String]) -> Option<String> {
+        self.invalid_field_ids(focus_order).into_iter().next()
+    }
+
+    /// Attempts to start a form submission.
+    /// - Blocks if disabled or while an existing submit is already in flight.
+    /// - Reveals all field errors and returns `FormSubmitOutcome::Invalid` naming the first invalid
+    ///   field in `focus_order` if any enabled field has an error.
+    /// - Otherwise locks `in_flight` and mints one `FormSubmitTicket`.
+    pub fn try_begin_submit(&mut self, focus_order: &[String]) -> FormSubmitOutcome {
+        if !self.enabled || self.unmounted {
+            return FormSubmitOutcome::BlockedDisabled;
+        }
+        if let Some((_, active_seq)) = self.in_flight {
+            return FormSubmitOutcome::BlockedInFlight { active_seq };
+        }
+        self.submit_attempted = true;
+        for f in self.fields.values_mut() {
+            if f.enabled {
+                f.touched = true;
+            }
+        }
+        let invalid_ids = self.invalid_field_ids(focus_order);
+        if let Some(first_invalid_id) = invalid_ids.first().cloned() {
+            return FormSubmitOutcome::Invalid {
+                first_invalid_id,
+                invalid_ids,
+            };
+        }
+        self.form_error = None;
+        self.next_submit_seq = self.next_submit_seq.wrapping_add(1).max(1);
+        let seq = self.next_submit_seq;
+        self.in_flight = Some((self.form_epoch, seq));
+        FormSubmitTicket {
+            form_epoch: self.form_epoch,
+            submit_seq: seq,
+            draft_revision: self.draft_revision,
+            values: self.draft_snapshot(),
+        }
+        .into_started()
+    }
+
+    fn validate_ticket(&self, ticket: &FormSubmitTicket) -> Result<(), FormAsyncReject> {
+        if self.unmounted {
+            return Err(FormAsyncReject::Unmounted);
+        }
+        if ticket.form_epoch != self.form_epoch {
+            return Err(FormAsyncReject::StaleEpoch {
+                expected: self.form_epoch,
+                got: ticket.form_epoch,
+            });
+        }
+        let Some((active_epoch, active_seq)) = self.in_flight else {
+            return Err(FormAsyncReject::NotInFlight);
+        };
+        if active_epoch != ticket.form_epoch {
+            return Err(FormAsyncReject::StaleEpoch {
+                expected: active_epoch,
+                got: ticket.form_epoch,
+            });
+        }
+        if active_seq != ticket.submit_seq {
+            return Err(FormAsyncReject::StaleSubmit {
+                active_seq,
+                got_seq: ticket.submit_seq,
+            });
+        }
+        Ok(())
+    }
+
+    /// Completes an in-flight submission as succeeded.
+    /// Updates `committed_value` from `ticket.values`, and NEVER overwrites newer `draft_value`
+    /// edits if `draft_revision` advanced while the request was in flight!
+    /// Returns `Ok(true)` if the form is now completely clean, or `Ok(false)` if post-submit
+    /// draft edits remain dirty.
+    pub fn resolve_submit_success(
+        &mut self,
+        ticket: &FormSubmitTicket,
+    ) -> Result<bool, FormAsyncReject> {
+        self.validate_ticket(ticket)?;
+        self.in_flight = None;
+        self.form_error = None;
+        let unchanged_since_submit = self.draft_revision == ticket.draft_revision;
+        if unchanged_since_submit {
+            self.submit_attempted = false;
+        }
+        for (id, saved_val) in &ticket.values {
+            if let Some(field) = self.fields.get_mut(id) {
+                field.committed_value = saved_val.clone();
+                if unchanged_since_submit {
+                    field.draft_value = saved_val.clone();
+                    field.touched = false;
+                    field.error = None;
+                    field.server_error = None;
+                }
+            }
+        }
+        Ok(!self.is_dirty())
+    }
+
+    /// Completes an in-flight submission as failed: unlocks `in_flight`, preserves all live
+    /// `draft_value`s intact, applies `form_error` and per-field server errors, and returns the
+    /// first invalid field ID in `focus_order` (if any).
+    pub fn resolve_submit_failure(
+        &mut self,
+        ticket: &FormSubmitTicket,
+        form_error: Option<String>,
+        field_errors: &[(String, String)],
+        focus_order: &[String],
+    ) -> Result<Option<String>, FormAsyncReject> {
+        self.validate_ticket(ticket)?;
+        self.in_flight = None;
+        self.submit_attempted = true;
+        self.form_error = form_error.filter(|s| !s.trim().is_empty());
+        for (id, msg) in field_errors {
+            if let Some(field) = self.fields.get_mut(id) {
+                if !msg.trim().is_empty() {
+                    field.server_error = Some(msg.clone());
+                    field.touched = true;
+                }
+            }
+        }
+        Ok(self.first_invalid_id(focus_order))
+    }
+
+    /// Cancels all unsaved edits and any in-flight request (bumping `form_epoch` so late responses
+    /// are discarded), restoring every registered field's `draft_value` to its `committed_value`
+    /// (including grandfathered disabled historical IDs) and returning `(id, committed_value)` pairs.
+    pub fn cancel_to_committed(&mut self) -> Vec<(String, String)> {
+        self.form_epoch = self.form_epoch.wrapping_add(1).max(1);
+        self.in_flight = None;
+        self.submit_attempted = false;
+        self.form_error = None;
+        let mut out = Vec::with_capacity(self.registration_order.len());
+        for id in &self.registration_order {
+            if let Some(f) = self.fields.get_mut(id) {
+                f.draft_value = f.committed_value.clone();
+                f.touched = false;
+                f.error = None;
+                f.server_error = None;
+                out.push((id.clone(), f.committed_value.clone()));
+            }
+        }
+        out
+    }
+
+    /// Programmatically replaces the committed baseline snapshot (and resets drafts to match)
+    /// while bumping `form_epoch` so stale in-flight responses are discarded.
+    pub fn commit_snapshot(&mut self, values: &[(String, String)]) {
+        self.form_epoch = self.form_epoch.wrapping_add(1).max(1);
+        self.in_flight = None;
+        self.submit_attempted = false;
+        self.form_error = None;
+        for (id, val) in values {
+            if let Some(f) = self.fields.get_mut(id) {
+                f.committed_value = val.clone();
+                f.draft_value = val.clone();
+                f.touched = false;
+                f.error = None;
+                f.server_error = None;
+            } else {
+                self.register_field(id.clone(), val.clone());
+            }
+        }
+    }
+
+    pub fn invalidate_on_unmount(&mut self) {
+        self.form_epoch = self.form_epoch.wrapping_add(1).max(1);
+        self.in_flight = None;
+        self.unmounted = true;
+    }
+
+    pub fn remount(&mut self) {
+        if self.unmounted {
+            self.unmounted = false;
+            self.form_epoch = self.form_epoch.wrapping_add(1).max(1);
+        }
+    }
+}
+
+impl FormSubmitTicket {
+    fn into_started(self) -> FormSubmitOutcome {
+        FormSubmitOutcome::Started(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2396,5 +2917,215 @@ mod tests {
             cb.on_escape(false),
             ComboBoxEscapeDecision::PropagateToParent
         );
+    }
+
+    #[test]
+    fn form_state_tracks_dirty_touched_focus_order_first_invalid_single_inflight_stale_and_rollback(
+    ) {
+        let mut form = FormState::new();
+        // Register fields intentionally OUT OF visual focus order (`quota` -> `region` -> `name` -> `slug`)
+        // to prove `first_invalid_id(&focus_order)` strictly honors visual/Tab focus order!
+        form.register_field("quota", "10");
+        form.register_field("region", "eu-legacy"); // grandfathered disabled historical ID
+        form.register_field("name", "Acme");
+        form.register_field("slug", "acme-core");
+        form.register_field("locked_note", "");
+        form.set_field_enabled("locked_note", false);
+        form.set_field_error(
+            "locked_note",
+            Some("Disabled fields must never block submit"),
+        );
+
+        let focus_order = vec![
+            "name".to_owned(),
+            "slug".to_owned(),
+            "region".to_owned(),
+            "quota".to_owned(),
+            "locked_note".to_owned(),
+        ];
+
+        assert!(!form.is_dirty());
+        assert!(!form.is_submitting());
+        assert!(form.is_valid());
+
+        // 1. Untouched field error stays hidden until blurred (`mark_touched`) or submit is attempted!
+        assert!(form.on_field_edit("name", ""));
+        assert!(form.field("name").unwrap().dirty());
+        assert!(form.is_dirty());
+        form.set_field_error("name", Some("Project name is required."));
+        form.set_field_error("quota", Some("Enter 1..100 GiB."));
+        assert_eq!(
+            form.visible_field_error("name"),
+            None,
+            "untouched field must suppress visible error before blur or submit"
+        );
+
+        // Blurring `quota` reveals `quota`'s error while `name` is still untouched:
+        assert!(form.mark_field_touched("quota"));
+        assert_eq!(form.visible_field_error("quota"), Some("Enter 1..100 GiB."));
+        assert_eq!(form.visible_field_error("name"), None);
+
+        // 2. Attempting submit with invalid fields emits 0 requests, reveals ALL errors, and picks
+        //    `"name"` (FIRST in `focus_order`), NOT `"quota"` (which was registered first)!
+        assert_eq!(
+            form.try_begin_submit(&focus_order),
+            FormSubmitOutcome::Invalid {
+                first_invalid_id: "name".to_owned(),
+                invalid_ids: vec!["name".to_owned(), "quota".to_owned()],
+            }
+        );
+        assert!(!form.is_submitting());
+        assert_eq!(
+            form.visible_field_error("name"),
+            Some("Project name is required.")
+        );
+
+        // Fix `"name"`, keep `"quota"` invalid -> next submit picks `"quota"`:
+        form.on_field_edit("name", "Nova Kit");
+        form.set_field_error("name", None::<String>);
+        assert_eq!(
+            form.try_begin_submit(&focus_order),
+            FormSubmitOutcome::Invalid {
+                first_invalid_id: "quota".to_owned(),
+                invalid_ids: vec!["quota".to_owned()],
+            }
+        );
+
+        // 3. Fix `"quota"` and switch `"region"` -> rapid Enter / double-click produces STRICTLY 1 ticket!
+        form.on_field_edit("quota", "64");
+        form.set_field_error("quota", None::<String>);
+        form.on_field_edit("region", "us-east");
+
+        let ticket1 = match form.try_begin_submit(&focus_order) {
+            FormSubmitOutcome::Started(t) => t,
+            other => panic!("expected Started, got {other:?}"),
+        };
+        assert!(form.is_submitting());
+        assert_eq!(ticket1.submit_seq, 1);
+        assert_eq!(
+            ticket1.values.get("name").map(String::as_str),
+            Some("Nova Kit")
+        );
+        assert_eq!(
+            ticket1.values.get("region").map(String::as_str),
+            Some("us-east")
+        );
+
+        // Second & third rapid submit attempts while `ticket1` is in flight are blocked!
+        assert_eq!(
+            form.try_begin_submit(&focus_order),
+            FormSubmitOutcome::BlockedInFlight { active_seq: 1 }
+        );
+        assert_eq!(
+            form.try_begin_submit(&focus_order),
+            FormSubmitOutcome::BlockedInFlight { active_seq: 1 }
+        );
+
+        // 4. Server failure preserves 100% of draft values, unlocks retry, surfaces server field/form
+        //    errors, and rejects duplicate/stale completions of `ticket1`!
+        let first_err_field = form
+            .resolve_submit_failure(
+                &ticket1,
+                Some("Slug already reserved in organization.".to_owned()),
+                &[("slug".to_owned(), "Choose another handle.".to_owned())],
+                &focus_order,
+            )
+            .expect("ticket1 failure applies");
+        assert_eq!(first_err_field.as_deref(), Some("slug"));
+        assert!(!form.is_submitting());
+        assert_eq!(form.draft_value("name"), Some("Nova Kit"));
+        assert_eq!(form.draft_value("quota"), Some("64"));
+        assert_eq!(
+            form.form_error(),
+            Some("Slug already reserved in organization.")
+        );
+        assert_eq!(
+            form.visible_field_error("slug"),
+            Some("Choose another handle.")
+        );
+
+        // Late duplicate response for `ticket1` after failure is rejected (`NotInFlight`)!
+        assert_eq!(
+            form.resolve_submit_success(&ticket1),
+            Err(FormAsyncReject::NotInFlight)
+        );
+
+        // User edits `"slug"` to `"nova-kit"`, starts `ticket2`; a stale straggler from `ticket1`
+        // arrives while `ticket2` is in flight -> rejected (`StaleSubmit`) without touching draft!
+        form.on_field_edit("slug", "nova-kit");
+        form.set_field_error("slug", None::<String>);
+        let ticket2 = match form.try_begin_submit(&focus_order) {
+            FormSubmitOutcome::Started(t) => t,
+            other => panic!("expected ticket2 Started, got {other:?}"),
+        };
+        assert_eq!(ticket2.submit_seq, 2);
+        assert_eq!(
+            form.resolve_submit_failure(
+                &ticket1,
+                Some("Late stale failure".to_owned()),
+                &[],
+                &focus_order,
+            ),
+            Err(FormAsyncReject::StaleSubmit {
+                active_seq: 2,
+                got_seq: 1,
+            })
+        );
+        assert!(form.is_submitting());
+        assert_eq!(form.draft_value("slug"), Some("nova-kit"));
+
+        // 5. Cancel while `ticket2` is in flight (or dirty) bumps `form_epoch`, aborts in-flight state,
+        //    restores all committed values INCLUDING grandfathered disabled `"eu-legacy"`, and rejects
+        //    `ticket2` when it arrives late (`StaleEpoch`) without overwriting rolled-back values!
+        let rollback = form.cancel_to_committed();
+        assert!(!form.is_submitting());
+        assert!(!form.is_dirty());
+        assert_eq!(form.form_error(), None);
+        assert_eq!(form.draft_value("name"), Some("Acme"));
+        assert_eq!(form.draft_value("slug"), Some("acme-core"));
+        assert_eq!(
+            form.draft_value("region"),
+            Some("eu-legacy"),
+            "cancel rollback must preserve grandfathered disabled historical ID"
+        );
+        assert!(rollback
+            .iter()
+            .any(|(k, v)| k == "region" && v == "eu-legacy"));
+
+        // Late `ticket2` success arriving after cancel is rejected by `StaleEpoch`!
+        assert!(matches!(
+            form.resolve_submit_success(&ticket2),
+            Err(FormAsyncReject::StaleEpoch { .. })
+        ));
+        assert_eq!(form.draft_value("name"), Some("Acme"));
+
+        // 6. Clean submit -> edit while in flight -> `resolve_submit_success` updates committed baseline
+        //    WITHOUT clobbering the user's newer post-submit draft!
+        form.on_field_edit("name", "Release v1");
+        let ticket3 = match form.try_begin_submit(&focus_order) {
+            FormSubmitOutcome::Started(t) => t,
+            other => panic!("expected ticket3 Started, got {other:?}"),
+        };
+        // User types `"Release v2"` before `ticket3` finishes:
+        form.on_field_edit("name", "Release v2");
+        let clean = form
+            .resolve_submit_success(&ticket3)
+            .expect("ticket3 resolves committed baseline");
+        assert!(!clean, "post-submit draft edit must keep form dirty");
+        assert_eq!(
+            form.draft_value("name"),
+            Some("Release v2"),
+            "late response must NEVER overwrite newer draft edits"
+        );
+        assert_eq!(form.committed_value("name"), Some("Release v1"));
+
+        // Final submit of `"Release v2"` succeeds cleanly:
+        let ticket4 = match form.try_begin_submit(&focus_order) {
+            FormSubmitOutcome::Started(t) => t,
+            other => panic!("expected ticket4 Started, got {other:?}"),
+        };
+        assert_eq!(form.resolve_submit_success(&ticket4), Ok(true));
+        assert!(!form.is_dirty());
+        assert_eq!(form.committed_value("name"), Some("Release v2"));
     }
 }

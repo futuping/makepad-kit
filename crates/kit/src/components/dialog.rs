@@ -104,9 +104,10 @@ script_mod! {
 
                     // Official shadcn/ui Base (`base-nova`) DialogFooter:
                     // `-mx-4 -mb-4 rounded-b-xl border-t bg-muted/50 p-4`
+                    let has_ft = step(0.5, self.footer_h)
                     let sep_y = floor((origin.y + self.rect_size.y - self.footer_h) * dpi + 0.5) / dpi - origin.y
-                    let in_footer = clamp((q.y - (sep_y + 1.0)) * dpi + 0.5, 0.0, 1.0)
-                    let on_sep = clamp((q.y - sep_y) * dpi + 0.5, 0.0, 1.0) - in_footer
+                    let in_footer = clamp((q.y - (sep_y + 1.0)) * dpi + 0.5, 0.0, 1.0) * has_ft
+                    let on_sep = (clamp((q.y - sep_y) * dpi + 0.5, 0.0, 1.0) - in_footer) * has_ft
                     let footer_rgb = mix(self.bg_color.rgb, self.footer_tint.rgb, 0.5)
                     let interior_rgb = mix(self.bg_color.rgb, footer_rgb, in_footer)
                     let base_face = vec4(interior_rgb, 1.0)
@@ -262,6 +263,8 @@ pub struct KitDialog {
     last_pass_id: Option<DrawPassId>,
     #[rust]
     alive_token: Option<std::rc::Rc<std::cell::Cell<bool>>>,
+    #[rust]
+    last_has_footer: Option<bool>,
 }
 
 impl ScriptHook for KitDialog {
@@ -294,6 +297,7 @@ impl ScriptHook for KitDialog {
                 self.dialog_area = Area::Empty;
             }
         } else if apply.is_reload() {
+            self.last_has_footer = None;
             self.open = self.is_open;
             self.dismissable = self.runtime_dismissable;
             self.destructive = self.runtime_destructive;
@@ -452,8 +456,7 @@ impl KitDialog {
         self.is_open = true;
         self.open = true;
         self.view.widget(cx, ids!(card)).set_visible(cx, true);
-        self.view
-            .widget(cx, ids!(body))
+        self.card_direct_child(cx, live_id!(body))
             .set_scroll_pos(cx, dvec2(0.0, 0.0));
         self.wants_initial_focus = true;
         self.press_started_on_card = false;
@@ -561,42 +564,57 @@ impl KitDialog {
         restore_sweep_lock_for_area(cx, self.draw_scrim.area(), self.is_open, lifted);
     }
 
+    fn card_direct_child(&self, cx: &mut Cx, target: LiveId) -> WidgetRef {
+        let card = self.view.widget(cx, ids!(card));
+        let mut found = WidgetRef::empty();
+        card.children(&mut |id, child| {
+            if id == target && found.is_empty() {
+                found = child;
+            }
+        });
+        found
+    }
+
     fn sync_chrome(&self, cx: &mut Cx) {
-        self.view
+        let header_w = self.card_direct_child(cx, live_id!(header));
+        header_w
             .label(cx, ids!(title_label))
             .set_text(cx, &self.title);
-        let desc = self.view.widget(cx, ids!(description_label));
+        let desc = header_w.widget(cx, ids!(description_label));
         desc.set_visible(cx, !self.description.is_empty());
         if !self.description.is_empty() {
-            self.view
+            header_w
                 .label(cx, ids!(description_label))
                 .set_text(cx, &self.description);
         }
 
-        let close_btn = self.view.widget(cx, ids!(close_btn));
+        let close_btn = header_w.widget(cx, ids!(close_btn));
         close_btn.set_visible(cx, self.dismissable);
 
         let has_cancel = !self.cancel_text.is_empty();
-        let cancel_w = self.view.widget(cx, ids!(cancel_btn));
+        let has_confirm = !self.confirm_text.is_empty();
+        let footer_w = self.card_direct_child(cx, live_id!(footer));
+        footer_w.set_visible(cx, has_cancel || has_confirm);
+
+        let cancel_w = footer_w.widget(cx, ids!(cancel_btn));
         cancel_w.set_visible(cx, has_cancel);
         if has_cancel {
-            self.view
+            footer_w
                 .button(cx, ids!(cancel_btn))
                 .set_text(cx, &self.cancel_text);
         }
 
-        let has_confirm = !self.confirm_text.is_empty();
-        let confirm_w = self.view.widget(cx, ids!(confirm_btn));
-        let danger_w = self.view.widget(cx, ids!(confirm_destructive_btn));
+        let confirm_w = footer_w.widget(cx, ids!(confirm_btn));
+        let danger_w = footer_w.widget(cx, ids!(confirm_destructive_btn));
         confirm_w.set_visible(cx, has_confirm && !self.destructive);
         danger_w.set_visible(cx, has_confirm && self.destructive);
         if has_confirm {
             if self.destructive {
-                self.view
+                footer_w
                     .button(cx, ids!(confirm_destructive_btn))
                     .set_text(cx, &self.confirm_text);
             } else {
-                self.view
+                footer_w
                     .button(cx, ids!(confirm_btn))
                     .set_text(cx, &self.confirm_text);
             }
@@ -604,9 +622,9 @@ impl KitDialog {
     }
 
     fn first_registered_dialog_stop(&self, cx: &mut Cx, draw_list_id: DrawListId) -> Option<Area> {
-        let body = self.view.widget(cx, ids!(body));
-        let footer = self.view.widget(cx, ids!(footer));
-        let header = self.view.widget(cx, ids!(header));
+        let body = self.card_direct_child(cx, live_id!(body));
+        let footer = self.card_direct_child(cx, live_id!(footer));
+        let header = self.card_direct_child(cx, live_id!(header));
         first_registered_nav_stop_in(cx, draw_list_id, &[&body, &footer, &header])
     }
 }
@@ -657,23 +675,19 @@ impl Widget for KitDialog {
             card.handle_event(cx, event, scope);
         });
 
-        let close_clicked = self.dismissable
-            && self
-                .view
-                .button(cx, ids!(close_btn))
-                .clicked(&inner_actions);
+        let header_w = self.card_direct_child(cx, live_id!(header));
+        let footer_w = self.card_direct_child(cx, live_id!(footer));
+        let close_clicked =
+            self.dismissable && header_w.button(cx, ids!(close_btn)).clicked(&inner_actions);
         let cancel_clicked = !self.cancel_text.is_empty()
-            && self
-                .view
+            && footer_w
                 .button(cx, ids!(cancel_btn))
                 .clicked(&inner_actions);
         let confirm_clicked = !self.confirm_text.is_empty()
-            && (self
-                .view
+            && (footer_w
                 .button(cx, ids!(confirm_btn))
                 .clicked(&inner_actions)
-                || self
-                    .view
+                || footer_w
                     .button(cx, ids!(confirm_destructive_btn))
                     .clicked(&inner_actions));
 
@@ -768,6 +782,17 @@ impl Widget for KitDialog {
 
         if self.is_open {
             self.sync_chrome(cx.cx);
+            let has_footer = !self.cancel_text.is_empty() || !self.confirm_text.is_empty();
+            if self.last_has_footer != Some(has_footer) {
+                self.last_has_footer = Some(has_footer);
+                let fh: f64 = if has_footer { 60.0 } else { 0.0 };
+                let mut card_for_ft = self.view.widget(cx.cx, ids!(card));
+                cx.cx.with_vm(|vm| {
+                    script_apply_eval!(vm, card_for_ft, {
+                        draw_bg +: { footer_h: #(fh) }
+                    });
+                });
+            }
 
             let clamped_w = (pass_size.x - 2.0 * DLG.viewport_margin_px as f64)
                 .max(200.0)
@@ -775,7 +800,7 @@ impl Widget for KitDialog {
             let max_card_h = (pass_size.y - 2.0 * DLG.viewport_margin_px as f64).max(160.0);
             let max_body_h = (max_card_h - 140.0).max(56.0);
 
-            let body = self.view.widget(cx.cx, ids!(body));
+            let body = self.card_direct_child(cx.cx, live_id!(body));
             if let Some(mut bv) = body.borrow_mut::<View>() {
                 bv.walk.height = Size::Fit {
                     min: None,

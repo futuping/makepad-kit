@@ -1797,6 +1797,15 @@ impl KitHost {
         })
     }
 
+    #[cfg(feature = "forms")]
+    pub(crate) fn any_menu_just_closed(cx: &Cx) -> bool {
+        try_bus(cx).is_some_and(|b| {
+            b.windows
+                .values()
+                .any(|st| st.menu_closed_on_keydown_for.is_some())
+        })
+    }
+
     #[cfg(feature = "overlays")]
     pub(crate) fn register_open_popover(
         cx: &mut Cx,

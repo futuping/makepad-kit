@@ -98,6 +98,7 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                     || item
                         .borrow::<crate::components::combo_box::KitComboBox>()
                         .is_some()
+                    || item.borrow::<crate::components::form::KitForm>().is_some()
                     || item
                         .borrow::<crate::components::slider::KitSlider>()
                         .is_some()

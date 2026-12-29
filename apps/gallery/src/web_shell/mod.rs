@@ -163,6 +163,7 @@ script_mod! {
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
                             nav_field := SidebarItem{ text: "Field" }
+                            nav_form := SidebarItem{ text: "Form" }
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
@@ -257,6 +258,7 @@ script_mod! {
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
                             page_field := FieldPage{ visible: false }
+                            page_form := FormPage{ visible: false }
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
@@ -564,6 +566,20 @@ pub struct PortalState {
     cb_async_ignored_stale: usize,
     #[cfg(feature = "forms")]
     cb_async_retries: usize,
+    #[cfg(feature = "forms")]
+    form_hero_commits: usize,
+    #[cfg(feature = "forms")]
+    form_hero_requests: usize,
+    #[cfg(feature = "forms")]
+    form_hero_echoes: usize,
+    #[cfg(feature = "forms")]
+    form_hero_pending_ticket: Option<FormSubmitTicket>,
+    #[cfg(feature = "forms")]
+    form_reject_requests: usize,
+    #[cfg(feature = "forms")]
+    form_reject_ignored_stale: usize,
+    #[cfg(feature = "forms")]
+    form_reject_last_ticket: Option<FormSubmitTicket>,
     #[cfg(feature = "overlays")]
     pop_trap_clicks: usize,
     #[cfg(feature = "overlays")]
@@ -631,6 +647,8 @@ impl PortalState {
             let cb_async = ui.kit_combo_box(cx, ids!(cb_async));
             let _ = cb_async.set_options(cx, Self::sample_async_combo_members(""));
             self.applying_cb_programmatic = false;
+            self.form_hero_commits = 1;
+            self.init_forms_demo(cx, ui);
         }
         #[cfg(feature = "overlays")]
         {
@@ -687,6 +705,7 @@ impl PortalState {
         {
             for (nav_id, page_id) in [
                 (ids!(nav_combobox), ids!(page_combobox)),
+                (ids!(nav_form), ids!(page_form)),
                 (ids!(nav_number_input), ids!(page_number_input)),
                 (ids!(nav_password_input), ids!(page_password_input)),
                 (ids!(nav_radio_group), ids!(page_radio_group)),
@@ -838,6 +857,7 @@ impl PortalState {
                 .set_revealed(cx, false);
             ui.kit_combo_box(cx, ids!(cb_hero)).close(cx);
             ui.kit_combo_box(cx, ids!(cb_async)).close(cx);
+            ui.kit_combo_box(cx, ids!(form_owner)).close(cx);
         }
         #[cfg(feature = "overlays")]
         {
@@ -2168,6 +2188,120 @@ impl PortalState {
             self.update_cb_async_status(cx, ui);
             return true;
         }
+
+        // K-020 Form demos (`form/default`, `form/reject-submit`)
+        let form_hero = ui.kit_form(cx, ids!(form_hero));
+        if ui.button(cx, ids!(form_offscreen_err_btn)).clicked(actions) {
+            ui.kit_field(cx, ids!(form_name))
+                .input()
+                .set_text_reset(cx, "");
+            ui.view(cx, ids!(form_hero.body))
+                .set_scroll_pos(cx, dvec2(0.0, 260.0));
+            ui.kit_number_input(cx, ids!(form_quota)).focus(cx);
+            self.update_form_hero_status(cx, ui, Some("Cleared top Name & scrolled to bottom"));
+            self.record_event(cx, ui, "Prepared off-screen first-invalid Name");
+            return true;
+        }
+        if ui.button(cx, ids!(form_resolve_ok_btn)).clicked(actions) {
+            if let Some(ticket) = self.form_hero_pending_ticket.take() {
+                if form_hero.complete_submit_success(cx, &ticket).is_ok() {
+                    self.form_hero_commits += 1;
+                    self.update_form_hero_status(cx, ui, Some("Resolved in-flight submit"));
+                    self.record_event(cx, ui, format!("Form Committed#{}", self.form_hero_commits));
+                }
+            }
+            return true;
+        }
+        if let Some(ticket) = form_hero.submitted(actions) {
+            self.form_hero_requests += 1;
+            let hold = ui.kit_switch(cx, ids!(form_hold_sw)).checked();
+            if hold {
+                self.form_hero_pending_ticket = Some(ticket);
+                self.update_form_hero_status(cx, ui, Some("In-flight (locked)"));
+                self.record_event(cx, ui, "Form Submit in-flight (click Resolve OK)");
+            } else {
+                let _ = form_hero.complete_submit_success(cx, &ticket);
+                self.form_hero_commits += 1;
+                self.update_form_hero_status(cx, ui, Some("Saved"));
+                self.record_event(cx, ui, format!("Form Committed#{}", self.form_hero_commits));
+            }
+            return true;
+        }
+        if let Some((first_bad, _)) = form_hero.validation_failed(actions) {
+            self.update_form_hero_status(
+                cx,
+                ui,
+                Some(&format!("Scrolled & focused first invalid `{first_bad}`")),
+            );
+            self.record_event(cx, ui, format!("Form first invalid -> {first_bad}"));
+            return true;
+        }
+        if form_hero.cancelled(actions).is_some() {
+            self.form_hero_pending_ticket = None;
+            self.update_form_hero_status(
+                cx,
+                ui,
+                Some("Rolled back committed snapshot (eu-legacy & u-legacy)"),
+            );
+            self.record_event(cx, ui, "Form Cancelled (Echoes: 0)");
+            return true;
+        }
+        if form_hero.field_changed(actions).is_some() {
+            self.update_form_hero_status(cx, ui, None);
+            return true;
+        }
+
+        let form_reject = ui.kit_form(cx, ids!(form_reject));
+        if ui.button(cx, ids!(form_sim_stale_btn)).clicked(actions) {
+            let fake_ticket = self
+                .form_reject_last_ticket
+                .clone()
+                .unwrap_or(FormSubmitTicket {
+                    form_epoch: 0,
+                    submit_seq: 0,
+                    draft_revision: 0,
+                    values: std::collections::BTreeMap::new(),
+                });
+            if form_reject
+                .complete_submit_success(cx, &fake_ticket)
+                .is_err()
+            {
+                self.form_reject_ignored_stale += 1;
+            }
+            self.update_form_reject_status(cx, ui, "Rejected stale response (draft intact)");
+            self.record_event(cx, ui, "Rejected stale FormSubmitTicket");
+            return true;
+        }
+        if let Some(ticket) = form_reject.submitted(actions) {
+            self.form_reject_requests += 1;
+            self.form_reject_last_ticket = Some(ticket.clone());
+            let slug = ticket.values.get("slug").map(String::as_str).unwrap_or("");
+            if slug == "taken" {
+                let _ = form_reject.complete_submit_failure(
+                    cx,
+                    &ticket,
+                    Some("Handle conflict in organization.".to_owned()),
+                    &[(
+                        "slug".to_owned(),
+                        "Handle `taken` is already reserved.".to_owned(),
+                    )],
+                );
+                self.update_form_reject_status(cx, ui, "Server rejected `taken` (draft preserved)");
+                self.record_event(cx, ui, "Form server reject preserved draft");
+            } else {
+                let _ = form_reject.complete_submit_success(cx, &ticket);
+                self.update_form_reject_status(cx, ui, "Accepted unique handle");
+                self.record_event(cx, ui, format!("Form accepted `{slug}`"));
+            }
+            return true;
+        }
+        if form_reject.validation_failed(actions).is_some()
+            || form_reject.cancelled(actions).is_some()
+            || form_reject.field_changed(actions).is_some()
+        {
+            self.update_form_reject_status(cx, ui, "Updated");
+            return true;
+        }
         false
     }
 
@@ -2266,6 +2400,101 @@ impl PortalState {
                 cb.selected_id(),
                 cb.selected_label(),
                 self.cb_hero_echoes
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn init_forms_demo(&self, cx: &mut Cx, ui: &WidgetRef) {
+        let form_hero = ui.kit_form(cx, ids!(form_hero));
+        // Deliberately register `quota` first and `name` last to prove visual focus-order sorting!
+        form_hero.register_field(
+            cx,
+            "quota",
+            ids!(form_quota),
+            Some(std::rc::Rc::new(|v, _| {
+                let parsed = v.trim().parse::<f64>().ok()?;
+                (!(1.0..=500.0).contains(&parsed))
+                    .then(|| "Quota must be between 1 and 500 GiB.".to_owned())
+            })),
+        );
+        form_hero.bind_error_label(cx, "quota", ids!(form_quota_err));
+        form_hero.register_field(
+            cx,
+            "owner",
+            ids!(form_owner),
+            Some(std::rc::Rc::new(|v, _| {
+                v.trim()
+                    .is_empty()
+                    .then(|| "Select a project owner.".to_owned())
+            })),
+        );
+        form_hero.bind_error_label(cx, "owner", ids!(form_owner_err));
+        form_hero.register_field(cx, "region", ids!(form_region), None);
+        form_hero.register_field(
+            cx,
+            "slug",
+            ids!(form_slug),
+            Some(std::rc::Rc::new(|v, _| {
+                let ok = v.len() >= 3
+                    && v.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                (!ok).then(|| "Use 3+ lowercase letters, digits, or hyphens.".to_owned())
+            })),
+        );
+        form_hero.register_field(
+            cx,
+            "name",
+            ids!(form_name),
+            Some(std::rc::Rc::new(|v, _| {
+                v.trim()
+                    .is_empty()
+                    .then(|| "Project name is required.".to_owned())
+            })),
+        );
+
+        let form_reject = ui.kit_form(cx, ids!(form_reject));
+        form_reject.register_field(
+            cx,
+            "slug",
+            ids!(form_rej_slug),
+            Some(std::rc::Rc::new(|v, _| {
+                let ok = v.len() >= 3
+                    && v.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                (!ok).then(|| "Use 3+ lowercase letters, digits, or hyphens.".to_owned())
+            })),
+        );
+        form_reject.register_field(cx, "note", ids!(form_rej_note), None);
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_form_hero_status(&self, cx: &mut Cx, ui: &WidgetRef, note: Option<&str>) {
+        let form = ui.kit_form(cx, ids!(form_hero));
+        let state_tag = if form.is_submitting() {
+            "Submitting"
+        } else if form.is_dirty() {
+            "Dirty"
+        } else {
+            "Clean"
+        };
+        let suffix = note.map_or_else(String::new, |n| format!(" · {n}"));
+        ui.label(cx, ids!(form_hero_status)).set_text(
+            cx,
+            &format!(
+                "form/default · {state_tag} · Committed#{} · Requests: {} · Echoes: {}{suffix}",
+                self.form_hero_commits, self.form_hero_requests, self.form_hero_echoes
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_form_reject_status(&self, cx: &mut Cx, ui: &WidgetRef, note: &str) {
+        ui.label(cx, ids!(form_reject_status)).set_text(
+            cx,
+            &format!(
+                "form/reject-submit · {note} · Requests: {} · IgnoredStale: {}",
+                self.form_reject_requests, self.form_reject_ignored_stale
             ),
         );
     }
@@ -2556,7 +2785,11 @@ mod tests {
             assert_eq!(PageId::from_slug("combo-box"), Some(PageId::Combobox));
             assert_eq!(PageId::Combobox.meta().default_case_id, "combo-box/default");
             assert_eq!(PageId::Combobox.meta().feature, Some("forms"));
-            assert!(PageId::component_count() >= 19);
+            assert_eq!(PageId::from_slug("form"), Some(PageId::Form));
+            assert_eq!(PageId::from_slug("kitform"), Some(PageId::Form));
+            assert_eq!(PageId::Form.meta().default_case_id, "form/default");
+            assert_eq!(PageId::Form.meta().feature, Some("forms"));
+            assert!(PageId::component_count() >= 20);
         }
         #[cfg(feature = "overlays")]
         {

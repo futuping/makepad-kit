@@ -1,7 +1,7 @@
 """Verify v0.2 `forms` controls (`K-013 KitTextArea`, `K-014 KitPasswordInput`,
 `K-015 KitNumberInput`, `K-016 KitRadioGroup`, `K-017 KitSlider`,
-`K-018 KitSearchInput`, `K-019 KitComboBox`) in the standalone `kit-only` consumer across
-Light/Dark themes and 200% / 125% DPI scales.
+`K-018 KitSearchInput`, `K-019 KitComboBox`, `K-020 KitForm`) in the standalone
+`kit-only` consumer across Light/Dark themes and 200% / 125% DPI scales.
 """
 
 from io import BytesIO
@@ -25,6 +25,7 @@ APP = TARGET / "debug/examples/advanced_forms"
 REMOTE = Path(os.environ.get("MAKEPAD_REMOTE_BIN", TARGET / "tools/bin/makepad-remote"))
 
 EXPECTED_TAB_STOP_PATHS = {
+    "form_modal_btn",
     "reset_btn",
     "toggle_theme",
     "ta_default",
@@ -723,6 +724,110 @@ def run_scale(scale):
             ):
                 raise AssertionError("3rd Escape failed to close enclosing cb_dialog")
 
+            # 12. K-020 KitForm: off-screen first-invalid scroll+focus in focus order, rapid
+            #     Enter + double-click single in-flight submit lock, server reject preserving
+            #     draft + Role::Alert banner + stale rejection, Light/Dark visual capture,
+            #     and zero-echo Cancel restoring grandfathered disabled "eu-legacy"!
+            click_button("Form Modal")
+            if by_suffix("proj_form")["role"] != "form":
+                raise AssertionError(f"Expected role=form, got {by_suffix('proj_form')}")
+
+            # Make top fm_name AND bottom fm_quota invalid while scrolled to bottom:
+            click_button("Prep Offscreen")
+            if by_suffix("fm_name.input")["bounds"][3] > 1.0:
+                raise AssertionError(
+                    f"Expected fm_name clipped out above viewport before submit, got {by_suffix('fm_name.input')['bounds']}"
+                )
+
+            press("ReturnKey")
+            if (
+                by_suffix("form_req_status")["name"] != "FormReqs: 0"
+                or by_suffix("form_bad_status")["name"] != "FormFirstBad: name"
+                or focused_name() != "Project name"
+            ):
+                raise AssertionError(
+                    f"Off-screen first-invalid focus-order failed: {by_suffix('form_req_status')} / {by_suffix('form_bad_status')} / focus={focused_name()}"
+                )
+            if (
+                by_suffix("fm_name.input")["bounds"][3] < 14.0
+                or by_suffix("fm_name.input")["bounds"][1] < by_suffix("proj_form")["bounds"][1] - 1.0
+            ):
+                raise AssertionError(
+                    f"KitForm did not scroll off-screen fm_name back into view: {by_suffix('fm_name.input')['bounds']}"
+                )
+
+            # Fix fm_name, select "US East", then submit from fm_slug while bottom fm_quota is
+            # still off-screen & invalid ("-") -> KitForm scrolls DOWN to fm_quota & focuses it!
+            type_text("Nova Studio")
+            click_node(by_suffix("fm_region"))
+            press("Home")
+            press("ReturnKey")
+            click_node(by_suffix("fm_slug.input"))
+            press("ReturnKey")
+            if (
+                by_suffix("form_req_status")["name"] != "FormReqs: 0"
+                or by_suffix("form_bad_status")["name"] != "FormFirstBad: quota"
+                or focused_name() != "Form quota GiB"
+            ):
+                raise AssertionError(
+                    f"Expected scroll-down to off-screen invalid quota: {by_suffix('form_bad_status')} / focus={focused_name()}"
+                )
+            # Fix "-" to "25", then fire rapid Enter + clicks on Save!
+            press("End")
+            press("Backspace")
+            type_text("25")
+            press("ReturnKey")
+            press("ReturnKey")
+            # Even if user also clicks the disabled "Saving..." button twice while in flight -> still 1 request!
+            save_hits = [n for n in nodes() if n["role"] == "button" and n["name"] == "Saving..."]
+            if len(save_hits) != 1 or not has_state(save_hits[0], "disabled"):
+                raise AssertionError(f"Expected disabled 'Saving...' button in flight, got {save_hits}")
+            if not has_state(by_suffix("proj_form"), "busy"):
+                raise AssertionError("Expected proj_form States::BUSY while submitting")
+            click_node(save_hits[0])
+            click_node(save_hits[0])
+            if by_suffix("form_req_status")["name"] != "FormReqs: 1":
+                raise AssertionError(
+                    f"Rapid Enter + clicks emitted != 1 request: {by_suffix('form_req_status')}"
+                )
+
+            # Server rejection displays Role::Alert banner, focuses slug, preserves draft, and rejects stale!
+            click_button("Reject+Stale")
+            if (
+                by_suffix("form_stale_status")["name"] != "FormStale: 1"
+                or by_suffix("form_bad_status")["name"] != "FormFirstBad: slug"
+                or by_suffix("fm_name.input").get("value") != "Nova Studio"
+            ):
+                raise AssertionError(
+                    f"Server reject failed to preserve draft or reject stale: {by_suffix('form_stale_status')} / {by_suffix('form_bad_status')}"
+                )
+            alert_hits = [
+                n for n in nodes()
+                if n["role"] == "alert" and "Handle conflict" in n.get("name", "")
+            ]
+            if len(alert_hits) != 1:
+                raise AssertionError(f"Expected Role::Alert form error banner, got {alert_hits}")
+
+            # Grab Light & Dark screenshots of open KitForm with alert banner & field error!
+            remote("grab", f"out={output / 'form_light.png'}")
+            # Zero-echo Cancel restores grandfathered disabled "EU Legacy (Deprecated)"!
+            echo_before_cancel = by_suffix("echo_status")["name"]
+            click_button("Discard form")
+            if (
+                by_suffix("fm_name.input").get("value") != "Acme Cloud"
+                or by_suffix("fm_region").get("value") != "EU Legacy (Deprecated)"
+                or by_suffix("echo_status")["name"] != echo_before_cancel
+            ):
+                raise AssertionError(
+                    f"Form cancel rollback failed: name={by_suffix('fm_name.input')}, region={by_suffix('fm_region')}, echo={by_suffix('echo_status')}"
+                )
+            press("Escape")
+            click_button("Toggle theme")
+            click_button("Form Modal")
+            remote("grab", f"out={output / 'form_dark.png'}")
+            press("Escape")
+            click_button("Toggle theme")
+
             click_button("Reset")
             for reverse in (False, True):
                 seen = set()
@@ -770,8 +875,8 @@ def run_scale(scale):
                 )
 
     print(
-        f"PASS ({scale}x): K-013..K-019 forms (TextArea, PasswordInput, NumberInput, "
-        "RadioGroup, Slider, SearchInput, ComboBox + single roving Tab ring)"
+        f"PASS ({scale}x): K-013..K-020 forms (TextArea, PasswordInput, NumberInput, "
+        "RadioGroup, Slider, SearchInput, ComboBox, Form + single roving Tab ring)"
     )
     return output
 

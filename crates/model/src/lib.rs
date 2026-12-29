@@ -688,6 +688,7 @@ mod tests {
         assert!(TooltipMetrics::TEMPLATE.starts_with("KitTooltip"));
         assert!(DialogMetrics::TEMPLATE.starts_with("KitDialog"));
         assert!(DialogMetrics::HOST_TEMPLATE.starts_with("KitHost"));
+        assert_eq!(FormMetrics::TEMPLATE, "KitForm");
     }
 
     #[test]

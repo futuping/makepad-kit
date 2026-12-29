@@ -23,6 +23,8 @@ pub enum PageId {
     Dialog,
     Divider,
     Field,
+    #[cfg(feature = "forms")]
+    Form,
     Icon,
     IconButton,
     Input,
@@ -76,6 +78,8 @@ impl PageId {
         Self::Dialog,
         Self::Divider,
         Self::Field,
+        #[cfg(feature = "forms")]
+        Self::Form,
         Self::Icon,
         Self::IconButton,
         Self::Input,
@@ -129,6 +133,8 @@ impl PageId {
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
             #[cfg(feature = "forms")]
             "combo-box" | "kitcombobox" => Some(Self::Combobox),
+            #[cfg(feature = "forms")]
+            "kitform" => Some(Self::Form),
             "iconbutton" | "kiticonbutton" => Some(Self::IconButton),
             "text-input" | "textinput" | "kittextinput" => Some(Self::Input),
             #[cfg(feature = "forms")]
@@ -569,6 +575,46 @@ KitDividerVertical{}"#,
 if let Some(val) = field.changed(actions) {
     let normalized = val.trim_start().replace(' ', "-").to_ascii_lowercase();
     let _ = field.input().sync_external_text(cx, &normalized);
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Form,
+        slug: "form",
+        default_case_id: "form/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_form),
+        container_id: ids!(page_form),
+        title: "Form",
+        lead: "Coordinates field registration, `dirty`/`touched` state, focus-order first-invalid scroll/focus targeting, single in-flight submit locking, server failure draft preservation, and zero-echo rollback (`features = [\"forms\"]`).",
+        toc: [
+            ("Overview", 0.0),
+            ("In-Flight Lock & Server Reject", 480.0),
+            ("Disabled", 960.0),
+            ("Installation", 1260.0),
+            ("Usage", 1540.0),
+        ],
+        keywords: "form validation submit dirty touched first-invalid scroll focus inflight rollback cancel forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+project_form := KitForm{
+    width: 440
+    a11y_name: "Project configuration"
+    submit_text: "Save project"
+    submitting_text: "Saving..."
+    cancel_text: "Cancel"
+    body +: {
+        name_field := KitField{ label: "Project name" required: true text: "Acme Cloud" }
+        slug_field := KitField{ label: "Project handle" required: true text: "acme-cloud" }
+    }
+}"#,
+        usage_code: r#"let form = self.ui.kit_form(cx, ids!(project_form));
+form.register_field(cx, "name", ids!(name_field), Some(name_validator));
+if let Some(ticket) = form.submitted(actions) {
+    // Rapid Enter / double-click emits strictly ONE ticket while in flight.
+    // On error: form.complete_submit_failure(cx, &ticket, Some(msg), &field_errs);
 }"#,
     },
     PageMeta {

@@ -7,6 +7,8 @@ pub mod context_menu;
 pub mod dialog;
 pub mod divider;
 pub mod field;
+#[cfg(feature = "forms")]
+pub mod form;
 pub mod host;
 pub mod icon;
 pub mod icon_button;
