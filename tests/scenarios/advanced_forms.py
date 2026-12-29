@@ -1,4 +1,5 @@
 """Verify v0.2 `forms` controls (`K-013 KitTextArea`, `K-014 KitPasswordInput`,
+`K-015 KitNumberInput`, `K-016 KitRadioGroup`, `K-017 KitSlider`,
 `K-018 KitSearchInput`) in the standalone `kit-only` consumer across Light/Dark themes
 and 200% / 125% DPI scales.
 """
@@ -41,6 +42,12 @@ EXPECTED_TAB_STOP_PATHS = {
     "srch_ime_btn",
     "srch_invalid.input",
     "srch_invalid.clear_btn",
+    "num_default.input",
+    "num_default.dec_btn",
+    "num_default.inc_btn",
+    "rg_default.item_0",
+    "sl_default",
+    "sl_invalid",
 }
 
 
@@ -76,8 +83,8 @@ def has_state(node, state):
 
 def check_pixels_and_semantics(image_path, nodes, scale, theme):
     img = srgb(image_path)
-    expected_w = round(840 * scale)
-    expected_h = round(720 * scale)
+    expected_w = round(900 * scale)
+    expected_h = round(860 * scale)
     if img.size != (expected_w, expected_h):
         raise AssertionError(f"{theme}@{scale}: expected {expected_w}x{expected_h}, got {img.size}")
     pixels = img.load()
@@ -200,6 +207,51 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
     if not has_state(srch_dis, "disabled"):
         raise AssertionError(f"srch_disabled.input missing disabled: {srch_dis}")
 
+    # K-015 NumberInput, K-016 RadioGroup, K-017 Slider semantics and pixel presence
+    num_def = by_suffix("num_default.input")
+    num_dec = by_suffix("num_default.dec_btn")
+    num_inc = by_suffix("num_default.inc_btn")
+    if num_def["role"] != "spin_button" or num_def["name"] != "Quota GiB":
+        raise AssertionError(f"num_default.input expected spin_button: {num_def}")
+    if has_ink(union_bounds(num_def["bounds"], num_dec["bounds"], num_inc["bounds"]), min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: num_default chrome/steppers not visible")
+    if not has_state(by_suffix("num_disabled.input"), "disabled"):
+        raise AssertionError("num_disabled.input missing disabled")
+
+    rg_def = by_suffix("rg_default")
+    if rg_def["role"] != "radio_group" or rg_def["name"] != "Billing tier":
+        raise AssertionError(f"rg_default expected radio_group: {rg_def}")
+    r0 = by_suffix("rg_default.item_0")
+    r1 = by_suffix("rg_default.item_1")
+    r2 = by_suffix("rg_default.item_2")
+    if r0["role"] != "radio" or r0["toggle"] != "on" or not has_state(r0, "focusable"):
+        raise AssertionError(f"rg_default.item_0 expected checked+focusable radio: {r0}")
+    if not has_state(r1, "disabled") or has_state(r1, "focusable"):
+        raise AssertionError(f"rg_default.item_1 expected disabled+!focusable: {r1}")
+    if r2["toggle"] != "off" or has_state(r2, "focusable"):
+        raise AssertionError(f"rg_default.item_2 expected unchecked+!focusable roving sibling: {r2}")
+    if has_ink(rg_def["bounds"], min_delta=8) < 30:
+        raise AssertionError(f"{theme}@{scale}: rg_default circles/labels not visible")
+    r0_label_box = [r0["bounds"][0] + 20.0, r0["bounds"][1], max(r0["bounds"][2] - 20.0, 10.0), r0["bounds"][3]]
+    if has_ink(r0_label_box, min_delta=40) < 20:
+        raise AssertionError(f"{theme}@{scale}: rg_default.item_0 label text lacks foreground contrast")
+    if has_state(by_suffix("rg_all_disabled.item_0"), "focusable") or has_state(
+        by_suffix("rg_all_disabled.item_1"), "focusable"
+    ):
+        raise AssertionError("All-disabled RadioGroup must expose 0 focusable items")
+
+    sl_def = by_suffix("sl_default")
+    if sl_def["role"] != "slider" or sl_def["value"] != "20":
+        raise AssertionError(f"sl_default expected slider=20: {sl_def}")
+    if has_ink(sl_def["bounds"], min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: sl_default track/thumb not visible")
+
+    sl_inv = by_suffix("sl_invalid")
+    if not has_state(sl_inv, "invalid") or has_red_dominant_ink(sl_inv["bounds"]) < 12:
+        raise AssertionError(f"{theme}@{scale}: sl_invalid destructive ring not visible")
+    if not has_state(by_suffix("sl_disabled"), "disabled"):
+        raise AssertionError("sl_disabled missing disabled")
+
 
 def run_scale(scale):
     for binary in (APP, REMOTE):
@@ -214,7 +266,7 @@ def run_scale(scale):
 
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [APP, "--remote", "--virtual-clock", "--window", f"840x720@{scale}", "--seed", "1"],
+            [APP, "--remote", "--virtual-clock", "--window", f"900x860@{scale}", "--seed", "1"],
             env=dict(
                 os.environ,
                 MAKEPAD_HIDE_WINDOWS="1",
@@ -482,6 +534,101 @@ def run_scale(scale):
             ):
                 raise AssertionError("Empty Escape emitted duplicate Clear action")
 
+            # 8. K-015 KitNumberInput: +0.1 ten times == exact "1", partial "-" draft keeps
+            #    committed=1 and rejects on Enter, Escape reverts draft cleanly.
+            click_node(by_suffix("num_default.input"))
+            for _ in range(10):
+                press("ArrowUp")
+            if (
+                by_suffix("num_default.input").get("value") != "1"
+                or by_suffix("num_val_status")["name"] != "NumVal: 1"
+                or by_suffix("num_draft_status")["name"] != "NumDraft: 1"
+            ):
+                raise AssertionError(
+                    f"0.1 * 10 fixed-point step drifted: {by_suffix('num_default.input')} / {by_suffix('num_val_status')}"
+                )
+
+            press("Backspace")
+            type_text("-")
+            if (
+                by_suffix("num_draft_status")["name"] != "NumDraft: -"
+                or by_suffix("num_val_status")["name"] != "NumVal: 1"
+            ):
+                raise AssertionError("Partial '-' draft failed to preserve committed=1")
+            press("ReturnKey")
+            if (
+                by_suffix("num_err_status")["name"] != "NumErr: Incomplete"
+                or by_suffix("num_val_status")["name"] != "NumVal: 1"
+                or not has_state(by_suffix("num_default.input"), "invalid")
+            ):
+                raise AssertionError("Submitting '-' draft did not report Incomplete error cleanly")
+            press("Escape")
+            if (
+                by_suffix("num_draft_status")["name"] != "NumDraft: 1"
+                or by_suffix("num_err_status")["name"] != "NumErr: none"
+                or has_state(by_suffix("num_default.input"), "invalid")
+            ):
+                raise AssertionError("Escape failed to revert invalid draft to committed '1'")
+
+            # 9. K-016 KitRadioGroup: ArrowDown skips disabled middle item to select duplicate-label
+            #    "tier-b", second ArrowDown wraps back to "tier-a".
+            click_node(by_suffix("rg_default.item_0"))
+            press("ArrowDown")
+            if by_suffix("rg_id_status")["name"] != "RgId: tier-b":
+                raise AssertionError(f"ArrowDown did not skip disabled to tier-b: {by_suffix('rg_id_status')}")
+            press("ArrowDown")
+            if by_suffix("rg_id_status")["name"] != "RgId: tier-a":
+                raise AssertionError(f"ArrowDown did not wrap to tier-a: {by_suffix('rg_id_status')}")
+
+            # 10. K-017 KitSlider: drag across track overshooting right edge commits once clamped to 100,
+            #     mid-drag Escape cancels preview with 0 extra commits, and Home+ArrowRight quantizes cleanly.
+            sl_box = by_suffix("sl_default")["bounds"]
+            sx0 = sl_box[0] + 12.0
+            sy = sl_box[1] + sl_box[3] * 0.5
+            sx1 = sl_box[0] + sl_box[2] + 30.0
+            remote(
+                "mouse",
+                "k=drag",
+                f"x={sx0}",
+                f"y={sy}",
+                f"x1={sx1}",
+                f"y1={sy}",
+                "steps=12",
+                "wait=1",
+            )
+            settle()
+            if (
+                by_suffix("sl_val_status")["name"] != "SlVal: 100"
+                or by_suffix("sl_commit_status")["name"] != "SlCommits: 1"
+            ):
+                raise AssertionError(
+                    f"Slider drag expected SlVal=100 & SlCommits=1: {by_suffix('sl_val_status')} / {by_suffix('sl_commit_status')}"
+                )
+
+            # Mid-drag Escape cancels preview back to 100 with 0 extra commits!
+            remote("mouse", "k=down", f"x={sx1 - 40.0}", f"y={sy}", "wait=1")
+            remote("mouse", "k=move", f"x={sx0 + 10.0}", f"y={sy}", "wait=1")
+            settle()
+            press("Escape")
+            remote("mouse", "k=up", f"x={sx0 + 10.0}", f"y={sy}", "wait=1")
+            settle()
+            if (
+                by_suffix("sl_val_status")["name"] != "SlVal: 100"
+                or by_suffix("sl_cancel_status")["name"] != "SlCanceled: 1"
+                or by_suffix("sl_commit_status")["name"] != "SlCommits: 1"
+            ):
+                raise AssertionError(
+                    f"Mid-drag Escape failed: {by_suffix('sl_val_status')} / {by_suffix('sl_cancel_status')} / {by_suffix('sl_commit_status')}"
+                )
+
+            press("Home")
+            press("ArrowRight")
+            if (
+                by_suffix("sl_val_status")["name"] != "SlVal: 5"
+                or by_suffix("sl_commit_status")["name"] != "SlCommits: 3"
+            ):
+                raise AssertionError(f"Slider Home+ArrowRight failed: {by_suffix('sl_val_status')}")
+
             click_button("Reset")
             for reverse in (False, True):
                 seen = set()
@@ -529,8 +676,8 @@ def run_scale(scale):
                 )
 
     print(
-        f"PASS ({scale}x): KitTextArea + KitPasswordInput + KitSearchInput (IME guards, "
-        "privacy redaction, selection-preserving reveal + blur re-mask, epoch invalidation, Tab ring)"
+        f"PASS ({scale}x): K-013..K-018 forms (TextArea, PasswordInput, NumberInput, "
+        "RadioGroup, Slider, SearchInput + single roving Tab ring)"
     )
     return output
 

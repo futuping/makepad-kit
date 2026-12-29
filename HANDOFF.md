@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | K-001 至 K-012 常驻 + `forms` 特性 K-013 `KitTextArea`、K-014 `KitPasswordInput`、K-018 `KitSearchInput`，每窗一个 KitHost，18 个 Web 页面含 15 个组件页（支持 `#slug` 哈希路由与动态 `H2` 目录定位），独立设置样例与 `advanced_forms` 消费者，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0、A1（`K-013`）、A2（`K-014`、`K-018`）已验收 → 进入 A3（`K-015 KitNumberInput`、`K-016 KitRadioGroup`、`K-017 KitSlider`） |
-| 下一次可见成果 | A3 交付十进制定点无浮点漂移的 `KitNumberInput`（草稿与确认值分离、范围与受控回退）、单 Tab 停靠点方向键循环跳过禁用项的 `KitRadioGroup` 及连续拖动单笔提交与 `Esc`/失捕还原的 `KitSlider` |
+| 已有交付 | K-001 至 K-012 常驻 + `forms` 特性 K-013 `KitTextArea`、K-014 `KitPasswordInput`、K-015 `KitNumberInput`、K-016 `KitRadioGroup`、K-017 `KitSlider`、K-018 `KitSearchInput`，每窗一个 KitHost，21 个 Web 页面含 18 个组件页（支持 `#slug` 哈希路由与动态 `H2` 目录定位），独立设置样例与 `advanced_forms` 消费者，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A3 已验收 → 进入 A4（`overlays` 特性：`K-021 KitPopover`、`K-022 KitContextMenu`） |
+| 下一次可见成果 | A4 交付共享 `KitHost` 锚点翻转/夹紧/滚动跟随/卸载自动清理与可交互焦点进入恢复的 `KitPopover`，以及支持命令 ID、禁用/分隔跳过、多级子菜单方向键与逐层 `Esc` 的 `KitContextMenu` |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 A2 → R2 |
 
@@ -57,9 +57,9 @@
 | A0 | M | 确认实际基点、配置、两个工作区的锁文件、基线与未知改动 | 已验收（`scripts/check-ui` + `scripts/build-web` + Chromium 双入口复验） |
 | Q | A0 | 为旧组件逐项补视觉基准、双窗和三桌面证据，随每批核销 | 待补证 |
 | A1 | A0 | K-013，首个可选组件，连通门户目录、独立消费和基准 | 已验收（`1423434`，`forms` 特性、`KitTextArea`、`#textarea`、`advanced_forms.py`） |
-| A2 | A1 | K-014、018，密码安全与组合输入检索 | 已验收（`KitPasswordInput`、`KitSearchInput`、`#password-input`、`#search-input`、`advanced_forms.py`） |
-| A3 | A1 | K-015、016、017，数值校验、组焦点、连续操作事务 | 进行中 |
-| A4 | A1 | K-021、022，通用锚定面板、分层菜单和关窗清理 | 待做 |
+| A2 | A1 | K-014、018，密码安全与组合输入检索 | 已验收（`952c5bb`，`KitPasswordInput`、`KitSearchInput`、`#password-input`、`#search-input`、`advanced_forms.py`） |
+| A3 | A1 | K-015、016、017，数值校验、组焦点、连续操作事务 | 已验收（`KitNumberInput`、`KitRadioGroup`、`KitSlider`、`#number-input`、`#radio-group`、`#slider`、`advanced_forms.py`） |
+| A4 | A1 | K-021、022，通用锚定面板、分层菜单和关窗清理 | 进行中 |
 | A5 | A2、A4 | K-019，按稳定键异步选择，测试乱序和失效 | 待做 |
 | A6 | A3、A5 | K-020，表单草稿、错误定位、单次提交及失败回退 | 待做 |
 | A7 | A1 | K-023–026，通知队列、状态展示与减少动效 | 待做 |
@@ -736,10 +736,10 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · A2（K-014 KitPasswordInput、K-018 KitSearchInput）
+### 最近一批 · A3（K-015 KitNumberInput、K-016 KitRadioGroup、K-017 KitSlider）
 
-- 基于 `1423434`（A1 `K-013 KitTextArea`），在 `forms` 特性下交付 `K-014 KitPasswordInput`（[password_input.rs](crates/kit/src/components/password_input.rs)）与 `K-018 KitSearchInput`（[search_input.rs](crates/kit/src/components/search_input.rs)），在 `crates/model/src/forms.rs` 增加 `PasswordInputMetrics`、`redact_secret_preview`、`SearchInputMetrics` 与单调代次 `SearchInputTracker`，并新增 `eye.svg`、`eye-off.svg` 两个 `24×24` ISC Lucide 图标资源。
-- `KitPasswordInput` 默认按字素簇掩码（`Role::PasswordField` + `PROTECTED`），切换 `Show password` / `Hide password` 保留中英空格与多码点 ZWJ Emoji 的精确 UTF-8 选区与输入框焦点，双击遮罩全选不泄露分词，失焦或隐藏/切页自动重掩码（`mask_on_blur: true`），所有状态摘要、语义快照、日志及测试截图零明文泄露。
-- `KitSearchInput` 暴露 `Role::SearchField` 并隐藏装饰前导搜索图标，IME 组词期间仅触发 `DraftChanged` 抑制 `Query`，确认候选单次触发带单调 `epoch` 的 `Query`，点击清除按钮或独立 `Esc` 清空文本、保持焦点并递增 `epoch` 使在途旧请求失效（模态框内优先退回 IME 再交由顶层模态处理 `Esc`）。
-- 反向与实机排障：修复 `Flow::Right` 下内部 `input` 未预留右侧按钮槽位导致按钮越界、`KitSearchInput` 从空态首次显示 `clear_btn`（`Area::Empty`）未触发 `draw_chrome.redraw`、门户模拟按钮焦点延后一帧生效及无头样式重载测试共用池化 `Cx` / 固定 `NextFrame(0..256)` 上限问题（连续 8 轮全量测试零抖动）。通过 `advanced_forms.py`（`2×` 与 `1.25×` 明暗双主题 + 产物零明文校验）、`scripts/build-web` 与 `ego-browser` `#password-input` / `#search-input` 交互和 `makepadA11ySelfCheck` 验收。
-- 本地提交于 `main`（未推送远端）。**下一步（A3）**：在 `crates/model/src/forms.rs` 与 `crates/kit/src/components/` 实现 `K-015 KitNumberInput`（十进制定点步进与草稿分离）、`K-016 KitRadioGroup`（单 Tab 停靠方向键循环跳过禁用项）与 `K-017 KitSlider`（统一量化、拖动预览与单次提交、`Esc`/失捕回滚）。
+- 基于 `952c5bb`（A2 `K-014`、`K-018`），在 `forms` 特性下交付 `K-015 KitNumberInput`（[number_input.rs](crates/kit/src/components/number_input.rs)）、`K-016 KitRadioGroup`（[radio_group.rs](crates/kit/src/components/radio_group.rs)）与 `K-017 KitSlider`（[slider.rs](crates/kit/src/components/slider.rs)），并在 `crates/model/src/forms.rs` 实现纯十进制定点步进与草稿校验机、游走单停靠点循环算法及统一量化拖动事务机，新增 `minus.svg` Lucide 图标资源。
+- `KitNumberInput` 采用 `i128` 十进制定点运算（`0.1` 连续步进 10 次精确输出 `"1"`），严格分离编辑期 `draft: String`（允许 `""`、`"-"`、`"0."`）与已确认数值，拦截非有限值与越界粘贴，免疫鼠标滚轮误触，支持 `Esc` 与受控拒绝回滚，并在双端暴露 `Role::SpinButton` + `RangeValue`。
+- `KitRadioGroup`（含 `KitRadioGroupHorizontal`）对齐 `base-nova` `16×16` 圆环 + `8×8` 内圆点，整组仅注册唯一游走 `NavStop`（全禁用时 `0` 停靠点无死循环），方向键循环跳过禁用项，同名不同稳定 ID 可精确区分，删除当前项时零回声回退。
+- `KitSlider` 对齐 `base-nova` `4px` 圆角轨道 + `12×12` 白底描边滑块（`thumbAlignment="edge"`），轨道填充、滑块中心与 `Role::Slider` 共享唯一定点量化规则；连续 100 次拖动移动仅发去重 `Preview`、松手只产生单笔 `Committed`，`Esc`/失捕/模态框内首层 `Esc` 立即还原初值，零宽轨道与 `min == max` 无 `NaN`。
+- 本地提交于 `main`（未推送远端）。**下一步（A4）**：新增 `overlays` 特性，在 `KitHost` 上提取共用锚点定位、四角翻转夹紧、滚动跟随与焦点恢复机制，实现 `K-021 KitPopover` 与支持子菜单栈及逐层 `Esc` 的 `K-022 KitContextMenu`。

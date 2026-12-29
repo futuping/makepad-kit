@@ -93,13 +93,27 @@ pub mod prelude {
     };
     #[cfg(feature = "forms")]
     pub use crate::components::{
+        number_input::{
+            KitNumberInput, KitNumberInputAction, KitNumberInputRef, KitNumberInputWidgetExt,
+            KitNumberInputWidgetRefExt, NumberCommitOutcome, NumberDraftStatus, NumberInputError,
+            NumberInputMetrics, NumberInputSpec, NumberInputState,
+        },
         password_input::{
             redact_secret_preview, KitPasswordInput, KitPasswordInputAction, KitPasswordInputRef,
             KitPasswordInputWidgetExt, KitPasswordInputWidgetRefExt, PasswordInputMetrics,
         },
+        radio_group::{
+            active_radio_tab_stop_index, cycle_enabled_radio_index, reconcile_radio_selected_id,
+            KitRadioGroup, KitRadioGroupAction, KitRadioGroupRef, KitRadioGroupWidgetExt,
+            KitRadioGroupWidgetRefExt, RadioGroupMetrics,
+        },
         search_input::{
             KitSearchInput, KitSearchInputAction, KitSearchInputRef, KitSearchInputWidgetExt,
             KitSearchInputWidgetRefExt, SearchInputMetrics, SearchInputTracker,
+        },
+        slider::{
+            KitSlider, KitSliderAction, KitSliderRef, KitSliderWidgetExt, KitSliderWidgetRefExt,
+            SliderMetrics, SliderSpec, SliderTransaction,
         },
         text_area::{
             decide_textarea_enter, KitTextArea, KitTextAreaRef, KitTextAreaWidgetExt,
@@ -124,6 +138,9 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::text_area::script_mod(vm);
         components::password_input::script_mod(vm);
         components::search_input::script_mod(vm);
+        components::number_input::script_mod(vm);
+        components::radio_group::script_mod(vm);
+        components::slider::script_mod(vm);
     }
     components::field::script_mod(vm);
     components::check_box::script_mod(vm);
@@ -3083,6 +3100,340 @@ mod tests {
             assert!(srch.invalid());
             assert_eq!(root.widget(&cx, ids!(srch)).text(), "retained query");
             assert_eq!(srch.query_epoch(), epoch_before);
+        });
+    }
+
+    #[cfg(feature = "forms")]
+    #[test]
+    fn number_input_radio_group_and_slider_enforce_fixed_point_roving_focus_and_single_commit_drag()
+    {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = fresh_test_cx();
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 560.0));
+            let build_a3_script = |vm: &mut ScriptVm| {
+                script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 600 height: 520 flow: Down spacing: 12 padding: 16
+                        num := KitNumberInput{
+                            width: 320
+                            a11y_name: "Quota GiB"
+                            has_min: true
+                            min: -5.0
+                            has_max: true
+                            max: 10.0
+                            step: 0.1
+                            value: 0.0
+                        }
+                        rg := KitRadioGroup{
+                            a11y_name: "Billing tier"
+                            option_ids: ["tier-a", "tier-locked", "tier-b"]
+                            options: ["Standard", "Legacy (Locked)", "Standard"]
+                            disabled_ids: ["tier-locked"]
+                            selected_id: "tier-a"
+                        }
+                        rg_dis := KitRadioGroup{
+                            a11y_name: "All disabled group"
+                            option_ids: ["x", "y"]
+                            options: ["X", "Y"]
+                            disabled_ids: ["x", "y"]
+                        }
+                        sl := KitSlider{
+                            width: 212
+                            a11y_name: "Retention days"
+                            min: 0.0
+                            max: 100.0
+                            step: 5.0
+                            value: 20.0
+                        }
+                        sl_eq := KitSlider{
+                            width: 120
+                            a11y_name: "Pinned limit"
+                            min: 10.0
+                            max: 10.0
+                            step: 1.0
+                            value: 10.0
+                        }
+                        after_btn := KitButton{ text: "After" }
+                    }
+                })
+            };
+            let mut root = cx.with_vm(|vm| {
+                let val = build_a3_script(vm);
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // --- Part 1: K-015 KitNumberInput ---
+            let num = root.kit_number_input(&cx, ids!(num));
+            let num_rect = root.widget(&cx, ids!(num)).area().rect(&cx);
+            let inc_rect = root.widget(&cx, ids!(num.inc_btn)).area().rect(&cx);
+            assert!(
+                inc_rect.pos.x + inc_rect.size.x <= num_rect.pos.x + num_rect.size.x + 0.5,
+                "inc_btn {inc_rect:?} overflowed KitNumberInput {num_rect:?}"
+            );
+            let num_in_node = inspect_node::<KitTextInput>(&cx, &root.widget(&cx, ids!(num.input)));
+            assert_eq!(num_in_node.role, a11y_tree::Role::SpinButton);
+            assert_eq!(num_in_node.name, "Quota GiB");
+
+            // Stepping +0.1 ten times via `+` button / ArrowUp yields exact `"1"` and `1.0`.
+            let inc_pt = inc_rect.pos + inc_rect.size * 0.5;
+            for step_i in 1..=10 {
+                let acts = cx.capture_actions(|cx| {
+                    root.handle_event(
+                        cx,
+                        &mouse_down(inc_pt, step_i as f64 * 0.6),
+                        &mut Scope::empty(),
+                    );
+                    root.handle_event(
+                        cx,
+                        &mouse_up(inc_pt, step_i as f64 * 0.6 + 0.03),
+                        &mut Scope::empty(),
+                    );
+                });
+                assert!(num.committed(&acts).is_some());
+            }
+            settle_focus(&mut cx, &root);
+            assert_eq!(num.value(), Some(1.0));
+            assert_eq!(num.draft(), "1");
+            assert!(num.input().focused(&cx));
+
+            // Scroll wheel over focused KitNumberInput NEVER mutates value.
+            let wheel = Event::Scroll(makepad_platform::event::ScrollEvent {
+                abs: inc_pt,
+                scroll: dvec2(0.0, 24.0),
+                window_id: WindowId(0, 1),
+                is_mouse: true,
+                modifiers: KeyModifiers::default(),
+                handled_x: Cell::new(false),
+                handled_y: Cell::new(false),
+                time: 8.0,
+                phase: Default::default(),
+            });
+            let wheel_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &wheel, &mut Scope::empty());
+            });
+            assert_eq!(num.committed(&wheel_acts), None);
+            assert_eq!(num.value(), Some(1.0));
+
+            // Partial draft "-" is editable without mutating committed = 1.0, and Enter rejects it clearly.
+            root.widget(&cx, ids!(num)).set_text(&mut cx, "-");
+            assert_eq!(num.draft(), "-");
+            assert_eq!(num.value(), Some(1.0));
+            let reject_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 8.5), &mut Scope::empty());
+            });
+            assert_eq!(
+                num.rejected(&reject_acts),
+                Some(NumberInputError::Incomplete)
+            );
+            assert_eq!(num.value(), Some(1.0));
+            assert!(num.invalid());
+
+            // Escape reverts invalid draft back to "1" cleanly; controlled mode preserves committed on rejection.
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 8.6),
+                &mut Scope::empty(),
+            );
+            assert_eq!(num.draft(), "1");
+            assert!(!num.invalid());
+            num.set_controlled(true);
+            let ctrl_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ArrowUp, 8.7), &mut Scope::empty());
+            });
+            assert_eq!(num.committed(&ctrl_acts), Some(Some(1.1)));
+            assert_eq!(
+                num.value(),
+                Some(1.0),
+                "controlled step must wait for host set_value"
+            );
+            num.set_controlled(false);
+
+            // --- Part 2: K-016 KitRadioGroup ---
+            let rg = root.kit_radio_group(&cx, ids!(rg));
+            let rg_w = root.widget(&cx, ids!(rg));
+            let rg_node = inspect_node::<KitRadioGroup>(&cx, &rg_w);
+            assert_eq!(rg_node.role, a11y_tree::Role::RadioGroup);
+            assert_eq!(rg_node.name, "Billing tier");
+
+            // Count registered NavStops inside `rg` and `rg_dis`: `rg` MUST register EXACTLY 1 stop,
+            // and all-disabled `rg_dis` MUST register 0 stops!
+            let all_stops = CxDraw::nav_scope_stops(&mut cx, win.draw_list.draw_list_id());
+            let mut rg_item_areas = Vec::new();
+            rg_w.children(&mut |_, child| rg_item_areas.push(child.area()));
+            assert_eq!(rg_item_areas.len(), 3);
+            let rg_stops = all_stops
+                .iter()
+                .filter(|a| rg_item_areas.contains(a))
+                .count();
+            assert_eq!(
+                rg_stops, 1,
+                "KitRadioGroup must expose exactly 1 roving Tab stop"
+            );
+
+            let rg_dis_w = root.widget(&cx, ids!(rg_dis));
+            let mut rg_dis_areas = Vec::new();
+            rg_dis_w.children(&mut |_, child| rg_dis_areas.push(child.area()));
+            let rg_dis_stops = all_stops
+                .iter()
+                .filter(|a| rg_dis_areas.contains(a))
+                .count();
+            assert_eq!(
+                rg_dis_stops, 0,
+                "all-disabled KitRadioGroup must expose 0 Tab stops"
+            );
+
+            // Focus `rg` -> ArrowDown skips disabled index 1 ("tier-locked") and selects duplicate-label "tier-b"!
+            rg.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let step1 = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ArrowDown, 9.0), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            assert_eq!(rg.changed(&step1).as_deref(), Some("tier-b"));
+            assert_eq!(rg.selected_id().as_deref(), Some("tier-b"));
+
+            // Another ArrowDown wraps around back to "tier-a"!
+            let step2 = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ArrowDown, 9.1), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            assert_eq!(rg.changed(&step2).as_deref(), Some("tier-a"));
+
+            // Deleting currently selected option via `set_options` reconciles to None with 0 echo actions!
+            let opt_echo = cx.capture_actions(|cx| {
+                rg.set_options(
+                    cx,
+                    vec![
+                        SelectOption::disabled("tier-locked", "Legacy (Locked)"),
+                        SelectOption::new("tier-b", "Standard"),
+                    ],
+                );
+            });
+            assert_eq!(rg.changed(&opt_echo), None);
+            assert_eq!(rg.selected_id(), None);
+            assert!(rg.set_selected_id(&mut cx, "tier-b"));
+
+            // --- Part 3: K-017 KitSlider ---
+            let sl = root.kit_slider(&cx, ids!(sl));
+            let sl_w = root.widget(&cx, ids!(sl));
+            let sl_node = inspect_node::<KitSlider>(&cx, &sl_w);
+            assert_eq!(sl_node.role, a11y_tree::Role::Slider);
+            assert_eq!(
+                sl_node.range,
+                Some(a11y_tree::RangeValue {
+                    min: 0.0,
+                    max: 100.0,
+                    now: 20.0,
+                    step: 5.0,
+                })
+            );
+
+            // Equal min == max degenerate slider reports finite ratio 0.0 and now = 10.0.
+            let sl_eq = root.kit_slider(&cx, ids!(sl_eq));
+            assert_eq!(sl_eq.ratio(), 0.0);
+            assert_eq!(sl_eq.value(), 10.0);
+
+            // 100 drag moves across `sl` (overshooting past right edge) -> Previews fire, 0 Commits mid-drag,
+            // and release emits EXACTLY 1 Commit clamped to 100.0!
+            let sr = sl_w.area().rect(&cx);
+            let scy = sr.pos.y + sr.size.y * 0.5;
+            let down_acts = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &mouse_down(dvec2(sr.pos.x + 30.0, scy), 10.0),
+                    &mut Scope::empty(),
+                );
+            });
+            settle_focus(&mut cx, &root);
+            assert_eq!(sl.committed(&down_acts), None);
+            assert!(sl.is_dragging());
+
+            let mut move_commits = 0;
+            let mut move_previews = 0;
+            for step_i in 1..=100 {
+                let x = sr.pos.x + 30.0 + (step_i as f64) * 2.4;
+                let m_acts = cx.capture_actions(|cx| {
+                    root.handle_event(
+                        cx,
+                        &mouse_move(dvec2(x, scy), 10.0 + step_i as f64 * 0.005),
+                        &mut Scope::empty(),
+                    );
+                });
+                if sl.preview(&m_acts).is_some() {
+                    move_previews += 1;
+                }
+                if sl.committed(&m_acts).is_some() {
+                    move_commits += 1;
+                }
+            }
+            assert!(move_previews > 0);
+            assert_eq!(move_commits, 0, "dragging must never commit before release");
+            assert_eq!(sl.value(), 20.0);
+            assert_eq!(sl.display_value(), 100.0);
+
+            let up_acts = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &mouse_up(dvec2(sr.pos.x + 280.0, scy), 11.0),
+                    &mut Scope::empty(),
+                );
+            });
+            assert_eq!(sl.committed(&up_acts), Some(100.0));
+            assert_eq!(sl.value(), 100.0);
+            assert!(!sl.is_dragging());
+
+            // Dragging and pressing Escape mid-drag cancels preview and restores 100.0 with 0 commits!
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(sr.pos.x + 40.0, scy), 12.0),
+                &mut Scope::empty(),
+            );
+            assert!(sl.display_value() < 100.0);
+            let esc_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::Escape, 12.1), &mut Scope::empty());
+            });
+            assert_eq!(sl.cancelled(&esc_acts), Some(100.0));
+            assert_eq!(sl.committed(&esc_acts), None);
+            assert_eq!(sl.display_value(), 100.0);
+            assert_eq!(sl.value(), 100.0);
+
+            let post_esc_up = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &mouse_up(dvec2(sr.pos.x + 40.0, scy), 12.2),
+                    &mut Scope::empty(),
+                );
+            });
+            assert_eq!(sl.committed(&post_esc_up), None);
+
+            // Theme reload (`Light` -> `Dark` -> `Light`) preserves values and flags across all 3 A3 widgets!
+            num.set_invalid(&mut cx, true);
+            rg.set_invalid(&mut cx, true);
+            sl.set_invalid(&mut cx, true);
+            for theme in [BaseTheme::Dark, BaseTheme::Light] {
+                set_base_theme(&mut cx, theme);
+                cx.with_vm(|vm| {
+                    vm.with_reload(|vm| {
+                        makepad_widgets::script_mod(vm);
+                        super::script_mod(vm);
+                        let reloaded_val = build_a3_script(vm);
+                        root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                    });
+                });
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+            }
+            assert_eq!(num.value(), Some(1.0));
+            assert!(num.invalid());
+            assert_eq!(rg.selected_id().as_deref(), Some("tier-b"));
+            assert!(rg.invalid());
+            assert_eq!(sl.value(), 100.0);
+            assert!(sl.invalid());
         });
     }
 }

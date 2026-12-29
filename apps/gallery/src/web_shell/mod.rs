@@ -163,8 +163,11 @@ script_mod! {
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
+                            nav_number_input := SidebarItem{ text: "Number Input" }
                             nav_password_input := SidebarItem{ text: "Password Input" }
+                            nav_radio_group := SidebarItem{ text: "Radio Group" }
                             nav_search_input := SidebarItem{ text: "Search Input" }
+                            nav_slider := SidebarItem{ text: "Slider" }
                             nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
                             nav_select := SidebarItem{ text: "Select" }
@@ -251,8 +254,11 @@ script_mod! {
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
+                            page_number_input := NumberInputPage{ visible: false }
                             page_password_input := PasswordInputPage{ visible: false }
+                            page_radio_group := RadioGroupPage{ visible: false }
                             page_search_input := SearchInputPage{ visible: false }
+                            page_slider := SliderPage{ visible: false }
                             page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
                             page_select := SelectPage{ visible: false }
@@ -529,6 +535,20 @@ pub struct PortalState {
     srch_ime_ignored_stale: usize,
     #[cfg(feature = "forms")]
     pending_srch_ime_sim: Option<bool>,
+    #[cfg(feature = "forms")]
+    rg_dup_echoes: usize,
+    #[cfg(feature = "forms")]
+    applying_rg_programmatic: bool,
+    #[cfg(feature = "forms")]
+    sl_hero_previews: usize,
+    #[cfg(feature = "forms")]
+    sl_hero_commits: usize,
+    #[cfg(feature = "forms")]
+    sl_hero_canceled: usize,
+    #[cfg(feature = "forms")]
+    sl_tx_commits: usize,
+    #[cfg(feature = "forms")]
+    sl_tx_canceled: usize,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -614,8 +634,11 @@ impl PortalState {
         #[cfg(not(feature = "forms"))]
         {
             for (nav_id, page_id) in [
+                (ids!(nav_number_input), ids!(page_number_input)),
                 (ids!(nav_password_input), ids!(page_password_input)),
+                (ids!(nav_radio_group), ids!(page_radio_group)),
                 (ids!(nav_search_input), ids!(page_search_input)),
+                (ids!(nav_slider), ids!(page_slider)),
                 (ids!(nav_textarea), ids!(page_textarea)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
@@ -1537,6 +1560,220 @@ impl PortalState {
             self.update_srch_ime_status(cx, ui);
             return true;
         }
+
+        // K-015 NumberInput demos
+        let num_hero = ui.kit_number_input(cx, ids!(num_hero));
+        if ui.button(cx, ids!(num_add_ten_btn)).clicked(actions) {
+            for _ in 0..10 {
+                let _ = num_hero.step_by(cx, 1);
+            }
+            ui.label(cx, ids!(num_hero_status)).set_text(
+                cx,
+                &format!(
+                    "number-input/default · Committed: {} · Draft: {:?}",
+                    num_hero
+                        .value()
+                        .map_or("None".to_owned(), |v| format!("{v}")),
+                    num_hero.draft()
+                ),
+            );
+            self.record_event(cx, ui, format!("Stepped +0.1×10 -> {}", num_hero.draft()));
+            return true;
+        }
+        if num_hero.draft_changed(actions).is_some()
+            || num_hero.committed(actions).is_some()
+            || num_hero.rejected(actions).is_some()
+        {
+            let status_tag = if let Some(err) = num_hero.last_error() {
+                format!("Rejected ({})", err.message())
+            } else {
+                format!(
+                    "Committed: {}",
+                    num_hero
+                        .value()
+                        .map_or("None".to_owned(), |v| format!("{v}"))
+                )
+            };
+            ui.label(cx, ids!(num_hero_status)).set_text(
+                cx,
+                &format!(
+                    "number-input/default · {status_tag} · Draft: {:?}",
+                    num_hero.draft()
+                ),
+            );
+            return true;
+        }
+
+        let num_partial = ui.kit_number_input(cx, ids!(num_partial));
+        if ui.button(cx, ids!(num_minus_draft_btn)).clicked(actions) {
+            ui.widget(cx, ids!(num_partial)).set_text(cx, "-");
+            ui.label(cx, ids!(num_partial_status)).set_text(
+                cx,
+                &format!(
+                    "Committed: {} · Draft: {:?} · Status: Incomplete draft",
+                    num_partial
+                        .value()
+                        .map_or("None".to_owned(), |v| format!("{v}")),
+                    num_partial.draft()
+                ),
+            );
+            self.record_event(cx, ui, "Entered partial '-' draft (committed intact)");
+            return true;
+        }
+        if ui.button(cx, ids!(num_revert_btn)).clicked(actions) {
+            num_partial.revert_draft(cx);
+            ui.label(cx, ids!(num_partial_status)).set_text(
+                cx,
+                &format!(
+                    "Committed: {} · Draft: {:?} · Status: Reverted",
+                    num_partial
+                        .value()
+                        .map_or("None".to_owned(), |v| format!("{v}")),
+                    num_partial.draft()
+                ),
+            );
+            self.record_event(cx, ui, "Reverted NumberInput draft");
+            return true;
+        }
+        if num_partial.draft_changed(actions).is_some()
+            || num_partial.committed(actions).is_some()
+            || num_partial.rejected(actions).is_some()
+        {
+            let st = match num_partial.last_error() {
+                Some(e) => e.message(),
+                None => "OK".to_owned(),
+            };
+            ui.label(cx, ids!(num_partial_status)).set_text(
+                cx,
+                &format!(
+                    "Committed: {} · Draft: {:?} · Status: {st}",
+                    num_partial
+                        .value()
+                        .map_or("None".to_owned(), |v| format!("{v}")),
+                    num_partial.draft()
+                ),
+            );
+            return true;
+        }
+
+        // K-016 RadioGroup demos
+        let rg_hero = ui.kit_radio_group(cx, ids!(rg_hero));
+        if let Some(id) = rg_hero.changed(actions) {
+            ui.label(cx, ids!(rg_hero_status))
+                .set_text(cx, &format!("radio-group/default · SelectedId: {id:?}"));
+            self.record_event(cx, ui, format!("RadioGroup -> {id}"));
+            return true;
+        }
+
+        let rg_dup = ui.kit_radio_group(cx, ids!(rg_dup));
+        if ui.button(cx, ids!(rg_drop_active_btn)).clicked(actions) {
+            let cur = rg_dup.selected_id();
+            let all_opts = vec![
+                SelectOption::new("seat-u7", "Lee (Team Member)"),
+                SelectOption::disabled("seat-locked", "Archived Seat (Disabled)"),
+                SelectOption::new("seat-u9", "Lee (Team Member)"),
+            ];
+            let filtered: Vec<SelectOption> = all_opts
+                .into_iter()
+                .filter(|o| Some(o.id.as_str()) != cur.as_deref())
+                .collect();
+            self.applying_rg_programmatic = true;
+            rg_dup.set_options(cx, filtered);
+            self.applying_rg_programmatic = false;
+            ui.label(cx, ids!(rg_dup_status)).set_text(
+                cx,
+                &format!(
+                    "ID: {:?} · Echoes: {}",
+                    rg_dup.selected_id().unwrap_or_else(|| "None".to_owned()),
+                    self.rg_dup_echoes
+                ),
+            );
+            self.record_event(cx, ui, "Removed active RadioGroup option (Echoes: 0)");
+            return true;
+        }
+        if ui.button(cx, ids!(rg_restore_opts_btn)).clicked(actions) {
+            self.applying_rg_programmatic = true;
+            rg_dup.set_options(
+                cx,
+                vec![
+                    SelectOption::new("seat-u7", "Lee (Team Member)"),
+                    SelectOption::disabled("seat-locked", "Archived Seat (Disabled)"),
+                    SelectOption::new("seat-u9", "Lee (Team Member)"),
+                ],
+            );
+            let _ = rg_dup.set_selected_id(cx, "seat-u7");
+            self.applying_rg_programmatic = false;
+            ui.label(cx, ids!(rg_dup_status)).set_text(
+                cx,
+                &format!("ID: \"seat-u7\" · Echoes: {}", self.rg_dup_echoes),
+            );
+            return true;
+        }
+        if let Some(id) = rg_dup.changed(actions) {
+            if self.applying_rg_programmatic {
+                self.rg_dup_echoes += 1;
+            }
+            ui.label(cx, ids!(rg_dup_status))
+                .set_text(cx, &format!("ID: {id:?} · Echoes: {}", self.rg_dup_echoes));
+            self.record_event(cx, ui, format!("Selected seat {id}"));
+            return true;
+        }
+
+        // K-017 Slider demos
+        let sl_hero = ui.kit_slider(cx, ids!(sl_hero));
+        let mut sl_hero_touched = false;
+        if sl_hero.preview(actions).is_some() {
+            self.sl_hero_previews += 1;
+            sl_hero_touched = true;
+        }
+        if let Some(c) = sl_hero.committed(actions) {
+            self.sl_hero_commits += 1;
+            sl_hero_touched = true;
+            self.record_event(cx, ui, format!("Slider committed {c}"));
+        }
+        if sl_hero.cancelled(actions).is_some() {
+            self.sl_hero_canceled += 1;
+            sl_hero_touched = true;
+        }
+        if sl_hero_touched {
+            ui.label(cx, ids!(sl_hero_val))
+                .set_text(cx, &format!("{} days", sl_hero.display_value()));
+            ui.label(cx, ids!(sl_hero_status)).set_text(
+                cx,
+                &format!(
+                    "slider/default · Previews: {} · Commits: {} · Canceled: {}",
+                    self.sl_hero_previews, self.sl_hero_commits, self.sl_hero_canceled
+                ),
+            );
+            return true;
+        }
+
+        let sl_tx = ui.kit_slider(cx, ids!(sl_tx));
+        let mut sl_tx_touched = false;
+        if sl_tx.preview(actions).is_some() {
+            sl_tx_touched = true;
+        }
+        if sl_tx.committed(actions).is_some() {
+            self.sl_tx_commits += 1;
+            sl_tx_touched = true;
+        }
+        if sl_tx.cancelled(actions).is_some() {
+            self.sl_tx_canceled += 1;
+            sl_tx_touched = true;
+        }
+        if sl_tx_touched {
+            ui.label(cx, ids!(sl_tx_status)).set_text(
+                cx,
+                &format!(
+                    "Display: {} · Committed: {} · Commits: {} · Canceled: {}",
+                    sl_tx.display_value(),
+                    sl_tx.value(),
+                    self.sl_tx_commits,
+                    self.sl_tx_canceled
+                ),
+            );
+            return true;
+        }
         false
     }
 
@@ -1866,7 +2103,10 @@ mod tests {
             assert_eq!(PageId::from_slug("text-area"), Some(PageId::Textarea));
             assert_eq!(PageId::Textarea.meta().default_case_id, "text-area/default");
             assert_eq!(PageId::Textarea.meta().feature, Some("forms"));
-            assert!(PageId::component_count() >= 15);
+            assert_eq!(PageId::from_slug("number-input"), Some(PageId::NumberInput));
+            assert_eq!(PageId::from_slug("radio-group"), Some(PageId::RadioGroup));
+            assert_eq!(PageId::from_slug("slider"), Some(PageId::Slider));
+            assert!(PageId::component_count() >= 18);
         }
     }
 

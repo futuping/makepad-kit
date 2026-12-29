@@ -715,6 +715,12 @@ def main() -> None:
     a11y_js = a11y_js_path.read_text(encoding="utf-8")
     a11y_js = replace_exact(
         a11y_js,
+        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\"]",
+        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\",\"spin_button\"]",
+        "a11y.js spin_button text input recognition",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
         "window.addEventListener(\"focus\",()=>this.syncFocus());",
         "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
         "document.addEventListener(\"selectionchange\",()=>{\n"
@@ -869,6 +875,7 @@ def main() -> None:
         "makepad_kit/resources/icons/eye.svg",
         "makepad_kit/resources/icons/eye-off.svg",
         "makepad_kit/resources/icons/info.svg",
+        "makepad_kit/resources/icons/minus.svg",
         "makepad_kit/resources/icons/plus.svg",
         "makepad_kit/resources/icons/search.svg",
         "makepad_kit/resources/icons/settings.svg",

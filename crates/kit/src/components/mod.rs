@@ -8,10 +8,16 @@ pub mod icon;
 pub mod icon_button;
 pub mod label;
 #[cfg(feature = "forms")]
+pub mod number_input;
+#[cfg(feature = "forms")]
 pub mod password_input;
+#[cfg(feature = "forms")]
+pub mod radio_group;
 #[cfg(feature = "forms")]
 pub mod search_input;
 pub mod select;
+#[cfg(feature = "forms")]
+pub mod slider;
 pub mod switch;
 #[cfg(feature = "forms")]
 pub mod text_area;

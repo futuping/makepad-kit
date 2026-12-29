@@ -760,6 +760,12 @@ impl KitDialog {
                 return true;
             }
         }
+        #[cfg(feature = "forms")]
+        if let Some(sl) = subtree.borrow::<crate::components::slider::KitSlider>() {
+            if sl.is_dragging() {
+                return true;
+            }
+        }
         let mut found = false;
         subtree.children(&mut |_, child| {
             if !found && Self::has_composing_input_in(cx, &child) {

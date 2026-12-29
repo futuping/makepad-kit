@@ -15,6 +15,9 @@ use crate::makepad_widgets::{
 };
 pub use makepad_kit_model::{TextInputMetrics, TextInputSize};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct KitTextInputStepAction(pub(crate) i64);
+
 const SM: TextInputMetrics = TextInputSize::Small.metrics();
 const MD: TextInputMetrics = TextInputSize::Default.metrics();
 const LG: TextInputMetrics = TextInputSize::Large.metrics();
@@ -272,6 +275,8 @@ pub struct KitTextInput {
     fallback_label: String,
     #[rust]
     role_override: Option<a11y_tree::Role>,
+    #[rust]
+    range_override: Option<a11y_tree::RangeValue>,
     #[rust]
     probe_node: a11y_tree::Node,
     #[rust]
@@ -582,6 +587,11 @@ impl KitTextInput {
         self.described_by = described_by;
         self.error_node = error_node;
         self.fallback_label = fallback_label;
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn set_range_override(&mut self, range: Option<a11y_tree::RangeValue>) {
+        self.range_override = range;
     }
 
     /// Hard-reset text, clearing selection and undo history (e.g. form Reset button).
@@ -933,6 +943,13 @@ impl Widget for KitTextInput {
         );
         node.states.set(a11y_tree::States::INVALID, self.invalid);
         node.states.set(a11y_tree::States::REQUIRED, self.required);
+        if let Some(range) = self.range_override {
+            node.range = Some(range);
+            if self.enabled && !self.inner.is_read_only() {
+                node.actions =
+                    node.actions | a11y_tree::Actions::INCREMENT | a11y_tree::Actions::DECREMENT;
+            }
+        }
         if !self.enabled {
             node.actions = a11y_tree::Actions::empty();
         }
@@ -961,6 +978,19 @@ impl Widget for KitTextInput {
     ) -> a11y_tree::ActionResult {
         if !self.enabled {
             return a11y_tree::ActionResult::Disabled;
+        }
+        if self.range_override.is_some()
+            && !self.inner.is_read_only()
+            && (action.action == a11y_tree::Actions::INCREMENT
+                || action.action == a11y_tree::Actions::DECREMENT)
+        {
+            let delta: i64 = if action.action == a11y_tree::Actions::INCREMENT {
+                1
+            } else {
+                -1
+            };
+            cx.widget_action(self.uid, KitTextInputStepAction(delta));
+            return a11y_tree::ActionResult::Handled;
         }
         let result = self.inner.handle_action(cx, action, scope);
         if result == a11y_tree::ActionResult::Handled

@@ -9,6 +9,325 @@ script_mod! {
     use mod.web.*
     use mod.web_ui.*
 
+    // K-015 NumberInput (`number-input/default`, `number-input/partial-decimal`)
+    mod.web_pages.NumberInputPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 400 height: Fit flow: Down spacing: 10
+                    num_hero := KitNumberInput{
+                        width: Fill
+                        a11y_name: "Storage quota GiB"
+                        has_min: true
+                        min: -5.0
+                        has_max: true
+                        max: 10.0
+                        step: 0.1
+                        value: 0.0
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        num_hero_status := KitLabelCaption{
+                            text: "number-input/default · Committed: 0 · Draft: \"0\""
+                        }
+                        View{ width: Fill height: 1 }
+                        num_add_ten_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "+0.1 × 10"
+                        }
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8\n 9\n10" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nquota := KitNumberInput{\n    width: 280\n    a11y_name: \"Storage quota GiB\"\n    has_min: true min: -5.0\n    has_max: true max: 10.0\n    step: 0.1 value: 0.0\n}"
+                }
+            }
+        }
+
+        H2{ text: "Decimal & Partial Drafts" }
+        BodyCopy{
+            text: "Intermediate tokens (`-`, `0.`, empty string) remain freely editable in `draft` (`number-input/partial-decimal`) without corrupting the last committed value. Pressing Enter or blurring validates range and finiteness; pressing Escape reverts an invalid draft cleanly."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 400 height: Fit flow: Down spacing: 10
+                    num_partial := KitNumberInput{
+                        width: Fill
+                        a11y_name: "Retry backoff seconds"
+                        has_min: true
+                        min: -10.0
+                        has_max: true
+                        max: 30.0
+                        step: 0.5
+                        value: 2.5
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        num_minus_draft_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Draft \"-\""
+                        }
+                        num_revert_btn := KitButtonGhost{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Revert"
+                        }
+                        View{ width: Fill height: 1 }
+                        num_partial_status := KitLabelCaption{
+                            text: "Committed: 2.5 · Draft: \"2.5\" · Status: OK"
+                        }
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6" }
+                CodeBody{
+                    text: "if let Some(val) = num.committed(actions) {\n    // Exact decimal fixed-point value\n}\nif let Some(err) = num.rejected(actions) {\n    // `num.value()` still holds the prior valid number\n}"
+                }
+            }
+        }
+
+        H2{ text: "Controlled & Bounds" }
+        BodyCopy{
+            text: "Controlled number inputs emit `Committed` intents without mutating until accepted by the host. Disabled and read-only states lock steppers automatically."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 400 height: Fit flow: Down spacing: 12
+                    num_readonly := KitNumberInput{
+                        width: Fill
+                        a11y_name: "Pinned protocol version"
+                        value: 3.0
+                        is_read_only: true
+                    }
+                    num_disabled := KitNumberInput{
+                        width: Fill
+                        a11y_name: "Locked shard count"
+                        value: 16.0
+                        enabled: false
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2" }
+                CodeBody{
+                    text: "KitNumberInput{ a11y_name: \"Pinned protocol version\" value: 3.0 is_read_only: true }\nKitNumberInput{ a11y_name: \"Locked shard count\" value: 16.0 enabled: false }"
+                }
+            }
+        }
+    }
+
+    // K-016 RadioGroup (`radio-group/default`, `radio-group/skip-disabled`)
+    mod.web_pages.RadioGroupPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 420 height: Fit flow: Down spacing: 12
+                    rg_hero := KitRadioGroup{
+                        a11y_name: "Compute tier"
+                        option_ids: ["starter", "legacy-locked", "enterprise"]
+                        options: ["Starter (Shared vCPU)", "Legacy v1 (Unsupported)", "Enterprise (Dedicated)"]
+                        disabled_ids: ["legacy-locked"]
+                        selected_id: "starter"
+                    }
+                    rg_hero_status := KitLabelCaption{
+                        text: "radio-group/default · SelectedId: \"starter\""
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7" }
+                CodeBody{
+                    text: "plan := KitRadioGroup{\n    a11y_name: \"Compute tier\"\n    option_ids: [\"starter\", \"legacy-locked\", \"enterprise\"]\n    options: [\"Starter (Shared vCPU)\", \"Legacy v1 (Unsupported)\", \"Enterprise (Dedicated)\"]\n    disabled_ids: [\"legacy-locked\"]\n    selected_id: \"starter\"\n}"
+                }
+            }
+        }
+
+        H2{ text: "Disabled Skip & Duplicate Labels" }
+        BodyCopy{
+            text: "The group registers a single roving Tab stop (`radio-group/skip-disabled`). Arrow keys wrap across enabled items while skipping disabled options, and duplicate display labels remain uniquely addressable by `option.id`. Removing the active option reconciles cleanly with zero echo actions."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 420 height: Fit flow: Down spacing: 12
+                    rg_dup := KitRadioGroup{
+                        a11y_name: "Owner seat"
+                        option_ids: ["seat-u7", "seat-locked", "seat-u9"]
+                        options: ["Lee (Team Member)", "Archived Seat (Disabled)", "Lee (Team Member)"]
+                        disabled_ids: ["seat-locked"]
+                        selected_id: "seat-u7"
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        rg_drop_active_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Remove selected option"
+                        }
+                        rg_restore_opts_btn := KitButtonGhost{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Restore all"
+                        }
+                        View{ width: Fill height: 1 }
+                        rg_dup_status := KitLabelCaption{
+                            text: "ID: \"seat-u7\" · Echoes: 0"
+                        }
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4" }
+                CodeBody{
+                    text: "// Removing the currently selected option falls back to None with 0 Changed echoes:\nrg.set_options(cx, remaining_options);"
+                }
+            }
+        }
+
+        H2{ text: "Horizontal & Disabled" }
+        BodyCopy{
+            text: "Horizontal groups lay out inline with 16px gaps. Groups where all items are disabled register zero Tab stops so keyboard traversal never deadlocks."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 420 height: Fit flow: Down spacing: 14
+                    rg_horiz := KitRadioGroupHorizontal{
+                        a11y_name: "Density"
+                        option_ids: ["compact", "default", "comfortable"]
+                        options: ["Compact", "Default", "Comfortable"]
+                        selected_id: "default"
+                    }
+                    rg_all_disabled := KitRadioGroupHorizontal{
+                        a11y_name: "Locked residency"
+                        option_ids: ["us", "eu"]
+                        options: ["US Only", "EU Only"]
+                        disabled_ids: ["us", "eu"]
+                        selected_id: "us"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2" }
+                CodeBody{
+                    text: "KitRadioGroupHorizontal{ option_ids: [\"compact\", \"default\", \"comfortable\"] ... }\nKitRadioGroupHorizontal{ disabled_ids: [\"us\", \"eu\"] ... }"
+                }
+            }
+        }
+    }
+
+    // K-017 Slider (`slider/default`, `slider/cancel-drag`)
+    mod.web_pages.SliderPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 400 height: Fit flow: Down spacing: 10
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 }
+                        KitLabel{ text: "Audit retention (days)" }
+                        View{ width: Fill height: 1 }
+                        sl_hero_val := KitLabelMuted{ text: "30 days" }
+                    }
+                    sl_hero := KitSlider{
+                        width: Fill
+                        a11y_name: "Audit retention days"
+                        min: 0.0
+                        max: 90.0
+                        step: 5.0
+                        value: 30.0
+                    }
+                    sl_hero_status := KitLabelCaption{
+                        text: "slider/default · Previews: 0 · Commits: 0 · Canceled: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7" }
+                CodeBody{
+                    text: "retention := KitSlider{\n    width: 320\n    a11y_name: \"Audit retention days\"\n    min: 0.0 max: 90.0\n    step: 5.0 value: 30.0\n}"
+                }
+            }
+        }
+
+        H2{ text: "Single-Commit Drag & Escape" }
+        BodyCopy{
+            text: "Dragging across 100 pointer moves (`slider/cancel-drag`) updates live `Preview` values while recording zero intermediate commits; releasing commits once, and pressing Escape mid-drag restores the initial value."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 400 height: Fit flow: Down spacing: 10
+                    sl_tx := KitSlider{
+                        width: Fill
+                        a11y_name: "Concurrency limit"
+                        min: 0.0
+                        max: 100.0
+                        step: 10.0
+                        value: 40.0
+                    }
+                    sl_tx_status := KitLabelCaption{
+                        text: "Display: 40 · Committed: 40 · Commits: 0 · Canceled: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6" }
+                CodeBody{
+                    text: "if let Some(p) = sl.preview(actions) { /* live preview */ }\nif let Some(c) = sl.committed(actions) { /* single history entry */ }\nif let Some(orig) = sl.cancelled(actions) { /* Escape restored orig */ }"
+                }
+            }
+        }
+
+        H2{ text: "Controlled & Degenerate Bounds" }
+        BodyCopy{
+            text: "Sliders share one quantization rule across track fill, thumb center, and ARIA `RangeValue`, remaining finite even when `min == max` or disabled."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 400 height: Fit flow: Down spacing: 12
+                    sl_invalid := KitSlider{
+                        width: Fill
+                        a11y_name: "Over-budget allocation"
+                        min: 0.0
+                        max: 100.0
+                        step: 5.0
+                        value: 85.0
+                        invalid: true
+                    }
+                    sl_disabled := KitSlider{
+                        width: Fill
+                        a11y_name: "Locked baseline"
+                        min: 0.0
+                        max: 100.0
+                        step: 5.0
+                        value: 50.0
+                        enabled: false
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2" }
+                CodeBody{
+                    text: "KitSlider{ a11y_name: \"Over-budget allocation\" value: 85.0 invalid: true }\nKitSlider{ a11y_name: \"Locked baseline\" value: 50.0 enabled: false }"
+                }
+            }
+        }
+    }
+
     // K-014 PasswordInput (`password-input/default`, `password-input/reveal-selection`)
     mod.web_pages.PasswordInputPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
@@ -349,7 +668,10 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    mod.web_pages.NumberInputPage = View{ visible: false }
     mod.web_pages.PasswordInputPage = View{ visible: false }
+    mod.web_pages.RadioGroupPage = View{ visible: false }
     mod.web_pages.SearchInputPage = View{ visible: false }
+    mod.web_pages.SliderPage = View{ visible: false }
     mod.web_pages.TextareaPage = View{ visible: false }
 }

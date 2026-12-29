@@ -23,9 +23,15 @@ pub enum PageId {
     IconButton,
     Input,
     #[cfg(feature = "forms")]
+    NumberInput,
+    #[cfg(feature = "forms")]
     PasswordInput,
     #[cfg(feature = "forms")]
+    RadioGroup,
+    #[cfg(feature = "forms")]
     SearchInput,
+    #[cfg(feature = "forms")]
+    Slider,
     #[cfg(feature = "forms")]
     Textarea,
     Label,
@@ -64,9 +70,15 @@ impl PageId {
         Self::IconButton,
         Self::Input,
         #[cfg(feature = "forms")]
+        Self::NumberInput,
+        #[cfg(feature = "forms")]
         Self::PasswordInput,
         #[cfg(feature = "forms")]
+        Self::RadioGroup,
+        #[cfg(feature = "forms")]
         Self::SearchInput,
+        #[cfg(feature = "forms")]
+        Self::Slider,
         #[cfg(feature = "forms")]
         Self::Textarea,
         Self::Label,
@@ -106,9 +118,15 @@ impl PageId {
             "iconbutton" | "kiticonbutton" => Some(Self::IconButton),
             "text-input" | "textinput" | "kittextinput" => Some(Self::Input),
             #[cfg(feature = "forms")]
+            "numberinput" | "kitnumberinput" | "number-field" => Some(Self::NumberInput),
+            #[cfg(feature = "forms")]
             "passwordinput" | "kitpasswordinput" | "password" => Some(Self::PasswordInput),
             #[cfg(feature = "forms")]
+            "radiogroup" | "kitradiogroup" | "radio" => Some(Self::RadioGroup),
+            #[cfg(feature = "forms")]
             "searchinput" | "kitsearchinput" => Some(Self::SearchInput),
+            #[cfg(feature = "forms")]
+            "kitslider" => Some(Self::Slider),
             #[cfg(feature = "forms")]
             "text-area" | "kittextarea" => Some(Self::Textarea),
             _ => None,
@@ -543,6 +561,48 @@ if let Some(value) = email.changed(actions) {
     },
     #[cfg(feature = "forms")]
     PageMeta {
+        id: PageId::NumberInput,
+        slug: "number-input",
+        default_case_id: "number-input/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_number_input),
+        container_id: ids!(page_number_input),
+        title: "Number Input",
+        lead: "Fixed-point decimal number input (`features = [\"forms\"]`) separating live draft editing (`\"-\"`, `\"0.\"`) from committed numeric values with `0.1` × 10 = exact `1` stepping and scroll-wheel immunity.",
+        toc: [
+            ("Overview", 0.0),
+            ("Decimal & Partial Drafts", 420.0),
+            ("Controlled & Bounds", 860.0),
+            ("Installation", 1200.0),
+            ("Usage", 1480.0),
+        ],
+        keywords: "number number-input spinbutton decimal step min max draft validation controlled forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+quota := KitNumberInput{
+    width: 280
+    a11y_name: "Storage quota (GiB)"
+    has_min: true
+    min: 0.0
+    has_max: true
+    max: 100.0
+    step: 0.1
+    value: 0.0
+}"#,
+        usage_code: r#"let quota = self.ui.kit_number_input(cx, ids!(quota));
+if let Some(val) = quota.committed(actions) {
+    // Steppers (`0.1` x 10 = `1.0`), ArrowUp/Down, Enter or blur commit once
+    let _ = val;
+}
+if let Some(err) = quota.rejected(actions) {
+    // Partial `-` or out-of-range input preserves committed value
+    let _ = err;
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
         id: PageId::PasswordInput,
         slug: "password-input",
         default_case_id: "password-input/default",
@@ -573,6 +633,41 @@ if let Some(revealed) = api_key.visibility_changed(actions) {
     // Selection and input focus stay intact; never log plaintext:
     let _summary = api_key.redacted_summary();
     let _ = revealed;
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::RadioGroup,
+        slug: "radio-group",
+        default_case_id: "radio-group/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_radio_group),
+        container_id: ids!(page_radio_group),
+        title: "Radio Group",
+        lead: "A set of checkable circular radio buttons (`features = [\"forms\"]`) keyed by stable IDs with a single roving Tab stop and wrap-around arrow navigation that skips disabled items.",
+        toc: [
+            ("Overview", 0.0),
+            ("Disabled Skip & Duplicate Labels", 420.0),
+            ("Horizontal & Disabled", 840.0),
+            ("Installation", 1180.0),
+            ("Usage", 1460.0),
+        ],
+        keywords: "radio radio-group option roving tab arrow wrap disabled stable-id forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+plan := KitRadioGroup{
+    a11y_name: "Compute plan"
+    option_ids: ["starter", "legacy-locked", "enterprise"]
+    options: ["Starter (Shared)", "Legacy v1 (Unsupported)", "Enterprise (Dedicated)"]
+    disabled_ids: ["legacy-locked"]
+    selected_id: "starter"
+}"#,
+        usage_code: r#"let plan = self.ui.kit_radio_group(cx, ids!(plan));
+if let Some(id) = plan.changed(actions) {
+    // Single Tab stop; Arrow keys wrap across enabled items by stable `id`
+    let _ = id;
 }"#,
     },
     #[cfg(feature = "forms")]
@@ -610,6 +705,46 @@ if let Some((epoch, query)) = search.queried(actions) {
 if let Some(cleared_epoch) = search.cleared(actions) {
     // Invalidates any in-flight responses with epoch < cleared_epoch
     let _ = cleared_epoch;
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Slider,
+        slug: "slider",
+        default_case_id: "slider/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_slider),
+        container_id: ids!(page_slider),
+        title: "Slider",
+        lead: "An input (`features = [\"forms\"]`) where the user selects a quantized value from within a given range, emitting live drag previews, a single commit on release, and Escape rollback.",
+        toc: [
+            ("Overview", 0.0),
+            ("Single-Commit Drag & Escape", 420.0),
+            ("Controlled & Degenerate Bounds", 840.0),
+            ("Installation", 1180.0),
+            ("Usage", 1460.0),
+        ],
+        keywords: "slider range track thumb quantize drag preview commit escape forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+retention := KitSlider{
+    width: 320
+    a11y_name: "Audit log retention (days)"
+    min: 0.0
+    max: 90.0
+    step: 5.0
+    value: 30.0
+}"#,
+        usage_code: r#"let retention = self.ui.kit_slider(cx, ids!(retention));
+if let Some(preview) = retention.preview(actions) {
+    // Fired during drag without committing to history
+    let _ = preview;
+}
+if let Some(committed) = retention.committed(actions) {
+    // Fired at most once on pointer release or keyboard step
+    let _ = committed;
 }"#,
     },
     #[cfg(feature = "forms")]

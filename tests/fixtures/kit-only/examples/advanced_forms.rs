@@ -1,5 +1,6 @@
 //! Standalone external consumer exercising v0.2 `forms` controls (`K-013 KitTextArea`,
-//! `K-014 KitPasswordInput`, `K-018 KitSearchInput`) using only `makepad-kit` with
+//! `K-014 KitPasswordInput`, `K-015 KitNumberInput`, `K-016 KitRadioGroup`,
+//! `K-017 KitSlider`, `K-018 KitSearchInput`) using only `makepad-kit` with
 //! `features = ["forms"]`.
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::makepad_widgets::makepad_draw::text::selection::{Cursor, Selection};
@@ -16,18 +17,18 @@ script_mod! {
         ui: Root{
             main_window := Window{
                 window.title: "Kit v0.2 advanced forms fixture"
-                window.inner_size: vec2(840, 720)
+                window.inner_size: vec2(900, 860)
                 pass.clear_color: mod.kit.palette.surface
                 body +: {
                     flow: Down
-                    padding: Inset{top: 18 left: 24 right: 24 bottom: 18}
-                    spacing: 12
+                    padding: Inset{top: 16 left: 24 right: 24 bottom: 16}
+                    spacing: 10
 
                     View{
-                        width: Fill height: 34 flow: Right align: Align{y: 0.5} spacing: 12
+                        width: Fill height: 32 flow: Right align: Align{y: 0.5} spacing: 12
                         KitLabelTitle{text: "Advanced Forms"}
                         KitDividerVertical{}
-                        KitLabelCaption{text: "v0.2 K-013 · K-014 · K-018"}
+                        KitLabelCaption{text: "v0.2 K-013 .. K-018"}
                         View{width: Fill height: 1}
                         reset_btn := KitButtonGhost{text: "Reset"}
                         toggle_theme := KitButtonOutline{text: "Toggle theme"}
@@ -170,9 +171,91 @@ script_mod! {
 
                     KitDivider{}
 
+                    // K-015 NumberInput + K-016 RadioGroup + K-017 Slider
+                    View{
+                        width: Fill height: Fit flow: Right spacing: 20
+                        clip_x: false clip_y: false
+
+                        View{
+                            width: 272 height: Fit flow: Down spacing: 8
+                            clip_x: false clip_y: false
+                            KitLabel{text: "Quota GiB (number-input/default)"}
+                            num_default := KitNumberInput{
+                                width: Fill
+                                a11y_name: "Quota GiB"
+                                has_min: true
+                                min: -5.0
+                                has_max: true
+                                max: 10.0
+                                step: 0.1
+                                value: 0.0
+                            }
+                            num_disabled := KitNumberInput{
+                                width: Fill
+                                a11y_name: "Disabled quota"
+                                value: 4.0
+                                enabled: false
+                            }
+                        }
+
+                        View{
+                            width: 268 height: Fit flow: Down spacing: 8
+                            clip_x: false clip_y: false
+                            KitLabel{text: "Billing tier (radio-group/default)"}
+                            rg_default := KitRadioGroup{
+                                a11y_name: "Billing tier"
+                                option_ids: ["tier-a", "tier-locked", "tier-b"]
+                                options: ["Standard", "Legacy (Locked)", "Standard"]
+                                disabled_ids: ["tier-locked"]
+                                selected_id: "tier-a"
+                            }
+                            rg_all_disabled := KitRadioGroupHorizontal{
+                                a11y_name: "Disabled residency"
+                                option_ids: ["us", "eu"]
+                                options: ["US", "EU"]
+                                disabled_ids: ["us", "eu"]
+                                selected_id: "us"
+                            }
+                        }
+
+                        View{
+                            width: Fill height: Fit flow: Down spacing: 10
+                            clip_x: false clip_y: false
+                            KitLabel{text: "Retention days (slider/default)"}
+                            sl_default := KitSlider{
+                                width: Fill
+                                a11y_name: "Retention days"
+                                min: 0.0
+                                max: 100.0
+                                step: 5.0
+                                value: 20.0
+                            }
+                            sl_invalid := KitSlider{
+                                width: Fill
+                                a11y_name: "Invalid retention"
+                                min: 0.0
+                                max: 100.0
+                                step: 5.0
+                                value: 85.0
+                                invalid: true
+                            }
+                            sl_disabled := KitSlider{
+                                width: Fill
+                                a11y_name: "Disabled retention"
+                                min: 0.0
+                                max: 100.0
+                                step: 5.0
+                                value: 50.0
+                                enabled: false
+                            }
+                        }
+                    }
+
+                    KitDivider{}
+
                     // Non-sensitive observable telemetry for automated scenarios (zero plaintext)
                     View{
-                        width: Fill height: 22 flow: Right align: Align{y: 0.5} spacing: 14
+                        width: Fill height: 20 flow: Right align: Align{y: 0.5} spacing: 14
                         change_status := KitLabelCaption{text: "Changes: 0"}
                         submit_status := KitLabelCaption{text: "Submits: 0"}
                         echo_status := KitLabelCaption{text: "Echoes: 0"}
@@ -180,7 +263,7 @@ script_mod! {
                         sel_status := KitLabelCaption{text: "SelectedLen: 0"}
                     }
                     View{
-                        width: Fill height: 22 flow: Right align: Align{y: 0.5} spacing: 14
+                        width: Fill height: 20 flow: Right align: Align{y: 0.5} spacing: 14
                         pw_summary_status := KitLabelCaption{text: "PwSummary: empty"}
                         pw_mode_status := KitLabelCaption{text: "PwMode: Masked"}
                         pw_sel_status := KitLabelCaption{text: "PwSelLen: 0"}
@@ -189,6 +272,18 @@ script_mod! {
                         srch_clear_status := KitLabelCaption{text: "SrchClears: 0"}
                         srch_epoch_status := KitLabelCaption{text: "SrchEpoch: 0"}
                         srch_submit_status := KitLabelCaption{text: "SrchSubmits: 0"}
+                    }
+                    View{
+                        width: Fill height: 20 flow: Right align: Align{y: 0.5} spacing: 14
+                        num_val_status := KitLabelCaption{text: "NumVal: 0"}
+                        num_draft_status := KitLabelCaption{text: "NumDraft: 0"}
+                        num_err_status := KitLabelCaption{text: "NumErr: none"}
+                        rg_id_status := KitLabelCaption{text: "RgId: tier-a"}
+                        sl_val_status := KitLabelCaption{text: "SlVal: 20"}
+                        sl_disp_status := KitLabelCaption{text: "SlDisp: 20"}
+                        sl_preview_status := KitLabelCaption{text: "SlPreviews: 0"}
+                        sl_commit_status := KitLabelCaption{text: "SlCommits: 0"}
+                        sl_cancel_status := KitLabelCaption{text: "SlCanceled: 0"}
                     }
 
                     host := KitHost{}
@@ -222,6 +317,12 @@ pub struct App {
     srch_clears: usize,
     #[rust]
     srch_submits: usize,
+    #[rust]
+    sl_previews: usize,
+    #[rust]
+    sl_commits: usize,
+    #[rust]
+    sl_canceled: usize,
 }
 
 impl App {
@@ -283,6 +384,53 @@ impl App {
         self.ui
             .label(cx, ids!(srch_submit_status))
             .set_text(cx, &format!("SrchSubmits: {}", self.srch_submits));
+
+        let num = self.ui.kit_number_input(cx, ids!(num_default));
+        let num_val = num
+            .value()
+            .map_or_else(|| "none".to_owned(), |v| format!("{v}"));
+        let num_err = match num.last_error() {
+            None => "none",
+            Some(NumberInputError::Empty) => "Empty",
+            Some(NumberInputError::Incomplete) => "Incomplete",
+            Some(NumberInputError::InvalidFormat) => "InvalidFormat",
+            Some(NumberInputError::OutOfRange { .. }) => "OutOfRange",
+        };
+        self.ui
+            .label(cx, ids!(num_val_status))
+            .set_text(cx, &format!("NumVal: {num_val}"));
+        self.ui
+            .label(cx, ids!(num_draft_status))
+            .set_text(cx, &format!("NumDraft: {}", num.draft()));
+        self.ui
+            .label(cx, ids!(num_err_status))
+            .set_text(cx, &format!("NumErr: {num_err}"));
+
+        let rg = self
+            .ui
+            .kit_radio_group(cx, ids!(rg_default))
+            .selected_id()
+            .unwrap_or_else(|| "none".to_owned());
+        self.ui
+            .label(cx, ids!(rg_id_status))
+            .set_text(cx, &format!("RgId: {rg}"));
+
+        let sl = self.ui.kit_slider(cx, ids!(sl_default));
+        self.ui
+            .label(cx, ids!(sl_val_status))
+            .set_text(cx, &format!("SlVal: {}", sl.value()));
+        self.ui
+            .label(cx, ids!(sl_disp_status))
+            .set_text(cx, &format!("SlDisp: {}", sl.display_value()));
+        self.ui
+            .label(cx, ids!(sl_preview_status))
+            .set_text(cx, &format!("SlPreviews: {}", self.sl_previews));
+        self.ui
+            .label(cx, ids!(sl_commit_status))
+            .set_text(cx, &format!("SlCommits: {}", self.sl_commits));
+        self.ui
+            .label(cx, ids!(sl_cancel_status))
+            .set_text(cx, &format!("SlCanceled: {}", self.sl_canceled));
     }
 
     fn normalize_notes(&mut self, cx: &mut Cx) {
@@ -331,6 +479,14 @@ impl App {
         self.ui
             .kit_search_input(cx, ids!(srch_default))
             .set_text_reset(cx, "");
+        self.ui
+            .kit_number_input(cx, ids!(num_default))
+            .set_value(cx, Some(0.0));
+        let _ = self
+            .ui
+            .kit_radio_group(cx, ids!(rg_default))
+            .set_selected_id(cx, "tier-a");
+        self.ui.kit_slider(cx, ids!(sl_default)).set_value(cx, 20.0);
         self.applying_programmatic = false;
         self.changes = 0;
         self.submits = 0;
@@ -339,6 +495,9 @@ impl App {
         self.srch_queries = 0;
         self.srch_clears = 0;
         self.srch_submits = 0;
+        self.sl_previews = 0;
+        self.sl_commits = 0;
+        self.sl_canceled = 0;
         self.refresh_status(cx);
     }
 
@@ -469,6 +628,41 @@ impl MatchEvent for App {
             srch_updated = true;
         }
         if srch_updated {
+            self.refresh_status(cx);
+        }
+
+        let num = self.ui.kit_number_input(cx, ids!(num_default));
+        if num.draft_changed(actions).is_some()
+            || num.committed(actions).is_some()
+            || num.rejected(actions).is_some()
+        {
+            self.refresh_status(cx);
+        }
+
+        if self
+            .ui
+            .kit_radio_group(cx, ids!(rg_default))
+            .changed(actions)
+            .is_some()
+        {
+            self.refresh_status(cx);
+        }
+
+        let sl = self.ui.kit_slider(cx, ids!(sl_default));
+        let mut sl_updated = false;
+        if sl.preview(actions).is_some() {
+            self.sl_previews += 1;
+            sl_updated = true;
+        }
+        if sl.committed(actions).is_some() {
+            self.sl_commits += 1;
+            sl_updated = true;
+        }
+        if sl.cancelled(actions).is_some() {
+            self.sl_canceled += 1;
+            sl_updated = true;
+        }
+        if sl_updated {
             self.refresh_status(cx);
         }
     }
