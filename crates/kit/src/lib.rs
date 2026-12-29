@@ -1856,4 +1856,468 @@ mod tests {
             );
         });
     }
+
+    #[test]
+    fn text_input_drag_selection_is_subpixel_exact_across_cjk_latin_password_overflow_and_double_click(
+    ) {
+        fn inp_sm_area_for_lock(cx: &Cx, root: &WidgetRef) -> Area {
+            root.widget(cx, ids!(inp_sm)).area()
+        }
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(720.0, 420.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 720 height: 420 flow: Down padding: 24 spacing: 12
+                        inp_sm := KitTextInputSm{ width: 420 a11y_name: "Small mixed" }
+                        inp_md := KitTextInput{ width: 420 a11y_name: "Default mixed" }
+                        inp_lg := KitTextInputLg{ width: 420 a11y_name: "Large mixed" }
+                        inp_narrow := KitTextInput{ width: 180 a11y_name: "Overflow input" }
+                        inp_pw := KitTextInput{ width: 240 is_password: true a11y_name: "Secret" }
+                        inp_ro := KitTextInput{ width: 260 is_read_only: true a11y_name: "Readonly ID" }
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            let sample = "Makepad组件库English中文多选测试";
+            for id in [ids!(inp_sm), ids!(inp_md), ids!(inp_lg)] {
+                root.kit_text_input(&cx, id).set_text_reset(&mut cx, sample);
+            }
+            let long_sample = "这是一段用于测试超长中英文混合输入左右越界自动平滑水平滚动与精准命中的文本1234567890";
+            root.kit_text_input(&cx, ids!(inp_narrow))
+                .set_text_reset(&mut cx, long_sample);
+            root.kit_text_input(&cx, ids!(inp_pw))
+                .set_text_reset(&mut cx, "密👨‍👩‍👧‍👦a🔑码");
+            root.kit_text_input(&cx, ids!(inp_ro))
+                .set_text_reset(&mut cx, "ws_01J9MAKEPADKIT");
+
+            // Draw twice so lazy CJK fallback faces settle into cached layouts.
+            win.draw(&mut cx, &mut root, 2.0);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // 1. Sub-pixel midpoint accuracy across Small (12.8px), Default (14px), and Large (14px),
+            //    including vertical pointer drift (±40px outside the input height during captured drag).
+            let chars: Vec<(usize, char)> = sample.char_indices().collect();
+            for (idx_in_list, id) in [ids!(inp_sm), ids!(inp_md), ids!(inp_lg)]
+                .into_iter()
+                .enumerate()
+            {
+                let inp = root.kit_text_input(&cx, id);
+                let inp_w = root.widget(&cx, id);
+                inp.focus(&mut cx);
+                settle_focus(&mut cx, &root);
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+
+                let node = inspect_node::<KitTextInput>(&cx, &inp_w);
+                let gx = &node.text.as_ref().expect("text layout").glyph_x;
+                assert_eq!(gx.len(), chars.len() + 1);
+                let box_rect = inp_w.area().rect(&cx);
+                let cy = box_rect.pos.y + box_rect.size.y * 0.5;
+                let base_t = 1.0 + idx_in_list as f64 * 5.0;
+
+                // Press just inside character 0 ('M', 25% of its advance).
+                let start_x = gx[0] as f64 + (gx[1] - gx[0]) as f64 * 0.25;
+                root.handle_event(
+                    &mut cx,
+                    &mouse_down(dvec2(start_x, cy), base_t),
+                    &mut Scope::empty(),
+                );
+                assert_eq!(inp.selected_text(), "");
+
+                for ci in 0..chars.len() {
+                    let x0 = gx[ci] as f64;
+                    let x1 = gx[ci + 1] as f64;
+                    let w = x1 - x0;
+                    assert!(w > 2.0, "expected positive glyph advance at char {ci}: {w}");
+                    let drift_y = if ci % 2 == 0 { cy - 42.0 } else { cy + 42.0 };
+
+                    // 42% across character `ci`: must NOT include character `ci` yet.
+                    root.handle_event(
+                        &mut cx,
+                        &mouse_move(dvec2(x0 + w * 0.42, drift_y), base_t + 0.01 * ci as f64),
+                        &mut Scope::empty(),
+                    );
+                    let expected_before = &sample[..chars[ci].0];
+                    assert_eq!(
+                        inp.selected_text(),
+                        expected_before,
+                        "42% midpoint check failed at char #{ci} ({:?})",
+                        chars[ci].1
+                    );
+
+                    // 58% across character `ci`: MUST include character `ci`.
+                    root.handle_event(
+                        &mut cx,
+                        &mouse_move(
+                            dvec2(x0 + w * 0.58, drift_y),
+                            base_t + 0.01 * ci as f64 + 0.005,
+                        ),
+                        &mut Scope::empty(),
+                    );
+                    let end_byte = chars.get(ci + 1).map_or(sample.len(), |(b, _)| *b);
+                    assert_eq!(
+                        inp.selected_text(),
+                        &sample[..end_byte],
+                        "58% midpoint check failed at char #{ci} ({:?})",
+                        chars[ci].1
+                    );
+                }
+                root.handle_event(
+                    &mut cx,
+                    &mouse_up(dvec2(gx[chars.len()] as f64, cy), base_t + 0.5),
+                    &mut Scope::empty(),
+                );
+                assert_eq!(inp.selected_text(), sample);
+            }
+
+            // 2. Starting a new drag INSIDE an existing full selection must anchor at the new
+            //    MouseDown position ("组件库"), never retaining the stale previous anchor (0),
+            //    and sub-character MouseMoves inside the same glyph must schedule 0 redraws.
+            let md = root.kit_text_input(&cx, ids!(inp_md));
+            let md_w = root.widget(&cx, ids!(inp_md));
+            let node = inspect_node::<KitTextInput>(&cx, &md_w);
+            let gx = node.text.as_ref().unwrap().glyph_x.clone();
+            let cy = md_w.area().rect(&cx).pos.y + 16.0;
+
+            // Char #7 is '组', char #10 is 'E' -> dragging from left of '组' to right of '库' selects "组件库".
+            let zu_left = gx[7] as f64 + (gx[8] - gx[7]) as f64 * 0.2;
+            let ku_right = gx[9] as f64 + (gx[10] - gx[9]) as f64 * 0.8;
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(zu_left, cy), 20.0),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            cx.new_draw_event = DrawEvent::default();
+            assert!(!cx.new_draw_event.will_redraw());
+            // Five sub-character MouseMoves inside the left half of '组' must schedule 0 redraws.
+            for step in 1..=5 {
+                let sub_x = gx[7] as f64 + (gx[8] - gx[7]) as f64 * (0.15 + 0.05 * step as f64);
+                root.handle_event(
+                    &mut cx,
+                    &mouse_move(dvec2(sub_x, cy), 20.01 * step as f64),
+                    &mut Scope::empty(),
+                );
+                assert!(
+                    !cx.new_draw_event.will_redraw(),
+                    "sub-character MouseMove #{step} inside '组' scheduled a redundant redraw"
+                );
+            }
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(ku_right, cy), 20.15),
+                &mut Scope::empty(),
+            );
+            assert!(
+                cx.new_draw_event.will_redraw(),
+                "crossing glyph midpoints must schedule a redraw"
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(ku_right, cy), 20.2),
+                &mut Scope::empty(),
+            );
+            assert_eq!(
+                md.selected_text(),
+                "组件库",
+                "re-dragging inside an existing selection kept stale anchor"
+            );
+
+            // 3. Shift+Click extends from the existing anchor ("组件库" -> "组件库English"), AND
+            //    Shift+Click INSIDE the active selection shortens it ("组件") without MouseUp wiping it.
+            let h_right = gx[16] as f64 + (gx[17] - gx[16]) as f64 * 0.8;
+            let shift_down = Event::MouseDown(MouseDownEvent {
+                abs: dvec2(h_right, cy),
+                button: MouseButton::PRIMARY,
+                window_id: WindowId(0, 1),
+                modifiers: KeyModifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+                handled: Cell::new(Area::Empty),
+                time: 21.0,
+            });
+            root.handle_event(&mut cx, &shift_down, &mut Scope::empty());
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(h_right, cy), 21.05),
+                &mut Scope::empty(),
+            );
+            assert_eq!(md.selected_text(), "组件库English");
+
+            let jian_right = gx[8] as f64 + (gx[9] - gx[8]) as f64 * 0.8;
+            let shift_shorten = Event::MouseDown(MouseDownEvent {
+                abs: dvec2(jian_right, cy),
+                button: MouseButton::PRIMARY,
+                window_id: WindowId(0, 1),
+                modifiers: KeyModifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+                handled: Cell::new(Area::Empty),
+                time: 22.0,
+            });
+            root.handle_event(&mut cx, &shift_shorten, &mut Scope::empty());
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(jian_right, cy), 22.04),
+                &mut Scope::empty(),
+            );
+            assert_eq!(
+                md.selected_text(),
+                "组件",
+                "Shift+Click inside an active selection must shorten it without MouseUp collapsing it"
+            );
+
+            // 4. Double-click on "English" selects "English", dragging LEFT onto '组' keeps
+            //    "English" anchored ("组件库English"), and dragging RIGHT onto '文' yields "English中文".
+            let eng_mid = (gx[12] as f64 + gx[13] as f64) * 0.5;
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(eng_mid, cy), 25.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(eng_mid, cy), 25.04),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(eng_mid, cy), 25.12),
+                &mut Scope::empty(),
+            );
+            assert_eq!(md.selected_text(), "English");
+
+            let zu_mid = (gx[7] as f64 + gx[8] as f64) * 0.5;
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(zu_mid, cy), 25.18),
+                &mut Scope::empty(),
+            );
+            assert_eq!(
+                md.selected_text(),
+                "组件库English",
+                "double-click + drag left must retain the initially double-clicked word"
+            );
+
+            let wen_mid = (gx[18] as f64 + gx[19] as f64) * 0.5;
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(wen_mid, cy), 25.24),
+                &mut Scope::empty(),
+            );
+            assert_eq!(md.selected_text(), "English中文");
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(wen_mid, cy), 25.30),
+                &mut Scope::empty(),
+            );
+
+            // 5. Overflowing narrow input: holding dragged pointer past right edge auto-scrolls
+            //    smoothly across NextFrame ticks all the way to the end of 47-char CJK+Latin text.
+            let narrow = root.kit_text_input(&cx, ids!(inp_narrow));
+            let narrow_w = root.widget(&cx, ids!(inp_narrow));
+            let nr = narrow_w.area().rect(&cx);
+            let ncy = nr.pos.y + nr.size.y * 0.5;
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(nr.pos.x + 12.0, ncy), 30.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(nr.pos.x + nr.size.x + 28.0, ncy), 30.05),
+                &mut Scope::empty(),
+            );
+            for frame in 0..80 {
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+                let nf = Event::NextFrame(NextFrameEvent {
+                    frame: frame + 100,
+                    time: 30.1 + frame as f64 * 0.016,
+                    set: (0u64..256).map(NextFrame).collect(),
+                });
+                root.handle_event(&mut cx, &nf, &mut Scope::empty());
+                if narrow.selected_text() == long_sample {
+                    break;
+                }
+            }
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(nr.pos.x + nr.size.x + 28.0, ncy), 32.0),
+                &mut Scope::empty(),
+            );
+            assert_eq!(
+                narrow.selected_text(),
+                long_sample,
+                "holding drag past right edge must smoothly auto-scroll to end of overflowing CJK text"
+            );
+
+            // Now scrolled all the way to the right (`scroll_x == max`): dragging from the right
+            // end past `inner_left` must smoothly auto-scroll LEFTWARD all the way back to index 0!
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(nr.pos.x + nr.size.x - 12.0, ncy), 33.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(nr.pos.x - 28.0, ncy), 33.05),
+                &mut Scope::empty(),
+            );
+            for frame in 0..80 {
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+                let nf = Event::NextFrame(NextFrameEvent {
+                    frame: frame + 200,
+                    time: 33.1 + frame as f64 * 0.016,
+                    set: (0u64..256).map(NextFrame).collect(),
+                });
+                root.handle_event(&mut cx, &nf, &mut Scope::empty());
+                if narrow.selected_text() == long_sample {
+                    break;
+                }
+            }
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(nr.pos.x - 28.0, ncy), 35.0),
+                &mut Scope::empty(),
+            );
+            assert_eq!(
+                narrow.selected_text(),
+                long_sample,
+                "holding drag past left edge must smoothly auto-scroll back to start of overflowing CJK text"
+            );
+
+            // 6. Password mode maps bullet glyph midpoints to multi-codepoint ZWJ grapheme clusters,
+            //    double-click masks the full password without leaking word boundaries,
+            //    Read-only mode allows pointer drag selection, and assistive REPLACE_TEXT syncs `text()`.
+            let pw = root.kit_text_input(&cx, ids!(inp_pw));
+            let pw_w = root.widget(&cx, ids!(inp_pw));
+            pw.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let pw_node = inspect_node::<KitTextInput>(&cx, &pw_w);
+            let pw_gx = &pw_node.text.as_ref().unwrap().glyph_x;
+            assert_eq!(pw_gx.len(), 6);
+            let pw_cy = pw_w.area().rect(&cx).pos.y + 16.0;
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(pw_gx[1] as f64 + 1.0, pw_cy), 40.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(pw_gx[4] as f64 - 0.5, pw_cy), 40.05),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(pw_gx[4] as f64 - 0.5, pw_cy), 40.1),
+                &mut Scope::empty(),
+            );
+            assert_eq!(pw.selected_text(), "👨‍👩‍👧‍👦a🔑");
+
+            // Double-click on a passphrase password selects the entire masked field without leaking spaces.
+            pw.set_text_reset(&mut cx, "密 码 pass");
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let pw_mid = pw_gx[1] as f64 + 2.0;
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(pw_mid, pw_cy), 41.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(pw_mid, pw_cy), 41.03),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(pw_mid, pw_cy), 41.10),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(pw_mid, pw_cy), 41.14),
+                &mut Scope::empty(),
+            );
+            assert_eq!(pw.selected_text(), "密 码 pass");
+
+            let ro = root.kit_text_input(&cx, ids!(inp_ro));
+            let ro_w = root.widget(&cx, ids!(inp_ro));
+            ro.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let ro_node = inspect_node::<KitTextInput>(&cx, &ro_w);
+            let ro_gx = &ro_node.text.as_ref().unwrap().glyph_x;
+            let ro_cy = ro_w.area().rect(&cx).pos.y + 16.0;
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(ro_gx[3] as f64 + 1.0, ro_cy), 45.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_move(dvec2(ro_gx[7] as f64 - 0.5, ro_cy), 45.05),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(ro_gx[7] as f64 - 0.5, ro_cy), 45.1),
+                &mut Scope::empty(),
+            );
+            assert_eq!(ro.selected_text(), "01J9");
+
+            // 7. Clicking an overlapping sweep-locked popup/scrim above `inp_ro` must NOT collapse
+            //    `inp_ro`'s active selection ("01J9").
+            let lock_area = inp_sm_area_for_lock(&cx, &root);
+            cx.sweep_lock(lock_area);
+            root.handle_event(
+                &mut cx,
+                &mouse_down(dvec2(ro_gx[4] as f64 + 1.0, ro_cy), 46.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(dvec2(ro_gx[4] as f64 + 1.0, ro_cy), 46.05),
+                &mut Scope::empty(),
+            );
+            cx.sweep_unlock(lock_area);
+            assert_eq!(
+                ro.selected_text(),
+                "01J9",
+                "sweep-locked popup click over input must preserve existing selection"
+            );
+
+            // Assistive REPLACE_TEXT (Web a11y.js edit action) updates KitTextInput::text() cleanly.
+            let replace_req = a11y_tree::ActionRequest {
+                req: 1,
+                node: a11y_tree::NodeId::NONE,
+                action: a11y_tree::Actions::REPLACE_TEXT,
+                arg: a11y_tree::ActionArg::Replace(0, 7, "Rust".into()),
+            };
+            let res = md_w.borrow_mut::<KitTextInput>().unwrap().handle_action(
+                &mut cx,
+                &replace_req,
+                &mut Scope::empty(),
+            );
+            assert_eq!(res, a11y_tree::ActionResult::Handled);
+            assert_eq!(md.text(), "Rust组件库English中文多选测试");
+        });
+    }
 }

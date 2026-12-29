@@ -567,16 +567,273 @@ def main() -> None:
     (OUT_DIR / ".nojekyll").write_text("", encoding="utf-8")
 
     # Neutralize dev-server-only `/api/crash` & `/$report_error` POST/GET probes in `web.js`
-    # so static hosts (GitHub Pages, S3, CDN) never receive unsupported POST requests.
+    # so static hosts (GitHub Pages, S3, CDN) never receive unsupported POST requests, and
+    # coalesce high-frequency raw `mousemove` bursts per animation frame (flushing immediately
+    # before `ToWasmAnimationFrame` and before any button/wheel/out/key event) so fast cursor
+    # drag-selection executes in one single Wasm+WebGL2 turn per display frame with zero lag.
     web_js_path = OUT_DIR / "makepad_platform" / "web.js"
-    if web_js_path.is_file():
-        web_js = web_js_path.read_text(encoding="utf-8")
-        web_js = web_js.replace(
-            "const send=async(kind,data)=>{",
-            "const send=async(kind,data)=>{console.error('[makepad-kit]',kind,data);return false;",
-            1,
-        )
-        web_js_path.write_text(web_js, encoding="utf-8")
+    if not web_js_path.is_file():
+        raise RuntimeError(f"Missing packaged Web runtime: {web_js_path}")
+    web_js = web_js_path.read_text(encoding="utf-8")
+
+    def replace_exact(source: str, old: str, new: str, label: str) -> str:
+        if old not in source:
+            raise RuntimeError(f"Expected snippet for {label!r} not found in packaged JS runtime")
+        return source.replace(old, new, 1)
+
+    web_js = replace_exact(
+        web_js,
+        "const send=async(kind,data)=>{",
+        "const send=async(kind,data)=>{console.error('[makepad-kit]',kind,data);return false;",
+        "web.js crash-upload guard",
+    )
+    web_js = replace_exact(
+        web_js,
+        "this.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
+        "this.flush_pending_mouse_move();\nthis.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
+        "web.js rAF mousemove flush",
+    )
+    web_js = replace_exact(
+        web_js,
+        "FromWasmRequestAnimationFrameAt(args){",
+        "flush_pending_mouse_move(){\n"
+        "if(this.pending_mouse_move){\n"
+        "const m=this.pending_mouse_move;\n"
+        "this.pending_mouse_move=null;\n"
+        "this.to_wasm.ToWasmMouseMove(m);\n"
+        "}\n"
+        "}\n"
+        "FromWasmRequestAnimationFrameAt(args){",
+        "web.js flush_pending_mouse_move helper",
+    )
+    web_js = replace_exact(
+        web_js,
+        "this.handlers.on_mouse_down=e=>{\n"
+        "this.resume_audio_from_gesture();\n"
+        "e.preventDefault();\n"
+        "this.focus_keyboard_input();\n"
+        "this.to_wasm.ToWasmMouseDown({mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "this.resume_audio_from_gesture();\n"
+        "}\n"
+        "this.handlers.on_mouse_up=e=>{\n"
+        "e.preventDefault();\n"
+        "this.to_wasm.ToWasmMouseUp({mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "this.handlers.on_mouse_move=e=>{\n"
+        "document.body.scrollTop=0;\n"
+        "document.body.scrollLeft=0;\n"
+        "this.to_wasm.ToWasmMouseMove({was_out:false,mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "this.handlers.on_mouse_out=e=>{\n"
+        "this.to_wasm.ToWasmMouseMove({was_out:true,mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "}",
+        "this.handlers.on_mouse_down=e=>{\n"
+        "this.resume_audio_from_gesture();\n"
+        "e.preventDefault();\n"
+        "this.flush_pending_mouse_move();\n"
+        "this.mouse_buttons_down=(this.mouse_buttons_down||0)|(1<<e.button);\n"
+        "this.focus_keyboard_input();\n"
+        "this.to_wasm.ToWasmMouseDown({mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "this.a11y?.focusTextAtPoint?.(e.clientX,e.clientY);\n"
+        "this.resume_audio_from_gesture();\n"
+        "}\n"
+        "this.handlers.on_mouse_up=e=>{\n"
+        "e.preventDefault();\n"
+        "this.flush_pending_mouse_move();\n"
+        "this.mouse_buttons_down=(this.mouse_buttons_down||0)&~(1<<e.button);\n"
+        "this.to_wasm.ToWasmMouseUp({mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "this.handlers.on_mouse_move=e=>{\n"
+        "if(document.body.scrollTop!==0)document.body.scrollTop=0;\n"
+        "if(document.body.scrollLeft!==0)document.body.scrollLeft=0;\n"
+        "if(((this.mouse_buttons_down||0)&1)!==0&&typeof e.buttons===\"number\"&&(e.buttons&1)===0){\n"
+        "this.flush_pending_mouse_move();\n"
+        "this.mouse_buttons_down&=~1;\n"
+        "this.to_wasm.ToWasmMouseUp({mouse:{...mouse_to_wasm_wmouse(e),button:0}});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "this.pending_mouse_move={was_out:false,mouse:mouse_to_wasm_wmouse(e)};\n"
+        "this.FromWasmRequestAnimationFrame();\n"
+        "}\n"
+        "this.handlers.on_mouse_out=e=>{\n"
+        "this.pending_mouse_move=null;\n"
+        "this.to_wasm.ToWasmMouseMove({was_out:true,mouse:mouse_to_wasm_wmouse(e)});\n"
+        "this.do_wasm_pump();\n"
+        "}",
+        "web.js mouse handlers",
+    )
+    web_js = replace_exact(
+        web_js,
+        "this.to_wasm.ToWasmScroll({",
+        "this.flush_pending_mouse_move();\nthis.to_wasm.ToWasmScroll({",
+        "web.js wheel mousemove flush",
+    )
+    web_js = replace_exact(
+        web_js,
+        "this.handlers.on_touch_end_cancel_leave=e=>{\n"
+        "this.resume_audio_from_gesture();\n"
+        "e.preventDefault();\n"
+        "this.to_wasm.ToWasmTouchUpdate({\n"
+        "time:e.timeStamp/1000.0,\n"
+        "modifiers:pack_key_modifier(e),\n"
+        "touches:touches_to_wasm_wtouches(e,e.type===\"touchend\"?3:4)\n"
+        "});\n"
+        "this.do_wasm_pump();\n"
+        "return false\n"
+        "}",
+        "this.handlers.on_touch_end_cancel_leave=e=>{\n"
+        "this.resume_audio_from_gesture();\n"
+        "e.preventDefault();\n"
+        "this.to_wasm.ToWasmTouchUpdate({\n"
+        "time:e.timeStamp/1000.0,\n"
+        "modifiers:pack_key_modifier(e),\n"
+        "touches:touches_to_wasm_wtouches(e,e.type===\"touchend\"?3:4)\n"
+        "});\n"
+        "this.do_wasm_pump();\n"
+        "if(e.type===\"touchend\"&&e.changedTouches.length>0){\n"
+        "const t=e.changedTouches[0];\n"
+        "this.a11y?.focusTextAtPoint?.(t.clientX,t.clientY);\n"
+        "}\n"
+        "return false\n"
+        "}",
+        "web.js touchend text focus",
+    )
+    web_js_path.write_text(web_js, encoding="utf-8")
+
+    # Harden `a11y.js` so invisible semantic `<input>` / `<textarea>` nodes keep DOM focus for
+    # IME composition, keyboard editing, clipboard, and screen readers WITHOUT hijacking canvas
+    # pointer drag-selection (keeping `pointer-events: none` so WebGL2 hit-tests exact shaped
+    # Geist + CJK glyph midpoints in real time on every frame), while also syncing collapsed
+    # keyboard caret moves (`selectionchange`) and matching IME candidate padding/font metrics.
+    a11y_js_path = OUT_DIR / "makepad_platform" / "a11y.js"
+    if not a11y_js_path.is_file():
+        raise RuntimeError(f"Missing packaged Web a11y runtime: {a11y_js_path}")
+    a11y_js = a11y_js_path.read_text(encoding="utf-8")
+    a11y_js = replace_exact(
+        a11y_js,
+        "window.addEventListener(\"focus\",()=>this.syncFocus());",
+        "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
+        "document.addEventListener(\"selectionchange\",()=>{\n"
+        "if(!this.enabled||this.syncing)return;\n"
+        "const el=this.elements.get(this.focus);\n"
+        "if(el&&document.activeElement===el&&this.isText(this.nodes.get(this.focus)))this.select(this.focus);\n"
+        "});",
+        "a11y.js selectionchange caret sync",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "el.autocomplete=\"off\";\n"
+        "el.spellcheck=false;\n"
+        "el.style.resize=\"none\";\n"
+        "el.addEventListener(\"input\",()=>this.edit(node.id));\n"
+        "el.addEventListener(\"compositionstart\",()=>this.composing.add(node.id));\n"
+        "el.addEventListener(\"compositionend\",()=>{\n"
+        "this.composing.delete(node.id);\n"
+        "this.edit(node.id);\n"
+        "});\n"
+        "el.addEventListener(\"select\",()=>this.select(node.id));\n"
+        "for(const type of[\"mousedown\",\"mouseup\",\"mousemove\",\"touchstart\",\"touchmove\",\"touchend\"]){\n"
+        "el.addEventListener(type,event=>event.stopPropagation());\n"
+        "}",
+        "el.autocomplete=\"off\";\n"
+        "el.spellcheck=false;\n"
+        "Object.assign(el.style,{resize:\"none\",padding:\"0 11px\",font:'400 14px -apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif'});\n"
+        "el.addEventListener(\"input\",()=>this.edit(node.id));\n"
+        "el.addEventListener(\"compositionstart\",()=>this.composing.add(node.id));\n"
+        "el.addEventListener(\"compositionend\",()=>{\n"
+        "this.composing.delete(node.id);\n"
+        "this.edit(node.id);\n"
+        "});\n"
+        "el.addEventListener(\"select\",()=>this.select(node.id));",
+        "a11y.js text input creation",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "el.style.pointerEvents=this.focus===node.id?\"auto\":\"none\";",
+        "el.style.pointerEvents=\"none\";",
+        "a11y.js attributes pointer-events",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "if(node&&this.isText(node))el.style.pointerEvents=id===this.focus?\"auto\":\"none\";",
+        "if(node&&this.isText(node))el.style.pointerEvents=\"none\";",
+        "a11y.js apply pointer-events",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "this.syncGeometry();\nthis.syncing=true;",
+        "this.gestureFocus=null;\nthis.syncGeometry();\nthis.syncing=true;",
+        "a11y.js clear gestureFocus on apply",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "focusKeyboard(){\n"
+        "this.restoreFocus=true;\n"
+        "queueMicrotask(()=>{\n"
+        "if(!this.enabled||!document.hasFocus())return;\n"
+        "if(this.elements.has(this.focus))this.syncFocus();\n"
+        "else this.app.canvas.focus({preventScroll:true});\n"
+        "});\n"
+        "}",
+        "focusTextAtPoint(clientX,clientY){\n"
+        "if(!this.enabled)return;\n"
+        "const cr=this.app.canvas.getBoundingClientRect();\n"
+        "const px=clientX-cr.left,py=clientY-cr.top;\n"
+        "let modalRoot=null;\n"
+        "for(const[id,node]of this.nodes){\n"
+        "if(this.has(node,\"hidden\"))continue;\n"
+        "if(this.codec.roles[node.role]===\"listbox\")return;\n"
+        "if(this.has(node,\"modal\"))modalRoot=id;\n"
+        "}\n"
+        "const inModal=id=>{\n"
+        "if(modalRoot===null)return true;\n"
+        "for(let cur=id;cur!==undefined;cur=this.parents.get(cur))if(cur===modalRoot)return true;\n"
+        "return false;\n"
+        "};\n"
+        "let hitId=null;\n"
+        "for(const[id,node]of this.nodes){\n"
+        "if(!this.isText(node)||this.has(node,\"disabled\")||this.has(node,\"hidden\")||!inModal(id))continue;\n"
+        "const b=node.bounds;\n"
+        "if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)hitId=id;\n"
+        "}\n"
+        "if(hitId!==null){\n"
+        "const el=this.elements.get(hitId);\n"
+        "if(el){\n"
+        "this.gestureFocus=hitId;\n"
+        "if(document.activeElement!==el){\n"
+        "const prev=this.syncing;\n"
+        "this.syncing=true;\n"
+        "el.focus({preventScroll:true});\n"
+        "this.syncing=prev;\n"
+        "}\n"
+        "this.app.text_area=el;\n"
+        "}\n"
+        "}\n"
+        "}\n"
+        "focusKeyboard(){\n"
+        "this.restoreFocus=true;\n"
+        "queueMicrotask(()=>{\n"
+        "if(!this.enabled||!document.hasFocus())return;\n"
+        "if(this.gestureFocus!==null&&this.gestureFocus!==undefined&&this.elements.get(this.gestureFocus)===document.activeElement)return;\n"
+        "if(this.elements.has(this.focus))this.syncFocus();\n"
+        "else this.app.canvas.focus({preventScroll:true});\n"
+        "});\n"
+        "}",
+        "a11y.js focusTextAtPoint gesture helper",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "rawKey(event,down){",
+        "rawKey(event,down){\nthis.app.flush_pending_mouse_move?.();",
+        "a11y.js rawKey mousemove flush",
+    )
+    a11y_js_path.write_text(a11y_js, encoding="utf-8")
 
     # Verify all required Geist / KitText font strikes and Lucide icons were packaged.
     required_assets = [
