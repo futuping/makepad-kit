@@ -1758,4 +1758,102 @@ mod tests {
             );
         });
     }
+
+    #[test]
+    fn tooltip_stays_centered_in_deferred_fill_containers_and_pointer_clicks_respect_focus_visible()
+    {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(1200.0, 600.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 1200 height: 600 flow: Down
+                        View{ width: Fill height: 58 }
+                        // Deferred `height: Fill` content container drawn AFTER `KitHost`
+                        View{
+                            width: Fill height: Fill flow: Right
+                            View{ width: 236 height: Fill }
+                            ScrollYView{
+                                width: Fill height: Fill flow: Down
+                                align: Align{x: 0.5}
+                                padding: Inset{left: 28 right: 28 top: 36 bottom: 36}
+                                RoundedView{
+                                    width: 704 height: Fit
+                                    flow: Right align: Center
+                                    padding: Inset{top: 56 bottom: 56 left: 32 right: 32}
+                                    spacing: 12
+                                    tip := KitTooltip{
+                                        text: "Revealed on hover or keyboard focus"
+                                        placement: KitTooltipSide.Top
+                                        top_btn := KitButtonOutline{ text: "Top" }
+                                    }
+                                    cb := KitCheckBox{ text: "Terms" }
+                                    sw := KitSwitch{ text: "Alerts" }
+                                    sel := KitSelect{
+                                        width: 160
+                                        options: ["Alpha", "Beta"]
+                                        selected_id: "Alpha"
+                                    }
+                                }
+                            }
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+            let top_btn = root.widget(&cx, ids!(top_btn));
+            let host = root.kit_host(&cx, ids!(host));
+            let btn_rect = top_btn.area().rect(&cx);
+            assert!(
+                btn_rect.pos.x > 450.0,
+                "expected centered button x > 450, got {btn_rect:?}"
+            );
+            let btn_center = btn_rect.pos + btn_rect.size * 0.5;
+
+            // Hover `top_btn` and step across 6 redraw + NextFrame animation frames:
+            // tooltip must NEVER jump to the un-aligned left edge (`x ~ 296`).
+            root.handle_event(&mut cx, &mouse_move(btn_center, 0.1), &mut Scope::empty());
+            for step in 0..6 {
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+                let (_, bubble, side) = host
+                    .active_tooltip()
+                    .expect("tooltip stays visible across hover animation frames");
+                assert_eq!(side, TooltipPlacement::Top);
+                let tip_center_x = bubble.pos.x + bubble.size.x * 0.5;
+                assert!(
+                    (tip_center_x - btn_center.x).abs() <= 1.5,
+                    "frame {step}: tooltip jumped horizontally ({tip_center_x} vs button {btn_center:?}, bubble={bubble:?})"
+                );
+                let nf = Event::NextFrame(NextFrameEvent {
+                    frame: step as u64 + 1,
+                    time: 0.12 + step as f64 * 0.02,
+                    set: (0u64..128).map(NextFrame).collect(),
+                });
+                root.handle_event(&mut cx, &nf, &mut Scope::empty());
+            }
+
+            // Verify `:focus-visible`: mouse-clicking CheckBox / Switch / Select grabs key focus
+            // without turning on their visual `focus_visible` halo, while assistive FOCUS turns it on.
+            let cb_w = root.widget(&cx, ids!(cb));
+            let cb_center = cb_w.area().rect(&cx).pos + dvec2(8.0, 8.0);
+            root.handle_event(&mut cx, &mouse_down(cb_center, 0.5), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_up(cb_center, 0.52), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(cx.key_focus(), cb_w.area());
+            assert!(
+                !cb_w.borrow::<KitCheckBox>().unwrap().is_focus_visible(),
+                "mouse click on KitCheckBox must not enable :focus-visible halo"
+            );
+        });
+    }
 }

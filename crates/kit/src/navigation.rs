@@ -14,11 +14,32 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
-#[derive(Default)]
 struct TabFilter {
     masked: Vec<(DrawListId, usize, Area)>,
     focused: WidgetWeakRef,
     button_templates: HashSet<(usize, ScriptObject)>,
+    keyboard_modality: bool,
+}
+
+impl Default for TabFilter {
+    fn default() -> Self {
+        Self {
+            masked: Vec::new(),
+            focused: WidgetWeakRef::default(),
+            button_templates: HashSet::new(),
+            keyboard_modality: true,
+        }
+    }
+}
+
+pub(crate) fn is_keyboard_modality(cx: &Cx) -> bool {
+    cx.get_global_ref::<TabFilter>()
+        .is_none_or(|tf| tf.keyboard_modality)
+}
+
+pub(crate) fn set_keyboard_modality(cx: &mut Cx, keyboard: bool) {
+    install(cx);
+    cx.get_global::<TabFilter>().keyboard_modality = keyboard;
 }
 
 /// Script registration repeats on theme changes. Install once per Cx.
@@ -166,13 +187,20 @@ fn on_event(cx: &mut Cx, event: &Event) {
         }
     }
     match event {
-        Event::KeyDown(key)
+        Event::MouseDown(_) | Event::TouchUpdate(_) => {
+            cx.get_global::<TabFilter>().keyboard_modality = false;
+        }
+        Event::KeyDown(key) => {
+            if !key.modifiers.control && !key.modifiers.logo {
+                cx.get_global::<TabFilter>().keyboard_modality = true;
+            }
             if key.key_code == KeyCode::Tab
                 && !key.modifiers.control
                 && !key.modifiers.logo
-                && !key.modifiers.alt =>
-        {
-            mask_unavailable(cx)
+                && !key.modifiers.alt
+            {
+                mask_unavailable(cx);
+            }
         }
         Event::Draw(_) => release_disabled_focus(cx),
         _ => {}

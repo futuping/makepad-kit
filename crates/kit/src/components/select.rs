@@ -110,8 +110,15 @@ script_mod! {
                 let inside = clamp(0.5 - (dist + 1.0) * aa, 0.0, 1.0)
                 let halo = clamp(0.5 - (dist - 3.0) * aa, 0.0, 1.0) - outside
 
-                let active_focus = max(self.focus, self.expanded)
-                let fill = mix(self.bg_color, self.disabled_bg, self.disabled)
+                // Official shadcn/ui Base SelectTrigger: `focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50`
+                // and `dark:bg-input/30 dark:hover:bg-input/50`.
+                let active_focus = self.focus
+                let hover_bg = mix(
+                    self.bg_color,
+                    vec4(1.0, 1.0, 1.0, 0.075),
+                    self.hover * step(0.01, self.bg_color.a) * (1.0 - self.disabled)
+                )
+                let fill = mix(hover_bg, self.disabled_bg, self.disabled)
                 let stroke = mix(
                     mix(self.stroke_color, self.focus_stroke, active_focus),
                     self.invalid_stroke,
@@ -167,6 +174,8 @@ pub struct DrawKitSelect {
     draw_super: DrawQuad,
     #[live(10.0)]
     radius: f32,
+    #[live]
+    hover: f32,
     #[live]
     focus: f32,
     #[live]
@@ -230,6 +239,10 @@ pub struct KitSelect {
     runtime_controlled: bool,
     #[rust]
     hovered: bool,
+    #[rust]
+    pointer_focus_pending: bool,
+    #[rust]
+    focus_visible: bool,
     #[rust]
     active_options: Vec<SelectOption>,
     #[rust]
@@ -378,7 +391,7 @@ impl KitSelect {
                 cx,
                 self.uid,
                 self.area,
-                self.area.rect(cx),
+                KitHost::resolved_area_rect(cx, self.area),
                 &self.active_options,
                 &self.active_selected_id,
             );
@@ -429,7 +442,7 @@ impl KitSelect {
                     cx,
                     self.uid,
                     self.area,
-                    self.area.rect(cx),
+                    KitHost::resolved_area_rect(cx, self.area),
                     &self.active_options,
                     &self.active_selected_id,
                 );
@@ -458,13 +471,15 @@ impl KitSelect {
             .get_or_insert_with(|| Rc::new(Cell::new(true)))
             .clone();
         owner_alive.set(self.visible && self.enabled);
+        let anchor_rect =
+            KitHost::resolved_area_rect(cx, self.area).unwrap_or_else(|| self.area.rect(cx));
         KitHost::open_select_menu(
             cx,
             SelectMenuRequest {
                 owner_uid: self.uid,
                 owner_alive: Some(Rc::downgrade(&owner_alive)),
                 trigger_area: self.area,
-                anchor_rect: self.area.rect(cx),
+                anchor_rect,
                 options: self.active_options.clone(),
                 selected_id: self.active_selected_id.clone(),
                 highlighted: None,
@@ -569,7 +584,11 @@ impl Widget for KitSelect {
         }
         match action.action {
             A::FOCUS => {
+                crate::navigation::set_keyboard_modality(cx, true);
+                self.pointer_focus_pending = false;
+                self.focus_visible = true;
                 self.focus(cx);
+                self.draw_chrome.redraw(cx);
                 ActionResult::Handled
             }
             A::PRESS | A::EXPAND => {
@@ -608,7 +627,13 @@ impl Widget for KitSelect {
         }
 
         if let Event::KeyFocus(kf) = event {
-            if kf.prev == self.area || kf.focus == self.area {
+            if kf.focus == self.area {
+                let from_pointer = std::mem::take(&mut self.pointer_focus_pending);
+                self.focus_visible = !from_pointer && crate::navigation::is_keyboard_modality(cx);
+                self.draw_chrome.redraw(cx);
+            } else if kf.prev == self.area {
+                self.pointer_focus_pending = false;
+                self.focus_visible = false;
                 self.draw_chrome.redraw(cx);
             }
         }
@@ -643,13 +668,21 @@ impl Widget for KitSelect {
 
         match event.hits(cx, self.area) {
             Hit::FingerHoverIn(_) | Hit::FingerHoverOver(_) => {
-                self.hovered = true;
+                if !self.hovered {
+                    self.hovered = true;
+                    self.draw_chrome.redraw(cx);
+                }
                 cx.set_cursor(MouseCursor::Hand);
             }
             Hit::FingerHoverOut(_) => {
-                self.hovered = false;
+                if self.hovered {
+                    self.hovered = false;
+                    self.draw_chrome.redraw(cx);
+                }
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                self.pointer_focus_pending = !cx.has_key_focus(self.area);
+                self.focus_visible = false;
                 self.focus(cx);
                 if self.is_open(cx) {
                     self.close(cx);
@@ -672,8 +705,13 @@ impl Widget for KitSelect {
             tok.set(self.enabled);
         }
 
-        let focused = self.enabled && cx.has_key_focus(self.area);
+        let focused = self.enabled && self.focus_visible && cx.has_key_focus(self.area);
         let open = self.is_open(cx.cx);
+        self.draw_chrome.hover = if self.hovered && self.enabled {
+            1.0
+        } else {
+            0.0
+        };
         self.draw_chrome.focus = if focused { 1.0 } else { 0.0 };
         self.draw_chrome.expanded = if open { 1.0 } else { 0.0 };
         self.draw_chrome.disabled = if self.enabled { 0.0 } else { 1.0 };
@@ -754,12 +792,14 @@ impl Widget for KitSelect {
         }
 
         if open {
-            let anchor_rect = self.area.rect(cx.cx);
+            // Only refresh `trigger_area` + options during `draw_walk`; parent `Align`
+            // containers have not called `end_turtle()` yet, so `KitHost` resolves the
+            // final post-`end_turtle` screen rect after the frame finishes.
             KitHost::sync_select_menu_anchor(
                 cx.cx,
                 self.uid,
                 self.area,
-                anchor_rect,
+                None,
                 &self.active_options,
                 &self.active_selected_id,
             );

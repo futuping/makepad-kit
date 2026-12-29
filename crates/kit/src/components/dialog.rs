@@ -77,15 +77,17 @@ script_mod! {
 
             draw_bg +: {
                 bg_color: uniform(p.popover)
+                footer_tint: uniform(p.secondary)
                 stroke_color: uniform(p.popover_stroke)
+                footer_h: uniform(60.0)
                 vertex: fn() {
                     self.vertex_pos = self.clip_and_transform_vertex(
-                        self.rect_pos - vec2(14.0, 10.0),
-                        self.rect_size + vec2(28.0, 28.0)
+                        self.rect_pos - vec2(16.0, 12.0),
+                        self.rect_size + vec2(32.0, 32.0)
                     )
                 }
                 pixel: fn() {
-                    let q = self.pos * (self.rect_size + vec2(28.0, 28.0)) - vec2(14.0, 10.0)
+                    let q = self.pos * (self.rect_size + vec2(32.0, 32.0)) - vec2(16.0, 12.0)
                     let dpi = max(self.draw_pass.dpi_factor, 0.001)
                     let origin = self.rect_pos + self.draw_list.view_shift
                     let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
@@ -94,13 +96,25 @@ script_mod! {
                     let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
                     let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
 
-                    let ds = abs(q - vec2(0.0, 4.0) - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
+                    let ds = abs(q - vec2(0.0, 5.0) - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
                     let sdist = length(max(ds, vec2(0.0))) + min(max(ds.x, ds.y), 0.0) - r
-                    let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 12.0, 0.0, 1.0), 2.0) * 0.18
+                    let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 14.0, 0.0, 1.0), 2.0) * 0.16
 
                     let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
                     let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
-                    let card = Pal.premul(self.bg_color) * inside
+
+                    // Official shadcn/ui Base (`base-nova`) DialogFooter:
+                    // `-mx-4 -mb-4 rounded-b-xl border-t bg-muted/50 p-4`
+                    let sep_y = floor((origin.y + self.rect_size.y - self.footer_h) * dpi + 0.5) / dpi - origin.y
+                    let in_footer = clamp((q.y - (sep_y + 1.0)) * dpi + 0.5, 0.0, 1.0)
+                    let on_sep = clamp((q.y - sep_y) * dpi + 0.5, 0.0, 1.0) - in_footer
+                    let footer_rgb = mix(self.bg_color.rgb, self.footer_tint.rgb, 0.5)
+                    let interior_rgb = mix(self.bg_color.rgb, footer_rgb, in_footer)
+                    let base_face = vec4(interior_rgb, 1.0)
+                    let sep_col = Pal.premul(self.stroke_color) * on_sep
+                    let interior = sep_col + base_face * (1.0 - sep_col.a)
+
+                    let card = interior * inside
                         + Pal.premul(self.stroke_color) * (outside - inside)
                     let shadow = vec4(0.0, 0.0, 0.0, shadow_a) * (1.0 - outside)
                     return card + shadow
@@ -120,7 +134,7 @@ script_mod! {
                     width: Fill
                     height: Fit
                     flow: Down
-                    spacing: 6.0
+                    spacing: 8.0
                     title_label := mod.kit.KitLabelTitle{
                         width: Fill
                         height: Fit
@@ -140,6 +154,7 @@ script_mod! {
                 close_btn := mod.kit.KitIconButtonGhost{
                     width: 28.0
                     height: 28.0
+                    margin: Inset{top: -8.0 right: -8.0 left: 0.0 bottom: 0.0}
                     draw_bg +: {
                         border_radius: 8.0
                     }
@@ -163,6 +178,8 @@ script_mod! {
             footer := View{
                 width: Fill
                 height: Fit
+                margin: Inset{top: 0.0 bottom: -20.0 left: -20.0 right: -20.0}
+                padding: Inset{top: 14.0 bottom: 14.0 left: 20.0 right: 20.0}
                 flow: Right
                 align: Align{x: 1.0 y: 0.5}
                 spacing: #(DLG.footer_gap_px as f64)

@@ -273,10 +273,14 @@ impl KitTooltip {
 
     fn publish(&mut self, cx: &mut Cx) {
         let area = self.area();
-        if !self.visible() || self.text.is_empty() || area.is_empty() || !area.is_valid(cx) {
+        if !self.visible() || self.text.is_empty() || area.is_empty() {
             KitHost::hide_tooltip(cx, self.widget_uid());
             return;
         }
+        let Some(anchor_rect) = KitHost::resolved_area_rect(cx, area) else {
+            KitHost::hide_tooltip(cx, self.widget_uid());
+            return;
+        };
         let tok = self
             .alive_token
             .get_or_insert_with(|| Rc::new(Cell::new(true)))
@@ -290,7 +294,7 @@ impl KitTooltip {
                 owner_alive: Some(Rc::downgrade(&tok)),
                 child_weak,
                 anchor_area: area,
-                anchor_rect: area.rect(cx),
+                anchor_rect,
                 text: self.text.clone(),
                 placement: self.placement.to_model(),
             },
@@ -402,11 +406,7 @@ impl Widget for KitTooltip {
             Event::MouseMove(mm) => {
                 let over = !self.pointer_pressed
                     && !self.blocked_by_sweep_lock(cx)
-                    && area.is_valid(cx)
-                    && {
-                        let r = area.rect(cx);
-                        r.size.x > 0.0 && r.size.y > 0.0 && r.contains(mm.abs)
-                    };
+                    && KitHost::resolved_area_rect(cx, area).is_some_and(|r| r.contains(mm.abs));
                 if over != self.hovered {
                     self.hovered = over;
                     if over {
@@ -418,8 +418,7 @@ impl Widget for KitTooltip {
             }
             Event::MouseDown(md) => {
                 let over = !self.blocked_by_sweep_lock(cx)
-                    && area.is_valid(cx)
-                    && area.rect(cx).contains(md.abs);
+                    && KitHost::resolved_area_rect(cx, area).is_some_and(|r| r.contains(md.abs));
                 if over {
                     self.hovered = false;
                     self.focused = false;
@@ -479,7 +478,10 @@ impl Widget for KitTooltip {
         if step.is_done() {
             self.last_drawn_redraw = Some(cx.cx.redraw_id);
             if self.hovered || self.focused {
-                self.publish(cx.cx);
+                // Only refresh the live `Area` handle here: parent `Align` containers
+                // have not called `end_turtle()` yet, so `area.rect(cx)` is not final until
+                // the draw pass finishes. `KitHost` resolves the post-`end_turtle` rect.
+                KitHost::refresh_tooltip_area(cx.cx, self.widget_uid(), self.area());
             }
         }
         step

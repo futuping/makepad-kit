@@ -196,6 +196,10 @@ pub struct KitCheckBox {
     #[rust]
     hovered: bool,
     #[rust]
+    pointer_focus_pending: bool,
+    #[rust]
+    focus_visible: bool,
+    #[rust]
     base_label_color: Option<Vec4f>,
 }
 
@@ -327,6 +331,11 @@ impl KitCheckBox {
         !self.area.is_empty() && cx.has_key_focus(self.area)
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_focus_visible(&self) -> bool {
+        self.focus_visible
+    }
+
     pub fn focus(&self, cx: &mut Cx) {
         if self.enabled && !self.area.is_empty() {
             cx.set_key_focus_from_user(self.area);
@@ -388,6 +397,9 @@ impl Widget for KitCheckBox {
         }
         match action.action {
             A::FOCUS => {
+                crate::navigation::set_keyboard_modality(cx, true);
+                self.pointer_focus_pending = false;
+                self.focus_visible = true;
                 self.focus(cx);
                 ActionResult::Handled
             }
@@ -403,12 +415,16 @@ impl Widget for KitCheckBox {
         if !self.visible {
             return;
         }
-        if matches!(
-            event,
-            Event::KeyFocus(kf)
-                if !self.area.is_empty() && (kf.prev == self.area || kf.focus == self.area)
-        ) {
-            self.area.redraw(cx);
+        if let Event::KeyFocus(kf) = event {
+            if !self.area.is_empty() && kf.focus == self.area {
+                let from_pointer = std::mem::take(&mut self.pointer_focus_pending);
+                self.focus_visible = !from_pointer && crate::navigation::is_keyboard_modality(cx);
+                self.area.redraw(cx);
+            } else if !self.area.is_empty() && kf.prev == self.area {
+                self.pointer_focus_pending = false;
+                self.focus_visible = false;
+                self.area.redraw(cx);
+            }
         }
         if !self.enabled {
             self.pressed = false;
@@ -433,6 +449,8 @@ impl Widget for KitCheckBox {
                 let was_pressed = self.pressed;
                 self.pressed = false;
                 if was_pressed && !fe.cancelled && fe.is_over {
+                    self.pointer_focus_pending = !cx.has_key_focus(self.area);
+                    self.focus_visible = false;
                     cx.set_key_focus_from_user(self.area);
                     self.trigger_toggle(cx);
                 }
@@ -457,7 +475,7 @@ impl Widget for KitCheckBox {
         self.seeded = true;
         self.draw_box.checked = if self.state.is_checked() { 1.0 } else { 0.0 };
         self.draw_box.mixed = if self.state.is_mixed() { 1.0 } else { 0.0 };
-        self.draw_box.focus = if self.focused(cx.cx.cx) && self.enabled {
+        self.draw_box.focus = if self.focus_visible && self.focused(cx.cx.cx) && self.enabled {
             1.0
         } else {
             0.0

@@ -307,7 +307,12 @@ script_mod! {
 
         ShowcaseFigure{
             PreviewStage{
-                spacing: 12
+                spacing: 10
+                KitTooltip{
+                    text: "Placed left of anchor; flips right near edge"
+                    placement: KitTooltipSide.Left
+                    tip_left_btn := KitButtonOutline{ text: "Left" }
+                }
                 KitTooltip{
                     text: "Revealed on hover or keyboard focus"
                     placement: KitTooltipSide.Top

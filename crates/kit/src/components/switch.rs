@@ -190,6 +190,18 @@ pub struct KitSwitch {
     #[rust]
     hovered: bool,
     #[rust]
+    pointer_focus_pending: bool,
+    #[rust]
+    focus_visible: bool,
+    #[rust]
+    anim_next_frame: NextFrame,
+    #[rust]
+    anim_start: Option<f64>,
+    #[rust]
+    anim_from: f32,
+    #[rust]
+    anim_t: Option<f32>,
+    #[rust]
     drag: Option<ThumbDrag>,
     #[rust]
     base_label_color: Option<Vec4f>,
@@ -213,16 +225,19 @@ impl ScriptHook for KitSwitch {
             self.runtime_enabled = self.enabled;
             self.runtime_invalid = self.invalid;
             self.runtime_controlled = self.controlled;
+            self.anim_t = Some(if self.active_value { 1.0 } else { 0.0 });
         } else if apply.is_reload() {
             self.checked = self.active_value;
             self.enabled = self.runtime_enabled;
             self.invalid = self.runtime_invalid;
             self.controlled = self.runtime_controlled;
+            self.anim_t = Some(if self.active_value { 1.0 } else { 0.0 });
         } else {
             self.checked = self.active_value;
             self.runtime_enabled = self.enabled;
             self.runtime_invalid = self.invalid;
             self.runtime_controlled = self.controlled;
+            self.anim_t = Some(if self.active_value { 1.0 } else { 0.0 });
         }
         if !self.enabled {
             vm.with_cx_mut(|cx| {
@@ -269,9 +284,15 @@ impl KitSwitch {
     /// Programmatically set `checked` without emitting a `Change` action.
     pub fn set_checked(&mut self, cx: &mut Cx, checked: bool) {
         self.seeded = true;
+        let prev = self.active_value;
         self.active_value = checked;
         self.checked = checked;
         self.drag = None;
+        if prev != checked {
+            self.start_thumb_anim(cx, if prev { 1.0 } else { 0.0 });
+        } else {
+            self.anim_t = Some(if checked { 1.0 } else { 0.0 });
+        }
         self.area.redraw(cx);
     }
 
@@ -303,11 +324,33 @@ impl KitSwitch {
         (self.track_width - self.track_height).max(1.0)
     }
 
+    fn start_thumb_anim(&mut self, cx: &mut Cx, from_t: f32) {
+        let target = if self.active_value { 1.0 } else { 0.0 };
+        if (from_t - target).abs() < 0.01 {
+            self.anim_t = Some(target);
+            self.anim_start = None;
+            return;
+        }
+        // Step 35% toward target immediately on frame 0 (`cubic-bezier(0.4, 0, 0.2, 1)` feel)
+        // and finish over 0.14s (`duration-150`).
+        self.anim_from = from_t;
+        self.anim_t = Some(from_t + (target - from_t) * 0.35);
+        self.anim_start = None;
+        self.anim_next_frame = cx.new_next_frame();
+    }
+
     fn request_checked(&mut self, cx: &mut Cx, next: bool) {
-        self.drag = None;
+        let from_t = self
+            .drag
+            .take()
+            .filter(|d| d.moved)
+            .map(|d| d.pos_t)
+            .or(self.anim_t)
+            .unwrap_or(if self.active_value { 1.0 } else { 0.0 });
         if !self.controlled {
             self.active_value = next;
             self.checked = next;
+            self.start_thumb_anim(cx, from_t);
         }
         self.area.redraw(cx);
         cx.widget_action(self.uid, CheckBoxAction::Change(next));
@@ -356,6 +399,9 @@ impl Widget for KitSwitch {
         }
         match action.action {
             A::FOCUS => {
+                crate::navigation::set_keyboard_modality(cx, true);
+                self.pointer_focus_pending = false;
+                self.focus_visible = true;
                 self.focus(cx);
                 ActionResult::Handled
             }
@@ -372,12 +418,47 @@ impl Widget for KitSwitch {
         if !self.visible {
             return;
         }
-        if matches!(
-            event,
-            Event::KeyFocus(kf)
-                if !self.area.is_empty() && (kf.prev == self.area || kf.focus == self.area)
-        ) {
-            self.area.redraw(cx);
+        if let Some(nf) = self.anim_next_frame.is_event(event) {
+            let target = if self.active_value { 1.0 } else { 0.0 };
+            let cur = self.anim_t.unwrap_or(target);
+            if (cur - target).abs() > 0.001 {
+                let next_t = match self.anim_start {
+                    None => {
+                        self.anim_start = Some(nf.time);
+                        self.anim_from + (target - self.anim_from) * 0.58
+                    }
+                    Some(t0) => {
+                        let dt = nf.time - t0;
+                        if dt <= 0.0001 || dt >= 0.14 {
+                            target
+                        } else {
+                            let p = (dt / 0.14).clamp(0.0, 1.0) as f32;
+                            let ease = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p);
+                            self.anim_from + (target - self.anim_from) * (0.35 + 0.65 * ease)
+                        }
+                    }
+                };
+                self.anim_t = Some(next_t);
+                self.area.redraw(cx);
+                if (next_t - target).abs() > 0.001 {
+                    self.anim_next_frame = cx.new_next_frame();
+                } else {
+                    self.anim_t = Some(target);
+                    self.anim_start = None;
+                }
+            }
+        }
+
+        if let Event::KeyFocus(kf) = event {
+            if !self.area.is_empty() && kf.focus == self.area {
+                let from_pointer = std::mem::take(&mut self.pointer_focus_pending);
+                self.focus_visible = !from_pointer && crate::navigation::is_keyboard_modality(cx);
+                self.area.redraw(cx);
+            } else if !self.area.is_empty() && kf.prev == self.area {
+                self.pointer_focus_pending = false;
+                self.focus_visible = false;
+                self.area.redraw(cx);
+            }
         }
         if !self.enabled {
             self.drag = None;
@@ -427,6 +508,8 @@ impl Widget for KitSwitch {
                     return;
                 }
                 if fe.is_over || drag.moved {
+                    self.pointer_focus_pending = !cx.has_key_focus(self.area);
+                    self.focus_visible = false;
                     cx.set_key_focus_from_user(self.area);
                 }
                 if drag.moved {
@@ -465,15 +548,11 @@ impl Widget for KitSwitch {
         self.seeded = true;
         self.draw_track.knob_t = match self.drag {
             Some(drag) if drag.moved => drag.pos_t,
-            _ => {
-                if self.active_value {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
+            _ => self
+                .anim_t
+                .unwrap_or(if self.active_value { 1.0 } else { 0.0 }),
         };
-        self.draw_track.focus = if self.focused(cx.cx.cx) && self.enabled {
+        self.draw_track.focus = if self.focus_visible && self.focused(cx.cx.cx) && self.enabled {
             1.0
         } else {
             0.0

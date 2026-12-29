@@ -131,6 +131,37 @@ pub(crate) fn pass_id_for_area(cx: &Cx, area: Area) -> Option<DrawPassId> {
     cx.draw_lists.checked_index(list_id)?.draw_pass_id
 }
 
+/// Resolves the live post-layout screen `Rect` of `area` (including any enclosing
+/// `DrawList` `view_shift` from scrolling/clipping), or `None` if `area` has not been
+/// drawn on its draw list's current `redraw_id` or has zero area.
+pub(crate) fn resolved_area_rect(cx: &Cx, area: Area) -> Option<Rect> {
+    if !area.is_valid(cx) {
+        return None;
+    }
+    let rect = match area {
+        Area::Instance(_) => area.rect_union(cx),
+        Area::Rect(ra) => {
+            let mut r = area.rect(cx);
+            if let Some(dl) = cx.draw_lists.checked_index(ra.draw_list_id) {
+                if dl.draw_list_has_clip {
+                    let u = &dl.draw_list_uniforms;
+                    r = r.translate(dvec2(u.view_shift.x as f64, u.view_shift.y as f64));
+                }
+            }
+            r
+        }
+        Area::Empty => Rect::default(),
+    };
+    (rect.size.x > 0.0 && rect.size.y > 0.0).then_some(rect)
+}
+
+fn rects_differ(a: Rect, b: Rect) -> bool {
+    (a.pos.x - b.pos.x).abs() > 0.05
+        || (a.pos.y - b.pos.y).abs() > 0.05
+        || (a.size.x - b.size.x).abs() > 0.05
+        || (a.size.y - b.size.y).abs() > 0.05
+}
+
 /// Refreshes `area` to the current `redraw_id` of its draw list if still live.
 pub(crate) fn refresh_area_after_redraws(cx: &Cx, area: Area) -> Area {
     match area {
@@ -239,18 +270,19 @@ script_mod! {
 
         draw_menu_surface +: {
             radius: #(SELECT_MD.popup_radius_px as f32)
+            open_t: 1.0
             bg_color: uniform(p.popover)
             stroke_color: uniform(p.popover_stroke)
 
             vertex: fn() {
                 self.vertex_pos = self.clip_and_transform_vertex(
-                    self.rect_pos - vec2(8.0, 6.0),
-                    self.rect_size + vec2(16.0, 16.0)
+                    self.rect_pos - vec2(10.0, 8.0),
+                    self.rect_size + vec2(20.0, 20.0)
                 )
             }
 
             pixel: fn() {
-                let q = self.pos * (self.rect_size + vec2(16.0, 16.0)) - vec2(8.0, 6.0)
+                let q = self.pos * (self.rect_size + vec2(20.0, 20.0)) - vec2(10.0, 8.0)
                 let dpi = max(self.draw_pass.dpi_factor, 0.001)
                 let origin = self.rect_pos + self.draw_list.view_shift
                 let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
@@ -260,14 +292,20 @@ script_mod! {
                 let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
                 let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
 
-                let ds = abs(q - vec2(0.0, 2.0) - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
-                let sdist = length(max(ds, vec2(0.0))) + min(max(ds.x, ds.y), 0.0) - r
-                let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 7.0, 0.0, 1.0), 2.0) * 0.12
+                // Tailwind `shadow-md` (`0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)`)
+                let ds1 = abs(q - vec2(0.0, 3.0) - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
+                let sdist1 = length(max(ds1, vec2(0.0))) + min(max(ds1.x, ds1.y), 0.0) - r
+                let ds2 = abs(q - vec2(0.0, 1.5) - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
+                let sdist2 = length(max(ds2, vec2(0.0))) + min(max(ds2.x, ds2.y), 0.0) - r
+                let shadow_a = (
+                    pow(clamp(1.0 - max(sdist1, 0.0) / 8.0, 0.0, 1.0), 2.0) * 0.10
+                    + pow(clamp(1.0 - max(sdist2, 0.0) / 4.0, 0.0, 1.0), 2.0) * 0.06
+                ) * self.open_t
 
                 let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
                 let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
-                let card = Pal.premul(self.bg_color) * inside
-                    + Pal.premul(self.stroke_color) * (outside - inside)
+                let card = (Pal.premul(self.bg_color) * inside
+                    + Pal.premul(self.stroke_color) * (outside - inside)) * self.open_t
                 let shadow = vec4(0.0, 0.0, 0.0, shadow_a) * (1.0 - outside)
                 return card + shadow
             }
@@ -275,6 +313,7 @@ script_mod! {
 
         draw_menu_item +: {
             radius: #(SELECT_MD.item_radius_px as f32)
+            open_t: 1.0
             hover_color: uniform(p.popover_hover)
             check_color: uniform(p.foreground)
 
@@ -283,16 +322,16 @@ script_mod! {
                 let s = Sdf2d.viewport(px)
                 if self.highlighted > 0.5 {
                     s.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, self.radius)
-                    s.fill(self.hover_color)
+                    s.fill(vec4(self.hover_color.rgb, self.hover_color.a * self.open_t))
                 }
                 if self.selected > 0.5 {
-                    let cx = self.rect_size.x - 14.0
+                    let cx = self.rect_size.x - 16.0
                     let cy = self.rect_size.y * 0.5
-                    s.move_to(cx - 4.5, cy + 0.2)
-                    s.line_to(cx - 1.4, cy + 3.3)
-                    s.line_to(cx + 4.6, cy - 3.2)
-                    let dim = 1.0 - 0.5 * self.disabled
-                    s.stroke(vec4(self.check_color.rgb, self.check_color.a * dim), 1.65)
+                    s.move_to(cx - 4.2, cy + 0.2)
+                    s.line_to(cx - 1.3, cy + 3.1)
+                    s.line_to(cx + 4.4, cy - 3.0)
+                    let dim = (1.0 - 0.5 * self.disabled) * self.open_t
+                    s.stroke(vec4(self.check_color.rgb, self.check_color.a * dim), 1.55)
                 }
                 return s.result
             }
@@ -312,19 +351,47 @@ script_mod! {
 
         draw_tip_surface +: {
             radius: #(TIP_MD.radius_px as f32)
+            side: 0.0
+            arrow_offset: 24.0
+            open_t: 1.0
             bg_color: uniform(p.tooltip_bg)
 
+            vertex: fn() {
+                self.vertex_pos = self.clip_and_transform_vertex(
+                    self.rect_pos - vec2(6.0, 6.0),
+                    self.rect_size + vec2(12.0, 12.0)
+                )
+            }
+
             pixel: fn() {
-                let q = self.pos * self.rect_size
+                let q = self.pos * (self.rect_size + vec2(12.0, 12.0)) - vec2(6.0, 6.0)
                 let dpi = max(self.draw_pass.dpi_factor, 0.001)
                 let origin = self.rect_pos + self.draw_list.view_shift
                 let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
                 let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
                 let r = min(self.radius, min(hi.x - lo.x, hi.y - lo.y) * 0.5)
                 let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
-                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
+                let dist_box = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
+
+                // Official shadcn/ui Base Tooltip 45°-rotated `rounded-[2px]` diamond arrow.
+                let ax = clamp(self.arrow_offset, lo.x + 11.0, max(lo.x + 11.0, hi.x - 11.0))
+                let ay = clamp(self.arrow_offset, lo.y + 9.0, max(lo.y + 9.0, hi.y - 9.0))
+                var ac = vec2(ax, hi.y - 0.6)
+                if self.side > 2.5 {
+                    ac = vec2(lo.x + 0.6, ay)
+                } else if self.side > 1.5 {
+                    ac = vec2(hi.x - 0.6, ay)
+                } else if self.side > 0.5 {
+                    ac = vec2(ax, lo.y + 0.6)
+                }
+                let p = q - ac
+                let rp = vec2((p.x - p.y) * 0.70710678, (p.x + p.y) * 0.70710678)
+                let da = abs(rp) - vec2(2.35)
+                let dist_arrow = length(max(da, vec2(0.0))) + min(max(da.x, da.y), 0.0) - 1.35
+
+                let dist = min(dist_box, dist_arrow)
                 let cov = clamp(0.5 - dist * dpi, 0.0, 1.0)
-                return Pal.premul(self.bg_color) * cov
+                return Pal.premul(self.bg_color) * (cov * self.open_t)
             }
         }
 
@@ -346,6 +413,8 @@ pub struct DrawKitPopupSurface {
     draw_super: DrawQuad,
     #[live(10.0)]
     radius: f32,
+    #[live(1.0)]
+    open_t: f32,
 }
 
 #[derive(Script, ScriptHook)]
@@ -355,6 +424,8 @@ pub struct DrawKitMenuItem {
     draw_super: DrawQuad,
     #[live(8.0)]
     radius: f32,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     highlighted: f32,
     #[live]
@@ -370,6 +441,12 @@ pub struct DrawKitTooltipBubble {
     draw_super: DrawQuad,
     #[live(8.0)]
     radius: f32,
+    #[live]
+    side: f32,
+    #[live(24.0)]
+    arrow_offset: f32,
+    #[live(1.0)]
+    open_t: f32,
 }
 
 #[derive(Script, Widget)]
@@ -425,6 +502,26 @@ pub struct KitHost {
     drawn_tooltip: Option<DrawnTooltip>,
     #[rust]
     base_item_ink: Option<Vec4f>,
+    #[rust]
+    base_tip_ink: Option<Vec4f>,
+    #[rust]
+    anchor_sync_next_frame: NextFrame,
+    #[rust]
+    menu_anim_next_frame: NextFrame,
+    #[rust]
+    menu_anim_key: Option<WidgetUid>,
+    #[rust]
+    menu_anim_start: Option<f64>,
+    #[rust]
+    menu_anim_t: f32,
+    #[rust]
+    tip_anim_next_frame: NextFrame,
+    #[rust]
+    tip_anim_key: Option<(WidgetUid, String)>,
+    #[rust]
+    tip_anim_start: Option<f64>,
+    #[rust]
+    tip_anim_t: f32,
 }
 
 impl ScriptHook for KitHost {
@@ -447,6 +544,7 @@ impl ScriptHook for KitHost {
         }
         self.walk = Walk::empty();
         self.base_item_ink = Some(self.draw_item_text.color);
+        self.base_tip_ink = Some(self.draw_tip_text.color);
         let cx = vm.cx_mut();
         let _ = ensure_bus(cx);
         self.redraw_layers(cx);
@@ -460,6 +558,10 @@ impl Drop for KitHost {
 }
 
 impl KitHost {
+    pub(crate) fn resolved_area_rect(cx: &Cx, area: Area) -> Option<Rect> {
+        resolved_area_rect(cx, area)
+    }
+
     pub fn is_active_host(&self) -> bool {
         self.is_active
     }
@@ -510,7 +612,7 @@ impl KitHost {
         cx: &mut Cx,
         owner_uid: WidgetUid,
         trigger_area: Area,
-        anchor_rect: Rect,
+        anchor_rect: Option<Rect>,
         options: &[SelectOption],
         selected_id: &str,
     ) {
@@ -526,7 +628,9 @@ impl KitHost {
             .and_then(|idx| open.options.get(idx))
             .map(|o| o.id.clone());
         open.trigger_area = trigger_area;
-        open.anchor_rect = anchor_rect;
+        if let Some(rect) = anchor_rect.filter(|r| r.size.x > 0.0 && r.size.y > 0.0) {
+            open.anchor_rect = rect;
+        }
         open.options = options.to_vec();
         open.selected_id.clear();
         open.selected_id.push_str(selected_id);
@@ -538,6 +642,18 @@ impl KitHost {
                     .position(|o| o.enabled && o.id == selected_id)
             })
             .or_else(|| options.iter().position(|o| o.enabled));
+    }
+
+    pub(crate) fn refresh_tooltip_area(cx: &mut Cx, owner_uid: WidgetUid, anchor_area: Area) {
+        let bus = ensure_bus(cx);
+        let Some(pid) = bus.find_tooltip_pass(owner_uid) else {
+            return;
+        };
+        if let Some(cur) = bus.state_mut(pid).active_tooltip.as_mut() {
+            if cur.owner_uid == owner_uid {
+                cur.anchor_area = anchor_area;
+            }
+        }
     }
 
     pub(crate) fn close_select_menu(
@@ -1137,6 +1253,101 @@ impl Widget for KitHost {
         }
         let pass_id = self.last_pass_id;
 
+        if self.anchor_sync_next_frame.is_event(event).is_some() {
+            let mut needs_redraw = false;
+            let menu_check = ensure_bus(cx).state_mut(pass_id).open_menu.clone();
+            if let Some(m) = menu_check {
+                if !self.is_menu_owner_alive(cx, &m) {
+                    let st = ensure_bus(cx).state_mut(pass_id);
+                    st.open_menu = None;
+                    st.menu_cancel_scope = None;
+                    needs_redraw = true;
+                } else if let Some(live_rect) = Self::resolved_area_rect(cx, m.trigger_area) {
+                    let moved = rects_differ(live_rect, m.anchor_rect);
+                    if let Some(cur) = ensure_bus(cx).state_mut(pass_id).open_menu.as_mut() {
+                        cur.anchor_rect = live_rect;
+                    }
+                    if moved {
+                        needs_redraw = true;
+                    }
+                }
+            }
+            let tip_check = ensure_bus(cx).state_mut(pass_id).active_tooltip.clone();
+            if let Some(t) = tip_check {
+                if !self.is_tooltip_owner_alive(cx, &t) {
+                    ensure_bus(cx).state_mut(pass_id).active_tooltip = None;
+                    needs_redraw = true;
+                } else if let Some(live_rect) = Self::resolved_area_rect(cx, t.anchor_area) {
+                    let moved = rects_differ(live_rect, t.anchor_rect);
+                    if let Some(cur) = ensure_bus(cx).state_mut(pass_id).active_tooltip.as_mut() {
+                        cur.anchor_rect = live_rect;
+                    }
+                    if moved {
+                        needs_redraw = true;
+                    }
+                }
+            }
+            if needs_redraw {
+                cx.redraw_all();
+            }
+        }
+
+        if let Some(nf) = self.menu_anim_next_frame.is_event(event) {
+            if self.menu_anim_key.is_some() && self.menu_anim_t < 1.0 {
+                let next_t = match self.menu_anim_start {
+                    None => {
+                        self.menu_anim_start = Some(nf.time);
+                        0.68
+                    }
+                    Some(t0) => {
+                        let dt = nf.time - t0;
+                        if dt <= 0.0001 || dt >= 0.10 {
+                            1.0
+                        } else {
+                            let p = (dt / 0.10).clamp(0.0, 1.0) as f32;
+                            let ease = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p);
+                            0.50 + 0.50 * ease
+                        }
+                    }
+                };
+                self.menu_anim_t = next_t;
+                self.redraw_layers(cx);
+                if self.menu_anim_t < 0.999 {
+                    self.menu_anim_next_frame = cx.new_next_frame();
+                } else {
+                    self.menu_anim_t = 1.0;
+                }
+            }
+        }
+
+        if let Some(nf) = self.tip_anim_next_frame.is_event(event) {
+            if self.tip_anim_key.is_some() && self.tip_anim_t < 1.0 {
+                let next_t = match self.tip_anim_start {
+                    None => {
+                        self.tip_anim_start = Some(nf.time);
+                        0.68
+                    }
+                    Some(t0) => {
+                        let dt = nf.time - t0;
+                        if dt <= 0.0001 || dt >= 0.10 {
+                            1.0
+                        } else {
+                            let p = (dt / 0.10).clamp(0.0, 1.0) as f32;
+                            let ease = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p);
+                            0.50 + 0.50 * ease
+                        }
+                    }
+                };
+                self.tip_anim_t = next_t;
+                self.redraw_layers(cx);
+                if self.tip_anim_t < 0.999 {
+                    self.tip_anim_next_frame = cx.new_next_frame();
+                } else {
+                    self.tip_anim_t = 1.0;
+                }
+            }
+        }
+
         // Reset transient gesture guards cleanly across key/pointer/focus boundaries.
         match event {
             Event::WindowLostFocus(_) | Event::Pause | Event::Background => {
@@ -1575,11 +1786,27 @@ impl Widget for KitHost {
                     pos: dvec2(4.0, 4.0),
                     size: dvec2((pass_size.x - 8.0).max(1.0), (pass_size.y - 8.0).max(1.0)),
                 };
-                let anchor = if open.trigger_area.is_valid(cx.cx) {
-                    open.trigger_area.rect(cx.cx)
-                } else {
-                    open.anchor_rect
-                };
+                let anchor =
+                    if let Some(live_rect) = Self::resolved_area_rect(cx.cx, open.trigger_area) {
+                        if let Some(cur) = ensure_bus(cx.cx).state_mut(pass_id).open_menu.as_mut() {
+                            cur.anchor_rect = live_rect;
+                        }
+                        live_rect
+                    } else {
+                        if !open.trigger_area.is_empty() {
+                            self.anchor_sync_next_frame = cx.new_next_frame();
+                        }
+                        open.anchor_rect
+                    };
+                if self.menu_anim_key != Some(open.owner_uid) {
+                    self.menu_anim_key = Some(open.owner_uid);
+                    self.menu_anim_start = None;
+                    self.menu_anim_t = 0.50;
+                    self.menu_anim_next_frame = cx.new_next_frame();
+                }
+                let menu_open_t = self.menu_anim_t.clamp(0.0, 1.0);
+                let menu_slide_y = (1.0 - menu_open_t) as f64 * -2.0;
+
                 let placed = place_overlay(&PlaceRequest {
                     anchor,
                     size: dvec2(content_w, content_h),
@@ -1588,8 +1815,13 @@ impl Widget for KitHost {
                     placement: Placement::BOTTOM_START,
                     match_anchor_width: true,
                 });
+                let visual_menu_rect = Rect {
+                    pos: dvec2(placed.rect.pos.x, placed.rect.pos.y + menu_slide_y),
+                    size: placed.rect.size,
+                };
 
-                self.draw_menu_surface.draw_abs(cx, placed.rect);
+                self.draw_menu_surface.open_t = menu_open_t;
+                self.draw_menu_surface.draw_abs(cx, visual_menu_rect);
 
                 let inner_rect = Rect {
                     pos: dvec2(placed.rect.pos.x + pad, placed.rect.pos.y + pad),
@@ -1597,6 +1829,10 @@ impl Widget for KitHost {
                         (placed.rect.size.x - 2.0 * pad).max(1.0),
                         (placed.rect.size.y - 2.0 * pad).max(1.0),
                     ),
+                };
+                let visual_inner_rect = Rect {
+                    pos: dvec2(inner_rect.pos.x, inner_rect.pos.y + menu_slide_y),
+                    size: inner_rect.size,
                 };
                 let max_scroll_y = (total_rows_h - inner_rect.size.y).max(0.0);
                 // Keep initial selection/highlight scrolled into view on first open.
@@ -1617,7 +1853,8 @@ impl Widget for KitHost {
 
                 // Clip all option rows strictly inside `inner_rect`.
                 cx.begin_turtle(
-                    Walk::fixed(inner_rect.size.x, inner_rect.size.y).with_abs_pos(inner_rect.pos),
+                    Walk::fixed(visual_inner_rect.size.x, visual_inner_rect.size.y)
+                        .with_abs_pos(visual_inner_rect.pos),
                     Layout {
                         clip_x: true,
                         clip_y: true,
@@ -1629,16 +1866,21 @@ impl Widget for KitHost {
                 let mut rows = Vec::with_capacity(open.options.len());
                 for (i, opt) in open.options.iter().enumerate() {
                     let row_y = inner_rect.pos.y + i as f64 * item_h - clamped_scroll;
-                    let raw_row_rect = Rect {
+                    let logical_row_rect = Rect {
                         pos: dvec2(inner_rect.pos.x, row_y),
                         size: dvec2(inner_rect.size.x, item_h),
                     };
-                    let clipped_row = intersect_rect(raw_row_rect, inner_rect);
+                    let clipped_row = intersect_rect(logical_row_rect, inner_rect);
                     rows.push(clipped_row);
                     if clipped_row.is_none() {
                         continue;
                     }
+                    let raw_row_rect = Rect {
+                        pos: dvec2(visual_inner_rect.pos.x, row_y + menu_slide_y),
+                        size: dvec2(visual_inner_rect.size.x, item_h),
+                    };
 
+                    self.draw_menu_item.open_t = menu_open_t;
                     self.draw_menu_item.highlighted = if opt.enabled && open.highlighted == Some(i)
                     {
                         1.0
@@ -1650,7 +1892,7 @@ impl Widget for KitHost {
                     self.draw_menu_item.disabled = if opt.enabled { 0.0 } else { 1.0 };
                     self.draw_menu_item.draw_abs(cx, raw_row_rect);
 
-                    let alpha_scale = if opt.enabled { 1.0 } else { 0.5 };
+                    let alpha_scale = (if opt.enabled { 1.0 } else { 0.5 }) * menu_open_t;
                     self.draw_item_text.color = Vec4f {
                         x: base_ink.x,
                         y: base_ink.y,
@@ -1699,9 +1941,14 @@ impl Widget for KitHost {
                     selected_id: open.selected_id,
                     max_scroll_y,
                 });
-            } else if self.swallow_pointer_until_up {
-                self.draw_menu_backdrop
-                    .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+            } else {
+                self.menu_anim_key = None;
+                self.menu_anim_start = None;
+                self.menu_anim_t = 1.0;
+                if self.swallow_pointer_until_up {
+                    self.draw_menu_backdrop
+                        .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+                }
             }
 
             Self::end_layer_list(&mut menu_list, cx);
@@ -1728,12 +1975,30 @@ impl Widget for KitHost {
             Self::begin_layer_list(&mut tip_list, cx, pass_size);
 
             if let Some(tip) = tip_req {
-                let anchor = if tip.anchor_area.is_valid(cx.cx) {
-                    tip.anchor_area.rect(cx.cx)
+                let anchor = if let Some(live_rect) =
+                    Self::resolved_area_rect(cx.cx, tip.anchor_area)
+                {
+                    if let Some(cur) = ensure_bus(cx.cx).state_mut(pass_id).active_tooltip.as_mut()
+                    {
+                        cur.anchor_rect = live_rect;
+                    }
+                    live_rect
                 } else {
+                    if !tip.anchor_area.is_empty() {
+                        self.anchor_sync_next_frame = cx.new_next_frame();
+                    }
                     tip.anchor_rect
                 };
                 if anchor.size.x > 0.0 && anchor.size.y > 0.0 {
+                    let tip_key = (tip.owner_uid, tip.text.clone());
+                    if self.tip_anim_key.as_ref() != Some(&tip_key) {
+                        self.tip_anim_key = Some(tip_key);
+                        self.tip_anim_start = None;
+                        self.tip_anim_t = 0.50;
+                        self.tip_anim_next_frame = cx.new_next_frame();
+                    }
+                    let tip_open_t = self.tip_anim_t.clamp(0.0, 1.0);
+
                     let pad_x = TIP_MD.pad_x_px as f64;
                     let pad_y = TIP_MD.pad_y_px as f64;
                     let max_w = TIP_MD.max_width_px as f64;
@@ -1773,10 +2038,47 @@ impl Widget for KitHost {
                     });
                     let chosen_side = Self::side_to_tooltip_placement(placed.side);
 
-                    self.draw_tip_surface.draw_abs(cx, placed.rect);
+                    let slide_px = (1.0 - tip_open_t) as f64 * 2.0;
+                    let (side_code, arrow_off, slide_vec) = match chosen_side {
+                        TooltipPlacement::Top => (
+                            0.0f32,
+                            ((anchor.pos.x + anchor.size.x * 0.5) - placed.rect.pos.x) as f32,
+                            dvec2(0.0, slide_px),
+                        ),
+                        TooltipPlacement::Bottom => (
+                            1.0f32,
+                            ((anchor.pos.x + anchor.size.x * 0.5) - placed.rect.pos.x) as f32,
+                            dvec2(0.0, -slide_px),
+                        ),
+                        TooltipPlacement::Left => (
+                            2.0f32,
+                            ((anchor.pos.y + anchor.size.y * 0.5) - placed.rect.pos.y) as f32,
+                            dvec2(slide_px, 0.0),
+                        ),
+                        TooltipPlacement::Right => (
+                            3.0f32,
+                            ((anchor.pos.y + anchor.size.y * 0.5) - placed.rect.pos.y) as f32,
+                            dvec2(-slide_px, 0.0),
+                        ),
+                    };
+                    let visual_tip_rect = Rect {
+                        pos: placed.rect.pos + slide_vec,
+                        size: placed.rect.size,
+                    };
+
+                    self.draw_tip_surface.side = side_code;
+                    self.draw_tip_surface.arrow_offset = arrow_off;
+                    self.draw_tip_surface.open_t = tip_open_t;
+                    self.draw_tip_surface.draw_abs(cx, visual_tip_rect);
+
+                    let base_tip_ink = self.base_tip_ink.unwrap_or(self.draw_tip_text.color);
+                    self.draw_tip_text.color = Vec4f {
+                        w: base_tip_ink.w * tip_open_t,
+                        ..base_tip_ink
+                    };
                     cx.begin_turtle(
-                        Walk::fixed(placed.rect.size.x, placed.rect.size.y)
-                            .with_abs_pos(placed.rect.pos),
+                        Walk::fixed(visual_tip_rect.size.x, visual_tip_rect.size.y)
+                            .with_abs_pos(visual_tip_rect.pos),
                         Layout {
                             flow: Flow::Down,
                             align: Align { x: 0.0, y: 0.5 },
@@ -1793,6 +2095,7 @@ impl Widget for KitHost {
                     );
                     self.draw_tip_text.draw_walk_laidout(cx, Walk::fit(), &laid);
                     cx.end_turtle();
+                    self.draw_tip_text.color = base_tip_ink;
 
                     self.drawn_tooltip = Some(DrawnTooltip {
                         text: tip.text,
@@ -1800,6 +2103,10 @@ impl Widget for KitHost {
                         placement: chosen_side,
                     });
                 }
+            } else {
+                self.tip_anim_key = None;
+                self.tip_anim_start = None;
+                self.tip_anim_t = 1.0;
             }
 
             Self::end_layer_list(&mut tip_list, cx);
