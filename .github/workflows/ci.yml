@@ -29,7 +29,7 @@ jobs:
       - uses: cachix/install-nix-action@v31
       - name: Validate the locked toolchain
         run: nix flake check --no-update-lock-file
-      - name: Check the workspace, Gallery and isolated consumer
+      - name: Check the workspace, Web portal and isolated consumer
         env:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
@@ -38,10 +38,11 @@ jobs:
             cargo clippy --workspace --all-targets --locked -- -D warnings
             cargo test --workspace --locked
             python3 -m unittest discover -s tests/visual
-            cargo build --locked -p makepad-kit-gallery
+            cargo build --locked -p makepad-kit-gallery --bins
 
             # Separate invocation so workspace feature unification cannot mask missing imports.
             fixture=tests/fixtures/kit-only/Cargo.toml
             cargo fmt --manifest-path "$fixture" -- --check
             cargo check --locked --all-targets --manifest-path "$fixture"
+            cargo test --locked --manifest-path "$fixture" --example navigation
           VERIFY

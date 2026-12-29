@@ -11,21 +11,21 @@ direnv exec . python3 tests/visual/compare.py --captions --strict
 direnv exec . python3 -m unittest discover -s tests/visual
 ```
 
-The first command builds the Gallery, two standalone consumer examples and a matching project-local Remote CLI. It launches three temporary hidden processes on a graphical desktop, one at a time. The two visual suites each write a pair of screenshots, semantic trees, logs and comparison.json under their own `target/scenarios` directory. The keyboard fixture checks traversal and state changes and has its own log. Pass a specific capture directory to the comparator to avoid picking the latest complete one.
+The first command builds the independent `kit-only` examples and a project-local Remote CLI. The [keyboard fixture](../fixtures/kit-only/examples/navigation/main.rs) renders the original M0 sample positions, checks activation and walks both directions through disabled controls. The [captions fixture](../fixtures/kit-only/examples/captions.rs) checks different labels in a separate layout. The runner launches hidden windows in a graphical session and saves captures, semantic trees, logs and `comparison.json` under `target/scenarios/button-*` and `target/scenarios/captions-*`. Supply a specific capture directory to the comparator to avoid picking the latest complete one. The frozen comparator retains the historical output label `Gallery` for the first dataset.
 
 The original per-rectangle limits remain in force. Each region requires ≤ 0.25 logical pixel size error, equal dominant fill, ≥ 88% exact RGB pixels and mean absolute channel error ≤ 5/255. Each suite now also requires **≥ 99% exact overall and MAE ≤ 0.1/255**. Strict mode still requires every sampled RGB triple to match. Both suites currently pass regression mode and fail strict mode.
 
-### Original Gallery baseline
+### Frozen M0 Button baseline
 
 ![Original reference](shadcn-base.png)
 
-The original PNG and [bounds](bounds.json) are byte-for-byte unchanged from [the first M0](https://github.com/futuping/makepad-kit/tree/f02b1a4/tests/visual). The offline tests pin both SHA-256 digests. The 912 × 128 CSS pixel strip uses the live example classes with labels matching the Gallery. Its light and dark rows each use the site's background and foreground. Each sample is centered in a fixed cell. From left to right the logical widths are 80, 104, 80, 72, 110, 62, 90, 92, 66, 78 and 70. Both rows are 64 high. Transitions were disabled. The first seven cells in each row match Gallery variants plus Disabled. The final four are outline sizes and excluded exactly as in the previous baseline. The extra suite below tests the filled sizes.
+The original PNG and [bounds](bounds.json) are byte-for-byte unchanged from [the first M0](https://github.com/futuping/makepad-kit/tree/f02b1a4/tests/visual). The offline tests pin both SHA-256 digests. The 912 × 128 CSS pixel strip uses the live example classes with labels matching the M0 samples. Its light and dark rows each use the site's background and foreground. Each sample is centered in a fixed cell. From left to right the logical widths are 80, 104, 80, 72, 110, 62, 90, 92, 66, 78 and 70. Both rows are 64 high. Transitions were disabled. The first seven cells in each row match the six variants plus Disabled. The final four are outline sizes and excluded exactly as in the previous baseline. The extra suite below tests the filled sizes.
 
 ### Independent consumer and new captions
 
 ![Independent caption reference](shadcn-captions.png)
 
-The [consumer](../fixtures/kit-only/examples/captions.rs) uses normal Makepad layout with no Gallery code. The browser reference uses a 704px-wide grid, four 176px columns, 64px rows and 20px left inset. The first six instances use the six Base variant classes, followed by a disabled primary button and four filled sizes. The XS and SM size recipes replace the variant's radius with the upstream 8px rule. Verify computed radius, height, font size and 500 weight before taking a fresh reference. [Eleven boxes](captions.json) per theme include multi-word captions, a ligature, an ellipsis and a fractional type size. This set helped identify and correct the XS baseline and SM sampling issues, so treat it as a second regression fixture, not a blind holdout.
+The [consumer](../fixtures/kit-only/examples/captions.rs) uses normal Makepad layout with no shared layout helper. The browser reference uses a 704px-wide grid, four 176px columns, 64px rows and 20px left inset. The first six instances use the six Base variant classes, followed by a disabled primary button and four filled sizes. The XS and SM size recipes replace the variant's radius with the upstream 8px rule. Verify computed radius, height, font size and 500 weight before taking a fresh reference. [Eleven boxes](captions.json) per theme include multi-word captions, a ligature, an ellipsis and a fractional type size. This set helped identify and correct the XS baseline and SM sampling issues, so treat it as a second regression fixture, not a blind holdout.
 
 ## Scoring
 
@@ -37,17 +37,17 @@ For diagnostics only, the center band starts 18 physical pixels from each side a
 
 | Capture | RGB exact | Mismatches | Channel MAE / 255 | Largest channel delta |
 |---|---:|---:|---:|---:|
-| Original Gallery before | 124,131 / 133,376 (93.068%) | 9,245 | 1.49630 | 142 |
-| Gallery after, light | 66,529 / 66,688 (99.762%) | 159 | 0.00215 | 1 |
-| Gallery after, dark | 66,438 / 66,688 (99.625%) | 250 | 0.00278 | 4 |
-| Gallery after, both | 132,967 / 133,376 (99.693%) | 409 | 0.00247 | 4 |
+| Original M0 before | 124,131 / 133,376 (93.068%) | 9,245 | 1.49630 | 142 |
+| M0 after, light | 66,529 / 66,688 (99.762%) | 159 | 0.00215 | 1 |
+| M0 after, dark | 66,438 / 66,688 (99.625%) | 250 | 0.00278 | 4 |
+| M0 after, both | 132,967 / 133,376 (99.693%) | 409 | 0.00247 | 4 |
 | New captions, both | 237,281 / 237,904 (99.738%) | 623 | 0.00219 | 4 |
 
 The maximum logical size error in either new suite was below 0.007px. On the original suite, 395 of the 409 remaining differences are a single digital level. 150 fall in the text band, 259 near rounded corners, zero on other edges. The largest residuals are on the inner clip of the translucent dark outline. The earlier counts were 8,686, 537 and 22 respectively. The independent suite has 221 text-band differences and 402 corner differences. These results do not guarantee exact rendering at every scale, font, background or interaction state.
 
 ## Implementation notes
 
-- Independent Gallery cells use fixed-point centering. A change in one caption's advance no longer shifts every subsequent label.
+- Independent [test cells](../fixtures/kit-only/examples/navigation/cell.rs) use fixed-point centering. A change in one caption's advance no longer shifts every subsequent label.
 - The font generator derives reusable per-glyph coverage from the original variable typeface. The Kit shader selects a quarter-device-pixel phase on the fly. [Skia's glyph key](https://github.com/google/skia/blob/main/src/core/SkGlyph.h) and [CoreText scaler](https://github.com/google/skia/blob/main/src/ports/SkScalerContext_mac_ct.cpp) explain the relevant quantization and rasterizer controls. Makepad still shapes text, draws the controls and handles actions.
 - Preserve fractional foreground values until blending. The destructive tint composites in encoded Display P3, then converts to sRGB. The matrix uses the P3 and sRGB ICC D50 colorants. Disabled controls fade a quantized text layer. The palette targets neutral surfaces.
 - The local gradient of the circle equation estimates edge coverage. The translucent outline uses a separate four-sample inner clip. Compare [Skia's analytic rounded rectangle](https://github.com/google/skia/blob/main/src/sksl/sksl_graphite_frag.sksl). Different GPU paths can round or cover these edges differently.

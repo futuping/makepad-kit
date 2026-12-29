@@ -2,40 +2,27 @@
 
 A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline, **v0.1** ships all 12 resident controls (`KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog`), the per-window `KitHost` overlay host, an end-to-end [Workspace Settings sample](tests/fixtures/kit-only/examples/settings.rs) and the [v0.1 compatibility matrix](docs/compatibility.md), with light and dark palettes aligned to [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
 
-[**Live Web Gallery**](https://futuping.github.io/makepad-kit/) · [**Live Settings Demo**](https://futuping.github.io/makepad-kit/settings.html) · [Run locally](#run-the-gallery) · [Build for Web](#build-for-the-web) · [Settings sample](tests/fixtures/kit-only/examples/settings.rs) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Compatibility](docs/compatibility.md) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
+[**Live Web Gallery**](https://futuping.github.io/makepad-kit/) · [**Live Settings Demo**](https://futuping.github.io/makepad-kit/settings.html) · [Run the portal locally](#run-the-web-portal) · [Settings sample](tests/fixtures/kit-only/examples/settings.rs) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Compatibility](docs/compatibility.md) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery-dark.png">
-  <img alt="Native Makepad Kit Gallery showing grouped components, variants, sizes and the docked script inspector" src="docs/gallery-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/portal-dark.png">
+  <img alt="Makepad Kit documentation portal showing the interactive Button preview, source and variants" src="docs/portal-light.png" width="100%">
 </picture>
 
-## Run the Gallery
+## Run the Web portal
 
-The locked Nix development shell targets Apple Silicon macOS and x86-64 Linux. Native UI tests require an active desktop session. This repository is a development preview pinned to [Makepad 15cf31c](https://github.com/makepad/makepad/tree/15cf31c3a0f67f762acf7c382b8322554b6415d3).
+The [public portal](https://futuping.github.io/makepad-kit/) is the component showcase. Explore the 12 component pages, open search with Cmd+K or Ctrl+K, switch themes and copy examples. Try validation, controlled switches and rollback in the [Workspace Settings block](https://futuping.github.io/makepad-kit/settings.html). Both entry points share [one WebGL2 shell](apps/gallery/src/web_shell/mod.rs).
+
+For a local preview, use the locked Nix development shell on Apple Silicon macOS or x86-64 Linux. The project pins [Makepad 15cf31c](https://github.com/makepad/makepad/tree/15cf31c3a0f67f762acf7c382b8322554b6415d3).
 
 ```sh
 git clone https://github.com/futuping/makepad-kit.git
 cd makepad-kit
-nix develop --command cargo run --locked -p makepad-kit-gallery
+nix develop --no-update-lock-file --command ./scripts/build-web
+nix develop --no-update-lock-file --command python3 -m http.server 8080 --bind 127.0.0.1 --directory target/web-dist
 ```
 
-With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `direnv exec . cargo run --locked`. Scroll through the **Foundation & Actions**, **Layout & Containers**, **Inputs & Forms** and **Overlays & Menus** groups, interact with any control, tooltip or modal dialog, or step with **Next story** to inspect all 68 stable Story IDs and copyable Makepad script snippets. Try Tab, Shift+Tab, Space, Enter, Escape, Dark / Light and Reset.
-
-## Build for the Web
-
-Try the deployed `shadcn/ui`-style WebGL2 / WebAssembly documentation & component portal directly in your browser without installing Rust or Nix:
-
-- **shadcn/ui Documentation & Component Portal** (three-column `ui.shadcn.com` shell with `⌘K` search dialog, Getting Started guides, 12 dedicated interactive component pages with numbered copyable DSL trays, Light/Dark contrast toggle & `On This Page` rail): <https://futuping.github.io/makepad-kit/>
-- **Workspace Settings Block** (deep-linked onto the end-to-end interactive `workspace-settings-01` block with validation, controlled switches, grandfathered select rollback & modal confirmation): <https://futuping.github.io/makepad-kit/settings.html>
-
-You can also run the full Web portal natively on desktop with `nix develop --command cargo run --locked -p makepad-kit-gallery --bin makepad-kit-web`. To build the static Web distribution locally under `target/web-dist` (single-threaded Wasm requiring no `COOP`/`COEP` `SharedArrayBuffer` headers, deployable to GitHub Pages or any static CDN):
-
-```sh
-nix develop --command ./scripts/build-web
-nix develop --command python3 -m http.server 8080 --directory target/web-dist
-```
-
-Pushes to `main` automatically build and deploy `target/web-dist` through [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+Open [the portal](http://127.0.0.1:8080/) or [Settings](http://127.0.0.1:8080/settings.html). With direnv, review `.envrc` and the flake, run `direnv allow .` and use `direnv exec .` for the commands. The single-threaded Wasm build needs no cross-origin isolation headers. Pushes to `main` deploy through [GitHub Pages](.github/workflows/pages.yml).
 
 ## Use the components
 
@@ -153,6 +140,7 @@ See [theme mapping](crates/kit/src/theme.rs), [component modules](crates/kit/src
 nix flake check --no-update-lock-file
 nix develop --command cargo test --workspace --locked
 nix develop --command cargo clippy --workspace --all-targets --locked -- -D warnings
+nix develop --command cargo test --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example navigation
 nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example foundation
 nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example forms
 nix develop --command cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example overlays
@@ -161,7 +149,7 @@ nix develop --command python3 -m unittest discover -s tests/visual
 nix develop --command scripts/check-ui
 ```
 
-Close interactive samples to continue. `scripts/check-ui` installs the matching Makepad Remote CLI under `target/tools` only and exercises the Gallery, full-canvas theme renders, isolated focus navigation, independent button captions, and the standalone `foundation`, `forms`, `overlays` and `settings` consumers at both `2×` and `1.25×` scaling.
+Close interactive samples to continue. The [independent fixtures](tests/fixtures/kit-only/examples) exercise the native library with only the public Kit dependency. `scripts/check-ui` requires a graphical session and installs the matching Makepad Remote CLI under `target/tools`. It checks the Button geometry, focus and activation, compares the two sets of reference captions, then covers `foundation`, `forms`, `overlays` and `settings` at both 2× and 1.25×.
 
 ## Scope and licensing
 

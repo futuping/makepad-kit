@@ -1318,9 +1318,17 @@ mod tests {
 
     #[test]
     fn portal_catalog_has_unique_pages_and_non_empty_numbered_snippets() {
-        assert_eq!(PageId::ALL.len(), 15);
-        for page in PageId::ALL {
+        assert_eq!(PageId::ALL.len(), PAGES.len());
+        for (index, page) in PageId::ALL.into_iter().enumerate() {
             let meta = page.meta();
+            assert_eq!(page.index(), index, "duplicate page {page:?}");
+            assert_eq!(meta.id, page);
+            assert_eq!(page.next().prev(), page);
+            assert!(!meta.sidebar_id.is_empty() && !meta.container_id.is_empty());
+            for earlier in &PAGES[..index] {
+                assert_ne!(earlier.sidebar_id, meta.sidebar_id);
+                assert_ne!(earlier.container_id, meta.container_id);
+            }
             assert!(!meta.title.is_empty());
             assert!(!meta.lead.is_empty());
             assert!(!meta.hero_code.is_empty());
@@ -1328,5 +1336,28 @@ mod tests {
             let (nums, body) = with_line_numbers(meta.hero_code);
             assert_eq!(nums.lines().count(), body.lines().count());
         }
+    }
+
+    #[test]
+    fn resident_controls_have_public_component_pages() {
+        for page in [
+            PageId::Label,
+            PageId::Icon,
+            PageId::Divider,
+            PageId::Button,
+            PageId::IconButton,
+            PageId::Input,
+            PageId::Checkbox,
+            PageId::Switch,
+            PageId::Field,
+            PageId::Select,
+            PageId::Tooltip,
+            PageId::Dialog,
+        ] {
+            let meta = page.meta();
+            assert_eq!(meta.id, page);
+            assert_eq!(meta.section, TopSection::Components);
+        }
+        assert_eq!(PageId::WorkspaceSettings.meta().section, TopSection::Blocks);
     }
 }

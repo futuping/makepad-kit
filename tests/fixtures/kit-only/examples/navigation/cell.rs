@@ -1,4 +1,4 @@
-//! CSS-style centering for a single example in a fixed-width Gallery cell.
+//! CSS-style centering for M0 Button reference samples in a fixed-width cell.
 //! Round the text run outwards to layout units before centering it.
 //! Keeping the same 1/64-device-pixel grid avoids platform-dependent rounding
 //! when a centered bounding box starts exactly halfway between device pixels.

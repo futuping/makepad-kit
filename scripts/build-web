@@ -515,21 +515,19 @@ def main() -> None:
     shutil.copy2(settings_wasm, staged_settings_wasm)
 
     # 2. Build shadcn/ui Documentation & Component Portal (leaves shared runtime + Web `.wasm` in `app_dir`).
-    app_dir, gallery_raw_html, _ = build_wasm_target("makepad-kit-web")
+    app_dir, portal_html, portal_wasm_name = build_wasm_target("makepad-kit-web")
 
     # 3. Assemble clean static distribution in `OUT_DIR`.
-    shutil.copytree(app_dir, OUT_DIR, dirs_exist_ok=True)
-    # Remove any leftover settings or legacy gallery `.wasm` before copying the exact staged one.
-    for extra in list(OUT_DIR.glob("makepad-kit-settings.*.wasm")) + list(
-        OUT_DIR.glob("makepad-kit-gallery.*.wasm")
-    ):
-        extra.unlink()
+    # The build cache can contain binaries from previously selected targets.
+    # Include only the two hashes referenced by this build's HTML entry points.
+    shutil.copytree(app_dir, OUT_DIR, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.wasm"))
+    shutil.copy2(app_dir / portal_wasm_name, OUT_DIR / portal_wasm_name)
     shutil.copy2(staged_settings_wasm, OUT_DIR / staged_settings_wasm.name)
     staged_settings_wasm.unlink(missing_ok=True)
 
     (OUT_DIR / "index.html").write_text(
         polish_shipped_html(
-            gallery_raw_html,
+            portal_html,
             title="Makepad Kit — shadcn/ui Base Components for Rust & WebGL2",
             description=(
                 "shadcn/ui Base aligned Rust UI documentation and interactive WebGL2 / WebAssembly "

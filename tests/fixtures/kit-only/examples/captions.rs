@@ -1,5 +1,4 @@
-//! A second, left-aligned layout for checking names and sizes outside the
-//! Gallery. These instances use Kit templates without Gallery widgets.
+//! Independent left-aligned Button samples in a second consumer.
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 

@@ -20,7 +20,6 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-run("cargo", "build", "--locked", "-p", "makepad-kit-gallery")
 if not (cli.is_file() and stamp.is_file() and stamp.read_text().strip() == upstream["rev"]):
     run("cargo", "install", "--git", upstream["git"], "--rev", upstream["rev"],
         "--bin", "makepad-remote", "--root", tool_root, "--debug", "makepad-remote")
@@ -28,11 +27,9 @@ if not (cli.is_file() and stamp.is_file() and stamp.read_text().strip() == upstr
 os.environ["MAKEPAD_REMOTE_BIN"] = str(cli)
 run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Cargo.toml",
     "--examples", "--target-dir", target)
-# Compare this run's frames even when another Gallery is being tested.
+# Compare this run's frames even when other tests run concurrently.
 scenario = runpy.run_path("tests/scenarios/button.py")
 folder = scenario["main"]()
-scenario["main"]("gallery-full")
-scenario["main"]("navigation")
 captions = scenario["main"]("captions")
 foundation = runpy.run_path("tests/scenarios/foundation.py")
 foundation["main"]()
