@@ -51,8 +51,8 @@ script_mod! {
             top: 0.0
             bottom: 0.0
         }
-        clip_x: true
-        clip_y: true
+        clip_x: false
+        clip_y: false
         enabled: true
         invalid: false
         controlled: false
@@ -64,6 +64,7 @@ script_mod! {
         placeholder_color: p.muted
 
         draw_text +: {
+            ink_centered: false
             color_dither: 0.0
             color: p.foreground
             max_lines: 1
@@ -678,55 +679,70 @@ impl Widget for KitSelect {
         self.draw_chrome.disabled = if self.enabled { 0.0 } else { 1.0 };
         self.draw_chrome.invalid = if self.invalid { 1.0 } else { 0.0 };
 
-        self.draw_chrome.begin(cx, walk, self.layout);
+        let chrome_layout = Layout {
+            clip_x: false,
+            clip_y: false,
+            ..self.layout
+        };
+        self.draw_chrome.begin(cx, walk, chrome_layout);
 
         let val_ink = self.value_ink.unwrap_or(self.draw_text.color);
         let muted_ink = self.placeholder_color;
         let dim = if self.enabled { 1.0 } else { 0.5 };
+        let inner_rect = cx.turtle().inner_rect();
+        let text_col_w = inner_rect.size.x.max(1.0);
+        let slot_h = inner_rect.size.y.max(1.0);
+
+        let (display_text, ink) = if let Some(label) = self.selected_label() {
+            (
+                label.to_owned(),
+                Vec4f {
+                    x: val_ink.x,
+                    y: val_ink.y,
+                    z: val_ink.z,
+                    w: val_ink.w * dim,
+                },
+            )
+        } else {
+            (
+                self.placeholder.clone(),
+                Vec4f {
+                    x: muted_ink.x,
+                    y: muted_ink.y,
+                    z: muted_ink.z,
+                    w: muted_ink.w * dim,
+                },
+            )
+        };
+        self.draw_text.color = ink;
+        let laid = self.draw_text.layout(
+            cx.cx.cx,
+            0.0,
+            0.0,
+            Some((text_col_w as f32) / self.draw_text.font_scale.max(0.0001)),
+            false,
+            Align::default(),
+            &display_text,
+        );
+        let text_h = (laid.size_in_lpxs.height * self.draw_text.font_scale) as f64;
+        let y_off = ((slot_h - text_h) * 0.5).max(0.0);
 
         // Inner sub-turtle constrained to the padded label slot before the chevron so
-        // single-line ellipsis & clipping stop strictly before the chevron column.
+        // single-line ellipsis & clipping stop strictly before the chevron column
+        // without clipping the outer 3px focus halo.
         cx.begin_turtle(
-            Walk::fill_fit(),
+            Walk::fixed(text_col_w, slot_h),
             Layout {
-                flow: Flow::right_wrap(),
-                align: Align { x: 0.0, y: 0.5 },
+                padding: Inset {
+                    top: y_off,
+                    ..Inset::default()
+                },
                 clip_x: true,
                 clip_y: true,
                 ..Layout::default()
             },
         );
-        if let Some(label) = self.selected_label() {
-            let label = label.to_owned();
-            self.draw_text.color = Vec4f {
-                x: val_ink.x,
-                y: val_ink.y,
-                z: val_ink.z,
-                w: val_ink.w * dim,
-            };
-            self.draw_text.draw_walk_with_wrap(
-                cx,
-                Walk::fill_fit(),
-                Align { x: 0.0, y: 0.5 },
-                true,
-                &label,
-            );
-        } else {
-            let ph = self.placeholder.clone();
-            self.draw_text.color = Vec4f {
-                x: muted_ink.x,
-                y: muted_ink.y,
-                z: muted_ink.z,
-                w: muted_ink.w * dim,
-            };
-            self.draw_text.draw_walk_with_wrap(
-                cx,
-                Walk::fill_fit(),
-                Align { x: 0.0, y: 0.5 },
-                true,
-                &ph,
-            );
-        }
+        self.draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
         cx.end_turtle();
         self.draw_text.color = val_ink;
 

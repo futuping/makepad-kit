@@ -151,6 +151,8 @@ script_mod! {
             body := View{
                 width: Fill
                 height: Fit
+                margin: Inset{top: -4.0 bottom: -4.0 left: 0.0 right: 0.0}
+                padding: Inset{top: 4.0 bottom: 4.0 left: 0.0 right: 0.0}
                 flow: Down
                 spacing: 12.0
                 clip_x: false

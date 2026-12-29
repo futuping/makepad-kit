@@ -299,6 +299,7 @@ script_mod! {
         }
 
         draw_item_text +: {
+            ink_centered: false
             color_dither: 0.0
             color: p.foreground
             max_lines: 1
@@ -1657,26 +1658,34 @@ impl Widget for KitHost {
                         w: base_ink.w * alpha_scale,
                     };
                     let text_col_w = (raw_row_rect.size.x - item_pad_l - item_pad_r).max(1.0);
+                    let laid = self.draw_item_text.layout(
+                        cx.cx.cx,
+                        0.0,
+                        0.0,
+                        Some((text_col_w as f32) / self.draw_item_text.font_scale.max(0.0001)),
+                        false,
+                        Align::default(),
+                        &opt.label,
+                    );
+                    let text_h = (laid.size_in_lpxs.height * self.draw_item_text.font_scale) as f64;
+                    let y_off = ((raw_row_rect.size.y - text_h) * 0.5).max(0.0);
                     cx.begin_turtle(
                         Walk::fixed(text_col_w, raw_row_rect.size.y).with_abs_pos(dvec2(
                             raw_row_rect.pos.x + item_pad_l,
                             raw_row_rect.pos.y,
                         )),
                         Layout {
-                            flow: Flow::right_wrap(),
-                            align: Align { x: 0.0, y: 0.5 },
+                            padding: Inset {
+                                top: y_off,
+                                ..Inset::default()
+                            },
                             clip_x: true,
                             clip_y: true,
                             ..Layout::default()
                         },
                     );
-                    self.draw_item_text.draw_walk_with_wrap(
-                        cx,
-                        Walk::fill_fit(),
-                        Align { x: 0.0, y: 0.5 },
-                        true,
-                        &opt.label,
-                    );
+                    self.draw_item_text
+                        .draw_walk_laidout(cx, Walk::fit(), &laid);
                     cx.end_turtle();
                 }
                 self.draw_item_text.color = base_ink;

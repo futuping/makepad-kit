@@ -9,7 +9,7 @@ script_mod! {
     use mod.web_ui.*
 
     // 9. Icon (K-002)
-    mod.web_pages.IconPage = View{
+    mod.web_pages.IconPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -48,7 +48,7 @@ script_mod! {
     }
 
     // 10. Icon Button (K-005)
-    mod.web_pages.IconButtonPage = View{
+    mod.web_pages.IconButtonPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -96,12 +96,12 @@ script_mod! {
     }
 
     // 11. Input (K-006)
-    mod.web_pages.InputPage = View{
+    mod.web_pages.InputPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 340 height: Fit flow: Down spacing: 12
                     inp_sm := KitTextInputSm{ a11y_name: "Filter tokens" empty_text: "Filter tokens (28px)..." }
                     inp_default := KitTextInput{ a11y_name: "Email" empty_text: "Email (32px)" }
@@ -120,7 +120,7 @@ script_mod! {
         BodyCopy{ text: "Invalid inputs render the destructive border and 3px ring. Read-only inputs allow selection and copying while rejecting edits." }
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 340 height: Fit flow: Down spacing: 12
                     inp_invalid := KitTextInput{ a11y_name: "Invalid address" text: "bad..address" invalid: true }
                     inp_readonly := KitTextInput{ a11y_name: "Public API key" text: "pk_live_01J9MAKEPADKIT" is_read_only: true }
@@ -137,7 +137,7 @@ script_mod! {
     }
 
     // 12. Label (K-001)
-    mod.web_pages.LabelPage = View{
+    mod.web_pages.LabelPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -186,7 +186,7 @@ script_mod! {
     }
 
     // 13. Select (K-010)
-    mod.web_pages.SelectPage = View{
+    mod.web_pages.SelectPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -219,7 +219,7 @@ script_mod! {
         BodyCopy{ text: "KitSelectSm renders a 28px trigger. Invalid triggers show destructive rings, and tall option lists automatically clamp and scroll inside short viewports." }
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 320 height: Fit flow: Down spacing: 12
                     sel_sm := KitSelectSm{
                         width: Fill
@@ -257,12 +257,12 @@ script_mod! {
     }
 
     // 14. Switch (K-008)
-    mod.web_pages.SwitchPage = View{
+    mod.web_pages.SwitchPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 320 height: Fit flow: Down spacing: 14
                     sw_default := KitSwitch{ text: "Airplane Mode" }
                     sw_right := KitSwitch{
@@ -286,7 +286,7 @@ script_mod! {
         BodyCopy{ text: "With controlled: true, pointer clicks, thumb drags, Space and Enter emit Changed(bool) without flipping the thumb unless confirmed by set_checked." }
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 320 height: Fit flow: Down spacing: 14
                     sw_controlled := KitSwitch{ text: "Hardware 2FA required (Controlled)" controlled: true }
                     KitSwitch{ text: "Enforced SSO (Disabled)" checked: true enabled: false }
@@ -302,7 +302,7 @@ script_mod! {
     }
 
     // 15. Tooltip (K-011)
-    mod.web_pages.TooltipPage = View{
+    mod.web_pages.TooltipPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{

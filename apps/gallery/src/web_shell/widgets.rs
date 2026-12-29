@@ -18,6 +18,8 @@ script_mod! {
     mod.web.SidebarItem = set_type_default() do mod.web.NavButtonBase{
         width: Fill
         height: 30
+        clip_x: false
+        clip_y: false
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         align: Align{x: 0.0 y: 0.5}
         active: false
@@ -229,6 +231,10 @@ pub struct WebNavButton {
     runtime_visible: bool,
     #[rust]
     hovered: bool,
+    #[rust]
+    pointer_activating: bool,
+    #[rust]
+    key_focus_visible: bool,
 }
 
 impl ScriptHook for WebNavButton {
@@ -317,6 +323,8 @@ impl Widget for WebNavButton {
                 ActionResult::Handled
             }
             A::FOCUS => {
+                self.pointer_activating = false;
+                self.key_focus_visible = true;
                 cx.set_key_focus(self.draw_bg.area());
                 self.draw_bg.redraw(cx);
                 ActionResult::Handled
@@ -340,13 +348,24 @@ impl Widget for WebNavButton {
                 self.draw_bg.redraw(cx);
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                self.pointer_activating = true;
+                self.key_focus_visible = false;
                 cx.set_key_focus(self.draw_bg.area());
                 self.draw_bg.redraw(cx);
             }
             Hit::FingerUp(fe) if fe.is_primary_hit() && fe.is_over => {
+                self.pointer_activating = false;
                 cx.widget_action(self.uid, WebNavAction::Clicked);
             }
-            Hit::KeyFocus(_) | Hit::KeyFocusLost(_) => {
+            Hit::KeyFocus(_) => {
+                if !std::mem::take(&mut self.pointer_activating) {
+                    self.key_focus_visible = true;
+                }
+                self.draw_bg.redraw(cx);
+            }
+            Hit::KeyFocusLost(_) => {
+                self.pointer_activating = false;
+                self.key_focus_visible = false;
                 self.draw_bg.redraw(cx);
             }
             Hit::KeyDown(ke)
@@ -367,8 +386,9 @@ impl Widget for WebNavButton {
             return DrawStep::done();
         }
         self.seeded = true;
-        let focused =
-            !self.draw_bg.area().is_empty() && cx.cx.cx.has_key_focus(self.draw_bg.area());
+        let focused = self.key_focus_visible
+            && !self.draw_bg.area().is_empty()
+            && cx.cx.cx.has_key_focus(self.draw_bg.area());
         self.draw_bg.active = if self.active { 1.0 } else { 0.0 };
         self.draw_bg.hover = if self.hovered { 1.0 } else { 0.0 };
         self.draw_bg.focus = if focused { 1.0 } else { 0.0 };
@@ -376,7 +396,12 @@ impl Widget for WebNavButton {
         self.draw_bg.split_circle = if self.split_circle_icon { 1.0 } else { 0.0 };
         self.draw_text.color = self.ink_color(cx.cx.cx);
 
-        self.draw_bg.begin(cx, walk, self.layout);
+        let unclipped_layout = Layout {
+            clip_x: false,
+            clip_y: false,
+            ..self.layout
+        };
+        self.draw_bg.begin(cx, walk, unclipped_layout);
         if !self.text.as_ref().is_empty() {
             self.draw_text.draw_walk(
                 cx,

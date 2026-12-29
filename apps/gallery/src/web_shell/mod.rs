@@ -32,7 +32,7 @@ script_mod! {
                 flow: Down
 
                 // Sticky Top Site Header (`height: 58`, matching ui.shadcn.com)
-                View{
+                FlowView{
                     width: Fill height: 58
                     flow: Right align: Align{y: 0.5}
                     padding: Inset{left: 24 right: 24 top: 0 bottom: 0}
@@ -74,10 +74,12 @@ script_mod! {
                     // Search documentation... `⌘K` trigger pill
                     search_pill := RoundedView{
                         width: 242 height: 32
+                        clip_x: false clip_y: false
                         flow: Right align: Align{y: 0.5}
                         padding: Inset{left: 10 right: 6 top: 0 bottom: 0}
                         spacing: 6
                         draw_bg +: {
+                            color_dither: 0.0
                             color: wp.search_bg
                             border_color: wp.search_border
                             border_size: 1.0
@@ -174,11 +176,11 @@ script_mod! {
                         align: Align{x: 0.5}
                         padding: Inset{top: 36 bottom: 56 left: 28 right: 28}
 
-                        center_column := View{
+                        center_column := FlowView{
                             width: 704 height: Fit flow: Down
 
                             // H1 + Copy DSL + Previous / Next Arrows
-                            View{
+                            FlowView{
                                 width: Fill height: Fit flow: Right align: Align{y: 0.5}
                                 spacing: 6
                                 page_h1 := H1{ text: "Button" }
@@ -213,7 +215,7 @@ script_mod! {
                             View{ height: 18 width: Fill }
 
                             // Underline Spec Tabs (`Makepad Base` · `Rust API` · `Tokens & A11y`)
-                            View{
+                            FlowView{
                                 width: Fill height: 34 flow: Right align: Align{y: 0.5}
                                 spacing: 20
                                 subtab_preview := UnderlineTab{ text: "Makepad Base" active: true }
@@ -251,12 +253,12 @@ script_mod! {
                             page_tooltip := TooltipPage{ visible: false }
 
                             // Shared Component Installation & Usage Section
-                            component_footer_docs := View{
+                            component_footer_docs := FlowView{
                                 width: Fill height: Fit flow: Down
                                 View{ height: 32 width: Fill }
                                 H2{ text: "Installation" }
                                 View{ height: 8 width: Fill }
-                                View{
+                                FlowView{
                                     width: Fill height: 34 flow: Right align: Align{y: 0.5}
                                     spacing: 18
                                     inst_tab_cargo := UnderlineTab{ text: "Cargo.toml" active: true }
@@ -276,7 +278,7 @@ script_mod! {
                                 }
 
                                 View{ height: 28 width: Fill }
-                                View{
+                                FlowView{
                                     width: Fill height: 28 flow: Right align: Align{y: 0.5}
                                     H2{ text: "Usage" }
                                     View{ width: Fill height: 1 }
@@ -297,7 +299,7 @@ script_mod! {
                             View{ height: 36 width: Fill }
                             SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
                             View{ height: 20 width: Fill }
-                            View{
+                            FlowView{
                                 width: Fill height: 32 flow: Right align: Align{y: 0.5}
                                 footer_prev_btn := KitButtonOutline{
                                     height: 30
@@ -315,7 +317,7 @@ script_mod! {
                     }
 
                     // Column 3: Right `On This Page` Table of Contents & Callout Rail (`248px`)
-                    right_toc_rail := View{
+                    right_toc_rail := FlowView{
                         width: 248 height: Fill flow: Down
                         padding: Inset{top: 28 bottom: 24 left: 16 right: 24}
                         spacing: 4
@@ -338,8 +340,10 @@ script_mod! {
                         View{ height: 24 width: Fill }
                         RoundedView{
                             width: Fill height: Fit flow: Down
+                            clip_x: false clip_y: false
                             padding: 16 spacing: 8
                             draw_bg +: {
+                                color_dither: 0.0
                                 color: wp.callout_bg
                                 border_color: wp.callout_bg
                                 border_size: 0.0

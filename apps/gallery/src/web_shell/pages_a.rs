@@ -13,19 +13,19 @@ script_mod! {
     mod.web_pages = {}
 
     // 1. Introduction (Getting Started)
-    mod.web_pages.IntroPage = View{
+    mod.web_pages.IntroPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 24
 
         ShowcaseFigure{
             PreviewStage{
                 flow: Down spacing: 18 padding: Inset{top: 44 bottom: 44 left: 36 right: 36}
-                View{
+                FlowView{
                     width: Fill height: Fit flow: Right align: Center spacing: 10
                     intro_try_components := KitButton{ text: "Browse Components" }
                     intro_try_settings := KitButtonOutline{ text: "Open Settings Block" }
                     intro_try_secondary := KitButtonSecondary{ text: "v0.1 · 12 Controls" }
                 }
-                View{
+                FlowView{
                     width: 420 height: Fit flow: Right align: Center spacing: 16
                     KitCheckBox{ text: "shadcn/ui Base tokens" checked: true }
                     KitSwitchSm{ text: "60fps WebGL2" checked: true }
@@ -44,17 +44,19 @@ script_mod! {
             text: "Makepad Kit is not a DOM wrapper. Every control renders directly on the GPU via Makepad's shader pipeline (Metal, Vulkan, Direct3D 11 and WebGL2), while matching shadcn/ui Base computed metrics, neutral oklch/lab palettes, 3px focus halos and ARIA semantics."
         }
 
-        View{
+        FlowView{
             width: Fill height: Fit flow: Right spacing: 14
             RoundedView{
                 width: Fill height: Fit flow: Down padding: 18 spacing: 6
-                draw_bg +: { color: wp.surface border_color: wp.border border_size: 1.0 border_radius: 12.0 }
+                clip_x: false clip_y: false
+                draw_bg +: { color_dither: 0.0 color: wp.surface border_color: wp.border border_size: 1.0 border_radius: 12.0 }
                 H3{ text: "Exact Token Parity" }
                 BodyCopy{ text: "99.7% pixel match against frozen shadcn/ui Base references with Geist typography and 24×24 Lucide stroke icons." }
             }
             RoundedView{
                 width: Fill height: Fit flow: Down padding: 18 spacing: 6
-                draw_bg +: { color: wp.surface border_color: wp.border border_size: 1.0 border_radius: 12.0 }
+                clip_x: false clip_y: false
+                draw_bg +: { color_dither: 0.0 color: wp.surface border_color: wp.border border_size: 1.0 border_radius: 12.0 }
                 H3{ text: "Echo-Free State" }
                 BodyCopy{ text: "Programmatic set_text, set_checked and restore_selected_id never fire spurious Changed actions or clobber undo stacks." }
             }
@@ -73,7 +75,7 @@ script_mod! {
     }
 
     // 2. Installation (Getting Started)
-    mod.web_pages.InstallPage = View{
+    mod.web_pages.InstallPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 20
 
         H2{ text: "1. Add Cargo Dependency" }
@@ -122,13 +124,13 @@ script_mod! {
     }
 
     // 3. Workspace Settings (shadcn Blocks Demo)
-    mod.web_pages.SettingsPage = View{
+    mod.web_pages.SettingsPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 20
 
         // shadcn Block Toolbar + Framed Application Preview
         ShowcaseFigure{
             // Block Chrome Header Bar
-            View{
+            FlowView{
                 width: Fill height: 44 flow: Right align: Align{y: 0.5}
                 padding: Inset{left: 16 right: 14 top: 0 bottom: 0} spacing: 10
                 KitIcon{ draw_icon.svg: mod.kit.icons.settings }
@@ -158,15 +160,17 @@ script_mod! {
             // Live Interactive Workspace Settings Surface
             RoundedView{
                 width: Fill height: Fit flow: Down
+                clip_x: false clip_y: false
                 padding: Inset{top: 24 bottom: 22 left: 24 right: 24} spacing: 16
                 draw_bg +: {
+                    color_dither: 0.0
                     color: wp.surface
                     border_color: wp.border
                     border_size: 1.0
                     border_radius: 16.0
                 }
 
-                View{
+                FlowView{
                     width: Fill height: Fit flow: Right spacing: 16
                     blk_name_field := KitField{
                         width: Fill
@@ -184,7 +188,7 @@ script_mod! {
                     }
                 }
 
-                View{
+                FlowView{
                     width: Fill height: 32 flow: Right spacing: 12 align: Align{y: 0.5}
                     KitLabelMuted{ text: "Workspace ID" }
                     blk_id_readonly := KitTextInputSm{
@@ -202,9 +206,9 @@ script_mod! {
 
                 KitDivider{ text: "Regional & Release" }
 
-                View{
+                FlowView{
                     width: Fill height: Fit flow: Right spacing: 16
-                    View{
+                    FlowView{
                         width: Fill height: Fit flow: Down spacing: 6
                         KitLabel{ text: "Primary data region" }
                         blk_region_select := KitSelect{
@@ -221,7 +225,7 @@ script_mod! {
                             text: "EU Legacy stays grandfathered until migrated; Cancel restores it."
                         }
                     }
-                    View{
+                    FlowView{
                         width: Fill height: Fit flow: Down spacing: 6
                         KitLabel{ text: "Release channel" }
                         blk_channel_select := KitSelectSm{
@@ -242,15 +246,15 @@ script_mod! {
 
                 KitDivider{ text: "Security & Notifications" }
 
-                View{
+                FlowView{
                     width: Fill height: Fit flow: Right spacing: 20
-                    View{
+                    FlowView{
                         width: Fill height: Fit flow: Down spacing: 10
                         blk_all_alerts_cb := KitCheckBox{
                             text: "All notification scopes"
                             indeterminate: true
                         }
-                        View{
+                        FlowView{
                             width: Fill height: Fit flow: Down
                             padding: Inset{left: 20} spacing: 8
                             blk_sec_alerts_cb := KitCheckBox{
@@ -267,7 +271,7 @@ script_mod! {
                             checked: false
                         }
                     }
-                    View{
+                    FlowView{
                         width: Fill height: Fit flow: Down spacing: 12
                         blk_backups_sw := KitSwitch{
                             width: Fill
@@ -291,7 +295,7 @@ script_mod! {
 
                 KitDivider{}
 
-                View{
+                FlowView{
                     width: Fill height: 36 flow: Right spacing: 10 align: Align{y: 0.5}
                     blk_committed_summary := KitLabelMuted{
                         width: Fill
@@ -314,7 +318,7 @@ script_mod! {
     }
 
     // 4. Button (K-004)
-    mod.web_pages.ButtonPage = View{
+    mod.web_pages.ButtonPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         // Hero Preview + Code (matching ui.shadcn.com/docs/components/base/button)
@@ -391,7 +395,7 @@ script_mod! {
     }
 
     // 5. Checkbox (K-007)
-    mod.web_pages.CheckboxPage = View{
+    mod.web_pages.CheckboxPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -427,7 +431,7 @@ script_mod! {
     }
 
     // 6. Dialog (K-012)
-    mod.web_pages.DialogPage = View{
+    mod.web_pages.DialogPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -455,7 +459,7 @@ script_mod! {
     }
 
     // 7. Divider (K-003)
-    mod.web_pages.DividerPage = View{
+    mod.web_pages.DividerPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
@@ -503,12 +507,12 @@ script_mod! {
     }
 
     // 8. Field (K-009)
-    mod.web_pages.FieldPage = View{
+    mod.web_pages.FieldPage = FlowView{
         width: Fill height: Fit flow: Down spacing: 22
 
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 380 height: Fit flow: Down spacing: 16
                     fld_default := KitField{
                         label: "Display name"
@@ -535,7 +539,7 @@ script_mod! {
         BodyCopy{ text: "Long multi-line validation messages wrap downward without squeezing the 32px input box, while wiring ARIA labelled_by, described_by and error_message." }
         ShowcaseFigure{
             PreviewStage{
-                View{
+                FlowView{
                     width: 380 height: Fit flow: Down spacing: 16
                     fld_error := KitField{
                         label: "Webhook endpoint"

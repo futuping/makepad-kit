@@ -145,13 +145,21 @@ script_mod! {
         }
     }
 
+    mod.web_ui.FlowView = View{
+        clip_x: false
+        clip_y: false
+    }
+
     // Layered `ui.shadcn.com` showcase figure: crisp `16px`-rounded `surface` preview box
     // nested over a `16px`-rounded `code_bg` (`#fafafa` / `#141414`) snippet tray.
     mod.web_ui.ShowcaseFigure = RoundedView{
         width: Fill
         height: Fit
+        clip_x: false
+        clip_y: false
         flow: Down
         draw_bg +: {
+            color_dither: 0.0
             color: wp.code_bg
             border_color: wp.border
             border_size: 1.0
@@ -162,11 +170,14 @@ script_mod! {
     mod.web_ui.PreviewStage = RoundedView{
         width: Fill
         height: Fit
+        clip_x: false
+        clip_y: false
         flow: Right
         align: Center
         padding: Inset{top: 56 bottom: 56 left: 32 right: 32}
         spacing: 12
         draw_bg +: {
+            color_dither: 0.0
             color: wp.surface
             border_color: wp.border
             border_size: 1.0
@@ -177,6 +188,8 @@ script_mod! {
     mod.web_ui.CodeTray = View{
         width: Fill
         height: Fit
+        clip_x: false
+        clip_y: false
         flow: Right
         align: Align{x: 0.0 y: 0.0}
         padding: Inset{top: 14 bottom: 14 left: 16 right: 12}
@@ -186,11 +199,14 @@ script_mod! {
     mod.web_ui.CodeBox = RoundedView{
         width: Fill
         height: Fit
+        clip_x: false
+        clip_y: false
         flow: Right
         align: Align{x: 0.0 y: 0.0}
         padding: Inset{top: 14 bottom: 14 left: 16 right: 12}
         spacing: 14
         draw_bg +: {
+            color_dither: 0.0
             color: wp.code_bg
             border_color: wp.border
             border_size: 1.0
@@ -201,11 +217,14 @@ script_mod! {
     mod.web_ui.SecondaryPill = RoundedView{
         width: Fit
         height: 28
+        clip_x: false
+        clip_y: false
         flow: Right
         align: Align{x: 0.5 y: 0.5}
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         spacing: 6
         draw_bg +: {
+            color_dither: 0.0
             color: wp.pill_bg
             border_color: wp.pill_bg
             border_size: 0.0
