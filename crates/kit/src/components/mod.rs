@@ -9,5 +9,7 @@ pub mod icon_button;
 pub mod label;
 pub mod select;
 pub mod switch;
+#[cfg(feature = "forms")]
+pub mod text_area;
 pub mod text_input;
 pub mod tooltip;

@@ -2,6 +2,9 @@
 //! Hover, key focus, pointer capture and activation belong to Makepad.
 #![forbid(unsafe_code)]
 
+pub mod forms;
+pub use forms::*;
+
 /// Typography presets for `KitLabel`, aligned with shadcn/ui Base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LabelVariant {

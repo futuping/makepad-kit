@@ -5,11 +5,12 @@ use makepad_kit::prelude::*;
 pub mod catalog;
 mod pages_a;
 mod pages_b;
+mod pages_forms;
 pub mod theme;
 pub mod widgets;
 
 use catalog::{
-    with_line_numbers, PageId, TopSection, INSTALL_CARGO_SNIPPET, INSTALL_NIX_SNIPPET, PAGES,
+    install_cargo_snippet_for, with_line_numbers, PageId, TopSection, INSTALL_NIX_SNIPPET, PAGES,
 };
 use widgets::WebNavButtonWidgetRefExt;
 
@@ -61,7 +62,7 @@ script_mod! {
                         SecondaryPill{
                             height: 20
                             padding: Inset{left: 7 right: 7}
-                            KitLabelCaption{ text: "v0.1" }
+                            header_version_pill := KitLabelCaption{ text: "v0.2" }
                         }
                     }
 
@@ -162,6 +163,7 @@ script_mod! {
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
+                            nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
                             nav_select := SidebarItem{ text: "Select" }
                             nav_switch := SidebarItem{ text: "Switch" }
@@ -247,6 +249,7 @@ script_mod! {
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
+                            page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
                             page_select := SelectPage{ visible: false }
                             page_switch := SwitchPage{ visible: false }
@@ -350,8 +353,8 @@ script_mod! {
                                 border_radius: 14.0
                             }
                             H3{ width: Fill text: "Build with Makepad Kit" }
-                            BodyCopy{
-                                text: "12 GPU-rendered Rust components aligned to shadcn/ui Base. Zero DOM layout overhead."
+                            rail_callout_body := BodyCopy{
+                                text: "GPU-rendered Rust components aligned to shadcn/ui Base. Zero DOM layout overhead."
                             }
                             View{ height: 4 width: Fill }
                             rail_open_block_btn := KitButtonOutline{
@@ -500,6 +503,11 @@ pub struct PortalState {
     last_event: String,
     select_reversed: bool,
     search_matches: Vec<PageId>,
+    ta_hero_submits: usize,
+    ta_ime_changes: usize,
+    ta_ime_submits: usize,
+    ta_ime_echoes: usize,
+    applying_ta_programmatic: bool,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -521,6 +529,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     theme::script_mod(vm);
     pages_a::script_mod(vm);
     pages_b::script_mod(vm);
+    pages_forms::script_mod(vm);
     self::script_mod(vm);
 }
 
@@ -530,24 +539,26 @@ impl PortalState {
             return;
         }
         self.initialized = true;
-        self.current_page = Some(initial_page);
+        let startup_page = Self::web_hash_page(cx).unwrap_or(initial_page);
+        self.current_page = Some(startup_page);
         self.committed = SettingsSnapshot::default();
         self.draft = self.committed.clone();
         self.commit_seq = 1;
-        self.search_matches = vec![
-            PageId::Button,
-            PageId::Checkbox,
-            PageId::Dialog,
-            PageId::Field,
-            PageId::Select,
-            PageId::WorkspaceSettings,
-        ];
+        self.search_matches = PageId::ALL.iter().copied().take(6).collect();
         self.apply_settings_snapshot_to_widgets(cx, ui, &self.committed.clone());
         ui.kit_text_input(cx, ids!(blk_id_readonly))
             .set_text_reset(cx, "ws_01J9MAKEPADKIT");
         self.last_settings_note =
             "Ready. Enroll SSO & hardware key before enabling 2FA.".to_owned();
         self.sync_page(cx, ui, false);
+    }
+
+    fn web_hash_page(cx: &Cx) -> Option<PageId> {
+        if let OsType::Web(params) = cx.os_type() {
+            PageId::from_slug(&params.hash)
+        } else {
+            None
+        }
     }
 
     fn active_page(&self) -> PageId {
@@ -573,12 +584,28 @@ impl PortalState {
         let active = self.active_page();
         let meta = active.meta();
 
-        for page in &PAGES {
+        for page in PAGES {
             let is_cur = page.id == active;
             ui.web_nav_button(cx, page.sidebar_id)
                 .set_active(cx, is_cur);
             ui.view(cx, page.container_id).set_visible(cx, is_cur);
         }
+        #[cfg(not(feature = "forms"))]
+        {
+            ui.web_nav_button(cx, ids!(nav_textarea))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_textarea)).set_visible(cx, false);
+        }
+
+        let comp_count = PageId::component_count();
+        ui.label(cx, ids!(rail_callout_body)).set_text(
+            cx,
+            &format!(
+                "{comp_count} GPU-rendered Rust components aligned to shadcn/ui Base. Zero DOM layout overhead."
+            ),
+        );
+        ui.button(cx, ids!(intro_count_pill))
+            .set_text(cx, &format!("{comp_count} Controls"));
 
         ui.web_nav_button(cx, ids!(top_nav_docs))
             .set_active(cx, meta.section == TopSection::Docs);
@@ -595,10 +622,11 @@ impl PortalState {
         ui.view(cx, ids!(component_footer_docs))
             .set_visible(cx, show_component_docs);
 
-        let install_src = if self.install_nix_tab {
+        let cargo_snippet = install_cargo_snippet_for(meta.feature);
+        let install_src: &str = if self.install_nix_tab {
             INSTALL_NIX_SNIPPET
         } else {
-            INSTALL_CARGO_SNIPPET
+            &cargo_snippet
         };
         let (inst_nums, inst_body) = with_line_numbers(install_src);
         ui.label(cx, ids!(inst_code_nums)).set_text(cx, &inst_nums);
@@ -680,9 +708,88 @@ impl PortalState {
     }
 
     fn navigate_to(&mut self, cx: &mut Cx, ui: &WidgetRef, target: PageId) {
+        self.navigate_to_inner(cx, ui, target, true);
+    }
+
+    fn navigate_to_inner(
+        &mut self,
+        cx: &mut Cx,
+        ui: &WidgetRef,
+        target: PageId,
+        push_browser_url: bool,
+    ) {
+        cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
         self.active_toc = 0;
+        if push_browser_url {
+            let next_url = if let OsType::Web(params) = cx.os_type() {
+                Some(format!(
+                    "{}{}#{}",
+                    params.pathname,
+                    params.search,
+                    target.meta().slug
+                ))
+            } else {
+                None
+            };
+            if let Some(url) = next_url {
+                cx.browser_update_url(&url, false);
+            }
+        }
         self.sync_page(cx, ui, true);
+    }
+
+    /// Resolves the actual drawn Y scroll target of a right-rail `On This Page` entry by
+    /// inspecting live `H2` section headings inside the active page and installation footer,
+    /// so dynamic line wrapping and narrow viewports scroll accurately without fixed pixel drift.
+    fn resolve_toc_scroll_y(&self, cx: &Cx, ui: &WidgetRef, idx: usize) -> f64 {
+        let meta = self.active_page().meta();
+        if idx == 0 {
+            return 0.0;
+        }
+        let col_area = ui.view(cx, ids!(center_column)).area();
+        if !col_area.is_valid(cx) {
+            return meta.toc[idx].1;
+        }
+        let col_top = col_area.rect(cx).pos.y;
+        let target_title = meta.toc[idx].0.trim().to_ascii_lowercase();
+
+        let mut headings: Vec<(String, f64)> = Vec::new();
+        let mut collect_from = |container: WidgetRef| {
+            container.children(&mut |_, child| {
+                // Note: `WidgetRef::text()` and `WidgetRef::area()` take `borrow_mut()` internally,
+                // so read everything directly from `&*lbl` without re-borrowing `child`!
+                let info = child.borrow::<Label>().map(|lbl| {
+                    (
+                        lbl.draw_text.text_style.font_size,
+                        WidgetNode::area(&*lbl),
+                        Widget::text(&*lbl),
+                    )
+                });
+                if let Some((fs, area, raw_text)) = info {
+                    if (13.5..=14.5).contains(&fs) && area.is_valid(cx) {
+                        let r = area.rect(cx);
+                        if r.size.y > 0.0 {
+                            let y = (r.pos.y - col_top - 12.0).max(0.0);
+                            headings.push((raw_text.trim().to_ascii_lowercase(), y));
+                        }
+                    }
+                }
+            });
+        };
+        collect_from(ui.widget(cx, meta.container_id));
+        if meta.section == TopSection::Components {
+            collect_from(ui.widget(cx, ids!(component_footer_docs)));
+        }
+        if let Some((_, y)) = headings.iter().find(|(h, _)| {
+            h == &target_title || h.contains(&target_title) || target_title.contains(h.as_str())
+        }) {
+            return *y;
+        }
+        if let Some((_, y)) = headings.get(idx - 1) {
+            return *y;
+        }
+        meta.toc[idx].1
     }
 
     fn record_event(&mut self, cx: &mut Cx, ui: &WidgetRef, label: impl Into<String>) {
@@ -695,9 +802,11 @@ impl PortalState {
     fn update_search_results(&mut self, cx: &mut Cx, ui: &WidgetRef, query: &str) {
         let q = query.trim().to_ascii_lowercase();
         let mut matches = Vec::new();
-        for page in &PAGES {
+        for page in PAGES {
             if q.is_empty()
                 || page.title.to_ascii_lowercase().contains(&q)
+                || page.slug.contains(&q)
+                || page.default_case_id.contains(&q)
                 || page.keywords.contains(&q)
                 || page.lead.to_ascii_lowercase().contains(&q)
             {
@@ -847,6 +956,13 @@ impl PortalState {
         if let Event::WindowGeomChange(geom) = event {
             self.apply_responsive_chrome(cx, ui, geom.new_geom.inner_size.x);
         }
+        if matches!(event, Event::Signal) {
+            if let Some(target) = Self::web_hash_page(cx) {
+                if Some(target) != self.current_page {
+                    self.navigate_to_inner(cx, ui, target, false);
+                }
+            }
+        }
         if let Event::KeyDown(ke) = event {
             if ke.key_code == KeyCode::KeyK
                 && (ke.modifiers.logo || ke.modifiers.control)
@@ -943,7 +1059,7 @@ impl PortalState {
         }
 
         // 4. Sidebar page navigation
-        for page in &PAGES {
+        for page in PAGES {
             if ui.web_nav_button(cx, page.sidebar_id).clicked(actions) {
                 self.navigate_to(cx, ui, page.id);
                 return;
@@ -979,10 +1095,11 @@ impl PortalState {
             return;
         }
         if ui.button(cx, ids!(copy_install_btn)).clicked(actions) {
-            let src = if self.install_nix_tab {
+            let cargo_src = install_cargo_snippet_for(self.active_page().meta().feature);
+            let src: &str = if self.install_nix_tab {
                 INSTALL_NIX_SNIPPET
             } else {
-                INSTALL_CARGO_SNIPPET
+                &cargo_src
             };
             cx.copy_to_clipboard(src);
             ui.button(cx, ids!(copy_install_btn)).set_text(cx, "Copied");
@@ -1029,7 +1146,7 @@ impl PortalState {
         for (idx, id) in toc_ids.iter().enumerate() {
             if ui.web_nav_button(cx, *id).clicked(actions) {
                 self.active_toc = idx;
-                let y = self.active_page().meta().toc[idx].1;
+                let y = self.resolve_toc_scroll_y(cx, ui, idx);
                 ui.view(cx, ids!(center_scroll))
                     .set_scroll_pos(cx, dvec2(0.0, y));
                 self.sync_page(cx, ui, false);
@@ -1126,8 +1243,114 @@ impl PortalState {
             return;
         }
 
-        // 8. Embedded Workspace Settings Block Actions
+        // 8. Optional `forms` Interactive Component Demos
+        #[cfg(feature = "forms")]
+        if self.handle_forms_page_actions(cx, ui, actions) {
+            return;
+        }
+
+        // 9. Embedded Workspace Settings Block Actions
         self.handle_settings_block_actions(cx, ui, actions);
+    }
+
+    #[cfg(feature = "forms")]
+    fn handle_forms_page_actions(
+        &mut self,
+        cx: &mut Cx,
+        ui: &WidgetRef,
+        actions: &Actions,
+    ) -> bool {
+        let ta_hero = ui.kit_text_area(cx, ids!(ta_hero));
+        if ui.button(cx, ids!(ta_norm_btn)).clicked(actions) {
+            let trimmed = ta_hero
+                .text()
+                .lines()
+                .map(str::trim_end)
+                .collect::<Vec<_>>()
+                .join("\n");
+            let _ = ta_hero.sync_external_text(cx, &trimmed);
+            let lines = trimmed.split('\n').count();
+            ui.label(cx, ids!(ta_hero_status)).set_text(
+                cx,
+                &format!(
+                    "text-area/default · Lines: {lines} · Submits: {}",
+                    self.ta_hero_submits
+                ),
+            );
+            self.record_event(cx, ui, "Normalized Textarea lines");
+            return true;
+        }
+        if let Some(val) = ta_hero.changed(actions) {
+            let lines = val.split('\n').count();
+            ui.label(cx, ids!(ta_hero_status)).set_text(
+                cx,
+                &format!(
+                    "text-area/default · Lines: {lines} · Submits: {}",
+                    self.ta_hero_submits
+                ),
+            );
+            return true;
+        }
+        if ta_hero.submitted(actions).is_some() {
+            self.ta_hero_submits += 1;
+            let lines = ta_hero.text().split('\n').count();
+            ui.label(cx, ids!(ta_hero_status)).set_text(
+                cx,
+                &format!(
+                    "text-area/default · Lines: {lines} · Submits: {}",
+                    self.ta_hero_submits
+                ),
+            );
+            self.record_event(cx, ui, format!("Textarea Submit #{}", self.ta_hero_submits));
+            return true;
+        }
+
+        let ta_ime = ui.kit_text_area(cx, ids!(ta_ime));
+        if let Some(on) = ui.kit_switch(cx, ids!(ta_shortcut_sw)).changed(actions) {
+            ta_ime.set_submit_on_shortcut(on);
+            self.record_event(
+                cx,
+                ui,
+                if on {
+                    "Textarea shortcut enabled"
+                } else {
+                    "Textarea shortcut disabled"
+                },
+            );
+            return true;
+        }
+        if ta_ime.changed(actions).is_some() {
+            if self.applying_ta_programmatic {
+                self.ta_ime_echoes += 1;
+            } else {
+                self.ta_ime_changes += 1;
+            }
+            ui.label(cx, ids!(ta_ime_counts)).set_text(
+                cx,
+                &format!(
+                    "Changes: {} · Submits: {} · Echoes: {}",
+                    self.ta_ime_changes, self.ta_ime_submits, self.ta_ime_echoes
+                ),
+            );
+            return true;
+        }
+        if ta_ime.submitted(actions).is_some() {
+            self.ta_ime_submits += 1;
+            ui.label(cx, ids!(ta_ime_counts)).set_text(
+                cx,
+                &format!(
+                    "Changes: {} · Submits: {} · Echoes: {}",
+                    self.ta_ime_changes, self.ta_ime_submits, self.ta_ime_echoes
+                ),
+            );
+            self.record_event(
+                cx,
+                ui,
+                format!("IME Textarea Submit #{}", self.ta_ime_submits),
+            );
+            return true;
+        }
+        false
     }
 
     fn handle_settings_block_actions(&mut self, cx: &mut Cx, ui: &WidgetRef, actions: &Actions) {
@@ -1319,15 +1542,29 @@ mod tests {
     #[test]
     fn portal_catalog_has_unique_pages_and_non_empty_numbered_snippets() {
         assert_eq!(PageId::ALL.len(), PAGES.len());
-        for (index, page) in PageId::ALL.into_iter().enumerate() {
+        for (index, &page) in PageId::ALL.iter().enumerate() {
             let meta = page.meta();
             assert_eq!(page.index(), index, "duplicate page {page:?}");
             assert_eq!(meta.id, page);
             assert_eq!(page.next().prev(), page);
+            assert_eq!(
+                PageId::from_slug(meta.slug),
+                Some(page),
+                "slug {} must round-trip",
+                meta.slug
+            );
+            assert_eq!(
+                PageId::from_slug(&format!("#{}", meta.slug)),
+                Some(page),
+                "hash #{} must round-trip",
+                meta.slug
+            );
+            assert!(!meta.default_case_id.is_empty());
             assert!(!meta.sidebar_id.is_empty() && !meta.container_id.is_empty());
             for earlier in &PAGES[..index] {
                 assert_ne!(earlier.sidebar_id, meta.sidebar_id);
                 assert_ne!(earlier.container_id, meta.container_id);
+                assert_ne!(earlier.slug, meta.slug);
             }
             assert!(!meta.title.is_empty());
             assert!(!meta.lead.is_empty());
@@ -1335,6 +1572,20 @@ mod tests {
             assert!(!meta.usage_code.is_empty());
             let (nums, body) = with_line_numbers(meta.hero_code);
             assert_eq!(nums.lines().count(), body.lines().count());
+            if let Some(feat) = meta.feature {
+                let cargo_toml = install_cargo_snippet_for(Some(feat));
+                assert!(cargo_toml.contains(feat));
+            }
+        }
+        assert_eq!(PageId::from_slug("#does-not-exist"), None);
+        assert_eq!(PageId::from_slug("text-input"), Some(PageId::Input));
+        assert_eq!(PageId::from_slug("check-box"), Some(PageId::Checkbox));
+        #[cfg(feature = "forms")]
+        {
+            assert_eq!(PageId::from_slug("text-area"), Some(PageId::Textarea));
+            assert_eq!(PageId::Textarea.meta().default_case_id, "text-area/default");
+            assert_eq!(PageId::Textarea.meta().feature, Some("forms"));
+            assert!(PageId::component_count() >= 13);
         }
     }
 
@@ -1359,5 +1610,57 @@ mod tests {
             assert_eq!(meta.section, TopSection::Components);
         }
         assert_eq!(PageId::WorkspaceSettings.meta().section, TopSection::Blocks);
+    }
+
+    #[test]
+    fn portal_toc_resolves_live_h2_positions_without_refcell_reborrow() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_all);
+            let ui = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.web_root.*
+                    PortalUi{}
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+            let mut state = PortalState::default();
+            #[cfg(feature = "forms")]
+            let start = PageId::Textarea;
+            #[cfg(not(feature = "forms"))]
+            let start = PageId::Button;
+            state.ensure_init(&mut cx, &ui, start);
+
+            cx.widget_tree().set_root_widget(ui.clone());
+            {
+                let pass = DrawPass::new(&mut cx);
+                cx.passes[pass.draw_pass_id()].dpi_factor = Some(2.0);
+                let mut list = DrawList2d::new(&mut cx);
+                let event = DrawEvent::default();
+                let mut draw = CxDraw::new(&mut cx, &event);
+                let mut cx2d = Cx2d::new(&mut draw);
+                cx2d.begin_pass(&pass, Some(2.0));
+                list.begin_always(&mut cx2d);
+                cx2d.begin_root_turtle(dvec2(1380.0, 880.0), Layout::flow_down());
+                let walk = ui.walk(cx2d.cx.cx);
+                let _ = ui.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
+                cx2d.end_pass_sized_turtle();
+                list.end(&mut cx2d);
+                cx2d.end_pass(&pass);
+            }
+
+            let mut ys = Vec::new();
+            for idx in 0..5 {
+                ys.push(state.resolve_toc_scroll_y(&cx, &ui, idx));
+            }
+            assert_eq!(ys[0], 0.0);
+            assert!(
+                ys[1] > 0.0,
+                "expected measured H2 scroll offset > 0, got {ys:?}"
+            );
+            assert!(
+                ys[2] > ys[1],
+                "expected monotonic H2 scroll offsets, got {ys:?}"
+            );
+        });
     }
 }

@@ -27,6 +27,8 @@ if not (cli.is_file() and stamp.is_file() and stamp.read_text().strip() == upstr
 os.environ["MAKEPAD_REMOTE_BIN"] = str(cli)
 run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Cargo.toml",
     "--examples", "--target-dir", target)
+run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Cargo.toml",
+    "--features", "forms", "--example", "advanced_forms", "--target-dir", target)
 # Compare this run's frames even when other tests run concurrently.
 scenario = runpy.run_path("tests/scenarios/button.py")
 folder = scenario["main"]()
@@ -35,6 +37,8 @@ foundation = runpy.run_path("tests/scenarios/foundation.py")
 foundation["main"]()
 forms = runpy.run_path("tests/scenarios/forms.py")
 forms["main"]()
+advanced_forms = runpy.run_path("tests/scenarios/advanced_forms.py")
+advanced_forms["main"]()
 overlays = runpy.run_path("tests/scenarios/overlays.py")
 overlays["main"]()
 settings = runpy.run_path("tests/scenarios/settings.py")

@@ -18,12 +18,12 @@
 
 | 项目 | 当前值 |
 |---|---|
-| 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18` 是清理前的参考点。本地代码交接点 `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`，2026-12-29 UTC。Cargo 包版本 `0.0.1`，v0.1 是开发里程碑，`publish = false` |
-| 已有交付 | K-001 至 K-012，每窗一个 KitHost，15 个 Web 页面含 12 个组件页，独立设置样例，两套 Button 视觉基准 |
-| 当前任务 | A0 核对接手环境 → A1 先跑通 `text-area/default` 与 `text-area/ime-enter`。手册编写时尚无 `forms` 特性或 KitTextArea |
-| 下一次可见成果 | 外部项目仅通过 Kit 打开多行编辑器，中文候选回车不提交，普通回车换行，显式快捷键提交一次。门户可搜索、操作并复制，独立测试项目能消费同一 API |
-| 尚欠证据 | 其余 11 个常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节跟进，与 A1 独立推进 |
-| 接续办法 | 执行下方检查，核对任务表、实际文件和最近测试。保留任何未提交的用户工作。若已有人做完 A1，验证其证据后直接前进 |
+| 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
+| 已有交付 | K-001 至 K-012 常驻 + K-013 `KitTextArea`（`forms` 特性），每窗一个 KitHost，16 个 Web 页面含 13 个组件页（支持 `#slug` 哈希路由与动态 `H2` 目录定位），独立设置样例与 `advanced_forms` 消费者，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0 与 A1（`K-013 KitTextArea`）已验收 → 进入 A2（`K-014 KitPasswordInput`、`K-018 KitSearchInput`） |
+| 下一次可见成果 | A2 交付带无障碍显隐切换且绝不泄露明文的 `KitPasswordInput`（显隐保选区与焦点、双击遮罩防泄露分词）及组合输入安全的 `KitSearchInput`（组词期抑制检索、清空保焦点并使旧请求失效） |
+| 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
+| 接续办法 | 执行第 02 节与 `--features forms` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 A2 → R2 |
 
 **读法**　第一次接手读 00–05，按当前版本读 06–10，每个任务都用 11–12 收尾，完整发布准备见 13。要查某个组件，搜索 `K-037` 或 `data-grid/default`。要恢复中断，先读本表和最后一条记录。
 
@@ -54,10 +54,10 @@
 | 批次 | 前置 | 工作与交付 | 状态 |
 |---|---|---|---|
 | M | 已有 | K-001 至 K-012、KitHost、设置、Web 门户与独立测试，按第 02 节回归 | 已实现，平台分列 |
-| A0 | M | 确认实际基点、配置、两个工作区的锁文件、基线与未知改动 | 接手先做 |
+| A0 | M | 确认实际基点、配置、两个工作区的锁文件、基线与未知改动 | 已验收（`scripts/check-ui` + `scripts/build-web` + Chromium 双入口复验） |
 | Q | A0 | 为旧组件逐项补视觉基准、双窗和三桌面证据，随每批核销 | 待补证 |
-| A1 | A0 | K-013，首个可选组件，连通门户目录、独立消费和基准 | 待做 |
-| A2 | A1 | K-014、018，密码安全与组合输入检索 | 待做 |
+| A1 | A0 | K-013，首个可选组件，连通门户目录、独立消费和基准 | 已验收（`forms` 特性、`KitTextArea`、`#textarea`、`advanced_forms.py`） |
+| A2 | A1 | K-014、018，密码安全与组合输入检索 | 进行中 |
 | A3 | A1 | K-015、016、017，数值校验、组焦点、连续操作事务 | 待做 |
 | A4 | A1 | K-021、022，通用锚定面板、分层菜单和关窗清理 | 待做 |
 | A5 | A2、A4 | K-019，按稳定键异步选择，测试乱序和失效 | 待做 |
@@ -736,9 +736,9 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · M 到 A0
+### 最近一批 · A0 与 A1（K-013 KitTextArea）
 
-- 代码交接点 `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`。已移除旧桌面 Gallery 入口、专属场景注册和旧展示图。网站保留两个入口和同一套控件代码。原生测试集中到独立消费者，M0 居中算法与原始坐标保留。没有新增 v0.2 产品组件。
-- 见 [独立键盘窗口](tests/fixtures/kit-only/examples/navigation/main.rs)、[居中单测](tests/fixtures/kit-only/examples/navigation/cell.rs)、[第二组文案](tests/fixtures/kit-only/examples/captions.rs) 和 [操作脚本](tests/scenarios/button.py)。两主题各 11 个 Button 边界与清理前相同，回归精度见第 05 节。独立干净克隆复测通过。Web 本地重构建后 86 个静态文件与清理前逐个 SHA-256 一致。
-- 本轮只在本地提交。用户要求移除的是旧展示应用，保留原生库、原生测试、Wasm 部署与组件跨平台目标。接手后先确认当前分支包含清理结果。缺失时用随附交接包或现有本地仓库，不能凭旧远端恢复过时结构。
-- **接下来的第一步**。完成 A0 检查后，打开 `crates/kit/src/components/text_input.rs`，运行 `direnv exec . cargo test --locked -p makepad-kit text_input`，记住单行输入现有通过项，按第 04 节开始 K-013 的多行失败用例。A1 验收后自动接续 A2。
+- 起始基点 `ad5fe82`（含 `26af2ed` 旧桌面 Gallery 清理）。A0 完整复现 Nix Flake、工作区与独立 `kit-only` 测试、M0 Button 冻结像素（`132,967 / 133,376 = 99.693%`、`237,281 / 237,904 = 99.738%`）及 Web 双入口（`/` 与 `/settings.html` 双层 `Esc` 与零回声回滚）。
+- 新增可选特性 `forms` 与 `K-013 KitTextArea`（[forms.rs](crates/model/src/forms.rs)、[text_area.rs](crates/kit/src/components/text_area.rs)、[pages_forms.rs](apps/gallery/src/web_shell/pages_forms.rs)、[advanced_forms.rs](tests/fixtures/kit-only/examples/advanced_forms.rs)、[advanced_forms.py](tests/scenarios/advanced_forms.py)）。支持多行软折行、IME 组词回车/同帧确认保护、普通回车插入 `\n`、`Cmd/Ctrl+Enter` 单次提交与按住防连发、末尾空行及纵向越界 `NextFrame` 平滑拖选、无回声差量回写与明暗重载状态保留。
+- Web 门户目录改为无定长硬编码切片，支持 `#slug` 哈希深链接与前进/后退、特性感知的 `Cargo.toml` 复制片段、动态测量 `H2` 坐标的 `On This Page` 滚动（修复 `WidgetRef::text()` 内部 `borrow_mut` 引发的 `RefCell` 重入借用隐患）以及离屏裁剪 `<input>`/`<textarea>` 零内边距适配（`makepadA11ySelfCheck` 全节点通过）。完成故障注入反向验证并恢复洁净。
+- 本地提交于 `main`（未推送远端）。**下一步（A2）**：在 `crates/kit/src/components/` 新增 `password_input.rs`（`K-014`）与 `search_input.rs`（`K-018`），补齐 `eye` / `eye-off` Lucide 图标与无明文泄露、组合输入防抖检索测试。

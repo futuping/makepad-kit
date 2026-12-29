@@ -1,6 +1,6 @@
 # Makepad Kit
 
-A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline, **v0.1** ships all 12 resident controls (`KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog`), the per-window `KitHost` overlay host, an end-to-end [Workspace Settings sample](tests/fixtures/kit-only/examples/settings.rs) and the [v0.1 compatibility matrix](docs/compatibility.md), with light and dark palettes aligned to [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
+A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline and **v0.1**'s 12 resident controls (`KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog`) plus per-window `KitHost`, **v0.2** introduces optional feature-gated component families starting with `forms` (`KitTextArea`), alongside the [Workspace Settings sample](tests/fixtures/kit-only/examples/settings.rs), [Advanced Forms consumer](tests/fixtures/kit-only/examples/advanced_forms.rs), and [compatibility matrix](docs/compatibility.md), with light and dark palettes aligned to [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
 
 [**Live Web Gallery**](https://futuping.github.io/makepad-kit/) · [**Live Settings Demo**](https://futuping.github.io/makepad-kit/settings.html) · [Run the portal locally](#run-the-web-portal) · [Settings sample](tests/fixtures/kit-only/examples/settings.rs) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Compatibility](docs/compatibility.md) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
 
@@ -31,6 +31,8 @@ The [external consumer](tests/fixtures/kit-only) depends only on `makepad-kit`. 
 ```toml
 [dependencies]
 makepad-kit = { path = "../makepad-kit/crates/kit", default-features = false }
+# Enable optional v0.2+ families as needed, e.g.:
+# makepad-kit = { path = "../makepad-kit/crates/kit", default-features = false, features = ["forms"] }
 ```
 
 Expose the Makepad crate at the app root for macro expansion.
@@ -125,6 +127,7 @@ host := KitHost{}
 | `KitIconXs` / `Sm` / `KitIcon` / `Lg` | Square `12` / `14` / `16` / `20` | 24×24 Lucide stroke (`stroke-width="2"`) | — |
 | `KitDivider` / `KitDividerVertical` | `1px` hairline (`Fill` along axis) | Optional `12px` Geist Regular inline caption | — |
 | `KitTextInputSm` / `KitTextInput` / `Lg` | Height `28` / `32` / `36` (`Fill` width) | Geist Regular `12.8` / `14` / `14` | `8` / `10` / `10` |
+| `KitTextArea` (`features = ["forms"]`) | Min height `64` (`default 84`, `min_rows: 3`, `10×8` pad) | Geist Regular `14` (`line_spacing: 1.35`) | `10` |
 | `KitCheckBox` | `16×16` box (`14×14` mark, `8px` gap) | Geist Medium `14` | `4` |
 | `KitSwitchSm` / `KitSwitch` | `24×14` (`12` thumb) / `32×18` (`16` thumb) | Geist Medium `14` (`8px` gap) | Pill (`7` / `9`) |
 | `KitField` | `Fill` × `Fit` (`6px` vertical gap) | `14px` Medium label + `32px` input + `14px` Regular description/error | `10` (input) |

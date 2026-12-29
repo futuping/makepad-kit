@@ -741,7 +741,7 @@ def main() -> None:
         "}",
         "el.autocomplete=\"off\";\n"
         "el.spellcheck=false;\n"
-        "Object.assign(el.style,{resize:\"none\",padding:\"0 11px\",font:'400 14px -apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif'});\n"
+        "Object.assign(el.style,{resize:\"none\",padding:this.multiline(node)?\"9px 11px\":\"0 11px\",lineHeight:\"20px\",font:'400 14px -apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif'});\n"
         "el.addEventListener(\"input\",()=>this.edit(node.id));\n"
         "el.addEventListener(\"compositionstart\",()=>this.composing.add(node.id));\n"
         "el.addEventListener(\"compositionend\",()=>{\n"
@@ -750,6 +750,29 @@ def main() -> None:
         "});\n"
         "el.addEventListener(\"select\",()=>this.select(node.id));",
         "a11y.js text input creation",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&!this.multiline(node)))return;",
+        "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&(!this.multiline(node)||event.metaKey||event.ctrlKey))&&!((event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()===\"k\"))return;",
+        "a11y.js textarea shortcut enter and cmd+k forward",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "position(node){\n"
+        "const el=this.elements.get(node.id),parent=this.nodes.get(this.parents.get(node.id));\n"
+        "Object.assign(el.style,{left:`${node.bounds.x - (parent?.bounds.x || 0)}px`,\n"
+        "top:`${node.bounds.y - (parent?.bounds.y || 0)}px`,\n"
+        "width:`${Math.max(0, node.bounds.w)}px`,height:`${Math.max(0, node.bounds.h)}px`});\n"
+        "}",
+        "position(node){\n"
+        "const el=this.elements.get(node.id),parent=this.nodes.get(this.parents.get(node.id));\n"
+        "if(this.isText(node))el.style.padding=node.bounds.w>22&&node.bounds.h>18?(this.multiline(node)?\"9px 11px\":\"0 11px\"):\"0\";\n"
+        "Object.assign(el.style,{left:`${node.bounds.x - (parent?.bounds.x || 0)}px`,\n"
+        "top:`${node.bounds.y - (parent?.bounds.y || 0)}px`,\n"
+        "width:`${Math.max(0, node.bounds.w)}px`,height:`${Math.max(0, node.bounds.h)}px`});\n"
+        "}",
+        "a11y.js zero padding when text node is clipped off-screen",
     )
     a11y_js = replace_exact(
         a11y_js,

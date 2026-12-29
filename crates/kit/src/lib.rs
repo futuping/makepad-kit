@@ -58,6 +58,11 @@ macro_rules! kit_app_main {
 }
 
 pub mod prelude {
+    #[cfg(feature = "forms")]
+    pub use crate::components::text_area::{
+        decide_textarea_enter, KitTextArea, KitTextAreaRef, KitTextAreaWidgetExt,
+        KitTextAreaWidgetRefExt, TextAreaEnterContext, TextAreaEnterDecision, TextAreaMetrics,
+    };
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
         check_box::{
@@ -104,6 +109,8 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::button::script_mod(vm);
     components::icon_button::script_mod(vm);
     components::text_input::script_mod(vm);
+    #[cfg(feature = "forms")]
+    components::text_area::script_mod(vm);
     components::field::script_mod(vm);
     components::check_box::script_mod(vm);
     components::switch::script_mod(vm);
@@ -2318,6 +2325,382 @@ mod tests {
             );
             assert_eq!(res, a11y_tree::ActionResult::Handled);
             assert_eq!(md.text(), "Rust组件库English中文多选测试");
+        });
+    }
+
+    #[cfg(feature = "forms")]
+    #[test]
+    fn text_area_ime_newline_shortcut_multiline_drag_autoscroll_and_theme_reload() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(520.0, 480.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 480 height: 440 flow: Down spacing: 12 padding: 16
+                        before_btn := KitButton{ text: "Before" }
+                        ta_main := KitTextArea{
+                            width: 320
+                            a11y_name: "Project description"
+                            empty_text: "Describe rollout scope..."
+                        }
+                        ta_ro := KitTextArea{
+                            width: 320
+                            a11y_name: "Audit notes"
+                            is_read_only: true
+                            text: "只读首行\nRead-only line 2"
+                        }
+                        ta_dis := KitTextArea{
+                            width: 320
+                            a11y_name: "Locked notes"
+                            enabled: false
+                            text: "Disabled notes"
+                        }
+                        after_btn := KitButton{ text: "After" }
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let ta = root.kit_text_area(&cx, ids!(ta_main));
+            let ta_w = root.widget(&cx, ids!(ta_main));
+            let ro = root.kit_text_area(&cx, ids!(ta_ro));
+            let ro_w = root.widget(&cx, ids!(ta_ro));
+            let dis_w = root.widget(&cx, ids!(ta_dis));
+
+            // 1. Semantics & geometry: min-h-16 (>= 64px, default 84px), Role::TextArea, MULTILINE, nav filter.
+            let ta_rect = ta_w.area().rect(&cx);
+            assert!(
+                ta_rect.size.y >= 64.0,
+                "expected >= 64px height, got {}",
+                ta_rect.size.y
+            );
+            let ta_node = inspect_node::<KitTextArea>(&cx, &ta_w);
+            assert_eq!(ta_node.role, a11y_tree::Role::TextArea);
+            assert_eq!(ta_node.name, "Project description");
+            assert!(ta_node.states.contains(a11y_tree::States::MULTILINE));
+            assert!(ta_node.states.contains(a11y_tree::States::EDITABLE));
+            assert!(navigation::is_kit(&cx, &ta_w));
+            assert!(!navigation::is_unavailable_kit(&cx, &ta_w));
+
+            let ro_node = inspect_node::<KitTextArea>(&cx, &ro_w);
+            assert_eq!(ro_node.role, a11y_tree::Role::TextArea);
+            assert!(ro_node.states.contains(a11y_tree::States::READ_ONLY));
+            assert!(!ro_node.states.contains(a11y_tree::States::EDITABLE));
+
+            let dis_node = inspect_node::<KitTextArea>(&cx, &dis_w);
+            assert!(dis_node.states.contains(a11y_tree::States::DISABLED));
+            assert!(dis_node.actions.is_empty());
+            assert!(navigation::is_unavailable_kit(&cx, &dis_w));
+
+            // 2. Active IME preedit: Enter and Cmd/Ctrl+Enter finalize composition with 0 newlines & 0 submits.
+            ta.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let primary_mods = KeyModifiers {
+                shift: false,
+                control: !cfg!(target_vendor = "apple"),
+                alt: false,
+                logo: cfg!(target_vendor = "apple"),
+            };
+            let preedit = Event::TextInput(TextInputEvent {
+                input: "甲乙".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &preedit, &mut Scope::empty());
+            });
+            assert!(ta.is_composing());
+            // Conflicting external write during active composition is deferred without clobbering preedit.
+            assert_eq!(
+                ta.sync_external_text(&mut cx, "外部覆盖"),
+                Err(makepad_widgets::text_input::ReplaceRangeError::Composing)
+            );
+            assert_eq!(ta.text(), "甲乙");
+
+            let shortcut_enter = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: primary_mods,
+                time: 0.1,
+            });
+            let ime_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &shortcut_enter, &mut Scope::empty());
+            });
+            assert!(!ta.is_composing());
+            assert_eq!(
+                ta.submitted(&ime_actions),
+                None,
+                "IME Enter must not submit"
+            );
+            assert_eq!(ta.text(), "甲乙", "IME Enter must not insert newline");
+
+            // 2b. OS sequence where IME commits candidate (`replace_last: false`) first and dispatches
+            //     trailing `ReturnKey` in the same `redraw_id` frame: must also produce 0 newlines & 0 submits.
+            ta.set_text_reset(&mut cx, "");
+            let preedit2 = Event::TextInput(TextInputEvent {
+                input: "nihao".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let commit2 = Event::TextInput(TextInputEvent {
+                input: "甲乙".to_owned(),
+                replace_last: false,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &preedit2, &mut Scope::empty());
+                root.handle_event(cx, &commit2, &mut Scope::empty());
+            });
+            assert!(!ta.is_composing());
+            let plain_enter = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.11,
+            });
+            let same_frame_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &plain_enter, &mut Scope::empty());
+            });
+            assert_eq!(ta.submitted(&same_frame_actions), None);
+            assert_eq!(ta.changed(&same_frame_actions), None);
+            assert_eq!(ta.text(), "甲乙");
+
+            // 3. Plain Enter between "甲" and "乙" on next frame inserts exactly one '\n' with 0 submits.
+            cx.redraw_id += 1;
+            let between_byte = "甲".len();
+            ta.set_selection(
+                &mut cx,
+                Selection {
+                    anchor: Cursor {
+                        index: between_byte,
+                        prefer_next_row: false,
+                    },
+                    cursor: Cursor {
+                        index: between_byte,
+                        prefer_next_row: false,
+                    },
+                },
+            );
+            let nl_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &plain_enter, &mut Scope::empty());
+            });
+            assert_eq!(ta.changed(&nl_actions).as_deref(), Some("甲\n乙"));
+            assert_eq!(ta.submitted(&nl_actions), None);
+            assert_eq!(ta.text(), "甲\n乙");
+
+            // 4. Explicit Cmd/Ctrl+Enter submits once, suppresses key-repeat, and respects `submit_on_shortcut = false`.
+            let sub_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &shortcut_enter, &mut Scope::empty());
+            });
+            assert_eq!(
+                ta.submitted(&sub_actions).map(|(t, _)| t).as_deref(),
+                Some("甲\n乙")
+            );
+            assert_eq!(ta.changed(&sub_actions), None);
+            assert_eq!(ta.text(), "甲\n乙");
+
+            let repeat_shortcut = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: true,
+                modifiers: primary_mods,
+                time: 0.2,
+            });
+            let rep_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &repeat_shortcut, &mut Scope::empty());
+            });
+            assert_eq!(
+                ta.submitted(&rep_actions),
+                None,
+                "held key-repeat must not submit twice"
+            );
+            assert_eq!(ta.text(), "甲\n乙");
+
+            ta.set_submit_on_shortcut(false);
+            let disabled_sub_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &shortcut_enter, &mut Scope::empty());
+            });
+            assert_eq!(ta.submitted(&disabled_sub_actions), None);
+            assert_eq!(ta.text(), "甲\n乙");
+            ta.set_submit_on_shortcut(true);
+
+            // 5. Read-only allows selection without editing or submitting.
+            ro.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let ro_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &plain_enter, &mut Scope::empty());
+                root.handle_event(cx, &shortcut_enter, &mut Scope::empty());
+            });
+            assert_eq!(ro.changed(&ro_actions), None);
+            assert_eq!(ro.submitted(&ro_actions), None);
+            assert_eq!(ro.text(), "只读首行\nRead-only line 2");
+
+            // 6. Multi-line CJK + ZWJ Emoji + trailing empty line upward drag & vertical edge auto-scroll.
+            let sample = "首行👩‍💻测试\n次行 English\n第3行说明\n第4行内容\n第5行结尾\n";
+            ta.set_text_reset(&mut cx, sample);
+            ta.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            // Scroll cursor to the trailing empty 6th line first so bottom rows are visible.
+            ta.set_selection(
+                &mut cx,
+                Selection {
+                    anchor: Cursor {
+                        index: sample.len(),
+                        prefer_next_row: false,
+                    },
+                    cursor: Cursor {
+                        index: sample.len(),
+                        prefer_next_row: false,
+                    },
+                },
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let node_after = inspect_node::<KitTextArea>(&cx, &ta_w);
+            let lines = &node_after.text.as_ref().unwrap().lines;
+            assert_eq!(
+                lines.len(),
+                6,
+                "expected 6 rows including trailing empty line"
+            );
+            let last_line = lines.last().unwrap();
+            let start_pt = dvec2(
+                last_line.rect.x as f64 + 4.0,
+                (last_line.rect.y + last_line.rect.h * 0.5) as f64,
+            );
+            let box_rect = ta_w.area().rect(&cx);
+            let above_top = dvec2(box_rect.pos.x + 12.0, box_rect.pos.y - 28.0);
+
+            root.handle_event(&mut cx, &mouse_down(start_pt, 10.0), &mut Scope::empty());
+            assert_eq!(ta.selection().anchor.index, sample.len());
+
+            root.handle_event(&mut cx, &mouse_move(above_top, 10.05), &mut Scope::empty());
+            for step in 0..32 {
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+                let ev = Event::NextFrame(NextFrameEvent {
+                    frame: step + 1,
+                    time: 10.1 + step as f64 * 0.016,
+                    set: (0u64..256).map(NextFrame).collect(),
+                });
+                root.handle_event(&mut cx, &ev, &mut Scope::empty());
+                if ta.selected_text() == sample {
+                    break;
+                }
+            }
+            root.handle_event(&mut cx, &mouse_up(above_top, 10.6), &mut Scope::empty());
+            assert_eq!(
+                (ta.selection().anchor.index, ta.selection().cursor.index),
+                (sample.len(), 0),
+                "upward drag from trailing empty line past top edge must select whole text cleanly"
+            );
+            assert_eq!(ta.selected_text(), sample);
+
+            // Verify MouseUp stopped auto-scroll and left zero residual drag selection state.
+            ta.set_selection(
+                &mut cx,
+                Selection {
+                    anchor: Cursor {
+                        index: 0,
+                        prefer_next_row: false,
+                    },
+                    cursor: Cursor {
+                        index: "首行".len(),
+                        prefer_next_row: false,
+                    },
+                },
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let post_up_nf = Event::NextFrame(NextFrameEvent {
+                frame: 99,
+                time: 11.0,
+                set: (0u64..256).map(NextFrame).collect(),
+            });
+            root.handle_event(&mut cx, &post_up_nf, &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_move(above_top, 11.05), &mut Scope::empty());
+            assert_eq!(
+                ta.selected_text(),
+                "首行",
+                "MouseUp must stop vertical auto-scroll and residual mouse drag"
+            );
+
+            // 7. External normalization + twice theme reload preserves selection, undo, and flags with 0 echoes.
+            ta.set_text_reset(&mut cx, "");
+            for piece in ["第一段👩‍💻", "\n第二段 draft"] {
+                let ev = Event::TextInput(TextInputEvent {
+                    input: (*piece).to_owned(),
+                    replace_last: false,
+                    was_paste: true,
+                    composition: None,
+                    full_state_sync: None,
+                    replace_range: None,
+                });
+                let _ = cx.capture_actions(|cx| {
+                    root.handle_event(cx, &ev, &mut Scope::empty());
+                });
+            }
+            let zjw_end = "第一段👩‍💻".len();
+            ta.set_selection(
+                &mut cx,
+                Selection {
+                    anchor: Cursor {
+                        index: 0,
+                        prefer_next_row: false,
+                    },
+                    cursor: Cursor {
+                        index: zjw_end,
+                        prefer_next_row: false,
+                    },
+                },
+            );
+            ta.set_invalid(&mut cx, true);
+            ta.set_min_rows(&mut cx, 4);
+
+            let norm_actions = cx.capture_actions(|cx| {
+                ta.sync_external_text(cx, "第一段👩‍💻\n第二段 READY")
+                    .expect("echo-free sync");
+            });
+            assert_eq!(ta.changed(&norm_actions), None);
+            assert_eq!(ta.selected_text(), "第一段👩‍💻");
+
+            for theme in [BaseTheme::Dark, BaseTheme::Light] {
+                set_base_theme(&mut cx, theme);
+                cx.with_vm(|vm| {
+                    super::script_mod(vm);
+                    root.script_apply(
+                        vm,
+                        &Apply::Reload,
+                        &mut Scope::empty(),
+                        root.script_source().into(),
+                    );
+                });
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+            }
+            assert!(ta.invalid());
+            assert_eq!(ta.min_rows(), 4);
+            assert_eq!(ta.selected_text(), "第一段👩‍💻");
+            assert!(ta.undo(&mut cx));
+            assert_eq!(ta.text(), "第一段👩‍💻\n第二段 draft");
         });
     }
 }

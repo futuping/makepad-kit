@@ -22,6 +22,8 @@ pub enum PageId {
     Icon,
     IconButton,
     Input,
+    #[cfg(feature = "forms")]
+    Textarea,
     Label,
     Select,
     Switch,
@@ -30,6 +32,9 @@ pub enum PageId {
 
 pub struct PageMeta {
     pub id: PageId,
+    pub slug: &'static str,
+    pub default_case_id: &'static str,
+    pub feature: Option<&'static str>,
     pub section: TopSection,
     pub sidebar_id: &'static [LiveId],
     pub container_id: &'static [LiveId],
@@ -42,7 +47,7 @@ pub struct PageMeta {
 }
 
 impl PageId {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: &'static [Self] = &[
         Self::Introduction,
         Self::Installation,
         Self::WorkspaceSettings,
@@ -54,11 +59,49 @@ impl PageId {
         Self::Icon,
         Self::IconButton,
         Self::Input,
+        #[cfg(feature = "forms")]
+        Self::Textarea,
         Self::Label,
         Self::Select,
         Self::Switch,
         Self::Tooltip,
     ];
+
+    pub fn component_count() -> usize {
+        PAGES
+            .iter()
+            .filter(|p| p.section == TopSection::Components)
+            .count()
+    }
+
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        let cleaned = raw
+            .trim()
+            .trim_start_matches('#')
+            .trim_start_matches('/')
+            .split(['?', '&'])
+            .next()
+            .unwrap_or("")
+            .trim_matches('/')
+            .to_ascii_lowercase();
+        if cleaned.is_empty() {
+            return None;
+        }
+        if let Some(page) = PAGES.iter().find(|p| p.slug == cleaned) {
+            return Some(page.id);
+        }
+        match cleaned.as_str() {
+            "intro" | "docs" => Some(Self::Introduction),
+            "install" => Some(Self::Installation),
+            "settings" | "blocks" => Some(Self::WorkspaceSettings),
+            "check-box" | "kitcheckbox" => Some(Self::Checkbox),
+            "iconbutton" | "kiticonbutton" => Some(Self::IconButton),
+            "text-input" | "textinput" | "kittextinput" => Some(Self::Input),
+            #[cfg(feature = "forms")]
+            "text-area" | "kittextarea" => Some(Self::Textarea),
+            _ => None,
+        }
+    }
 
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|&p| p == self).unwrap_or(0)
@@ -86,6 +129,15 @@ impl PageId {
 pub const INSTALL_CARGO_SNIPPET: &str = r#"[dependencies]
 makepad-kit = { git = "https://github.com/futuping/makepad-kit.git", default-features = false }"#;
 
+pub fn install_cargo_snippet_for(feature: Option<&str>) -> String {
+    match feature {
+        Some(feat) if !feat.is_empty() => format!(
+            "[dependencies]\nmakepad-kit = {{ git = \"https://github.com/futuping/makepad-kit.git\", default-features = false, features = [\"{feat}\"] }}"
+        ),
+        _ => INSTALL_CARGO_SNIPPET.to_owned(),
+    }
+}
+
 pub const INSTALL_NIX_SNIPPET: &str = r#"git clone https://github.com/futuping/makepad-kit.git
 cd makepad-kit
 nix develop --command ./scripts/build-web"#;
@@ -104,9 +156,12 @@ pub fn with_line_numbers(code: &str) -> (String, String) {
     (nums, body)
 }
 
-pub const PAGES: [PageMeta; 15] = [
+pub const PAGES: &[PageMeta] = &[
     PageMeta {
         id: PageId::Introduction,
+        slug: "introduction",
+        default_case_id: "docs/introduction",
+        feature: None,
         section: TopSection::Docs,
         sidebar_id: ids!(nav_intro),
         container_id: ids!(page_intro),
@@ -139,6 +194,9 @@ script_mod! {
     },
     PageMeta {
         id: PageId::Installation,
+        slug: "installation",
+        default_case_id: "docs/installation",
+        feature: None,
         section: TopSection::Docs,
         sidebar_id: ids!(nav_install),
         container_id: ids!(page_install),
@@ -177,6 +235,9 @@ impl AppMain for App {
     },
     PageMeta {
         id: PageId::WorkspaceSettings,
+        slug: "workspace-settings",
+        default_case_id: "blocks/workspace-settings",
+        feature: None,
         section: TopSection::Blocks,
         sidebar_id: ids!(nav_settings),
         container_id: ids!(page_settings),
@@ -211,6 +272,9 @@ self.ui
     },
     PageMeta {
         id: PageId::Button,
+        slug: "button",
+        default_case_id: "button/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_button),
         container_id: ids!(page_button),
@@ -243,6 +307,9 @@ if self.ui.button(cx, ids!(save_btn)).clicked(actions) {
     },
     PageMeta {
         id: PageId::Checkbox,
+        slug: "checkbox",
+        default_case_id: "check-box/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_checkbox),
         container_id: ids!(page_checkbox),
@@ -272,6 +339,9 @@ View{
     },
     PageMeta {
         id: PageId::Dialog,
+        slug: "dialog",
+        default_case_id: "dialog/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_dialog),
         container_id: ids!(page_dialog),
@@ -302,6 +372,9 @@ View{
     },
     PageMeta {
         id: PageId::Divider,
+        slug: "divider",
+        default_case_id: "divider/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_divider),
         container_id: ids!(page_divider),
@@ -335,6 +408,9 @@ KitDividerVertical{}"#,
     },
     PageMeta {
         id: PageId::Field,
+        slug: "field",
+        default_case_id: "field/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_field),
         container_id: ids!(page_field),
@@ -362,6 +438,9 @@ if let Some(val) = field.changed(actions) {
     },
     PageMeta {
         id: PageId::Icon,
+        slug: "icon",
+        default_case_id: "icon/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_icon),
         container_id: ids!(page_icon),
@@ -390,6 +469,9 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
     },
     PageMeta {
         id: PageId::IconButton,
+        slug: "icon-button",
+        default_case_id: "icon-button/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_icon_button),
         container_id: ids!(page_icon_button),
@@ -421,6 +503,9 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
     },
     PageMeta {
         id: PageId::Input,
+        slug: "input",
+        default_case_id: "text-input/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_input),
         container_id: ids!(page_input),
@@ -444,8 +529,48 @@ if let Some(value) = email.changed(actions) {
     // Minimal UTF-8 diff write-back preserves caret & undo stack
 }"#,
     },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Textarea,
+        slug: "textarea",
+        default_case_id: "text-area/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_textarea),
+        container_id: ids!(page_textarea),
+        title: "Textarea",
+        lead: "Displays a multi-line form textarea (`features = [\"forms\"]`) with soft wrapping, IME-safe Enter handling, and explicit Cmd/Ctrl+Enter submission.",
+        toc: [
+            ("Overview", 0.0),
+            ("IME & Shortcut Submit", 420.0),
+            ("Invalid & Read-only", 820.0),
+            ("Installation", 1180.0),
+            ("Usage", 1460.0),
+        ],
+        keywords: "textarea text-area multiline editor notes description forms ime cmd+enter ctrl+enter wrap scroll readonly invalid",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+notes := KitTextArea{
+    width: 380
+    min_rows: 3
+    a11y_name: "Release summary"
+    empty_text: "Describe rollout scope (Cmd/Ctrl+Enter submits)..."
+}"#,
+        usage_code: r#"let notes = self.ui.kit_text_area(cx, ids!(notes));
+if let Some(draft) = notes.changed(actions) {
+    // Plain Enter inserts '\n'; IME candidate Enter never submits
+}
+if let Some((submitted, _mods)) = notes.submitted(actions) {
+    // Fires once on Cmd+Enter (macOS) / Ctrl+Enter (Linux/Windows/Web)
+    let _ = submitted;
+}"#,
+    },
     PageMeta {
         id: PageId::Label,
+        slug: "label",
+        default_case_id: "label/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_label),
         container_id: ids!(page_label),
@@ -475,6 +600,9 @@ if let Some(value) = email.changed(actions) {
     },
     PageMeta {
         id: PageId::Select,
+        slug: "select",
+        default_case_id: "select/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_select),
         container_id: ids!(page_select),
@@ -503,6 +631,9 @@ if let Some(value) = email.changed(actions) {
     },
     PageMeta {
         id: PageId::Switch,
+        slug: "switch",
+        default_case_id: "switch/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_switch),
         container_id: ids!(page_switch),
@@ -527,6 +658,9 @@ if let Some(value) = email.changed(actions) {
     },
     PageMeta {
         id: PageId::Tooltip,
+        slug: "tooltip",
+        default_case_id: "tooltip/default",
+        feature: None,
         section: TopSection::Components,
         sidebar_id: ids!(nav_tooltip),
         container_id: ids!(page_tooltip),

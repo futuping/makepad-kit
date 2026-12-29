@@ -23,7 +23,7 @@ script_mod! {
                     width: Fill height: Fit flow: Right align: Center spacing: 10
                     intro_try_components := KitButton{ text: "Browse Components" }
                     intro_try_settings := KitButtonOutline{ text: "Open Settings Block" }
-                    intro_try_secondary := KitButtonSecondary{ text: "v0.1 · 12 Controls" }
+                    intro_count_pill := KitButtonSecondary{ text: "GPU Controls" }
                 }
                 FlowView{
                     width: 420 height: Fit flow: Right align: Center spacing: 16
@@ -62,14 +62,14 @@ script_mod! {
             }
         }
 
-        H2{ text: "v0.1 Component Matrix" }
+        H2{ text: "Component Matrix" }
         BodyCopy{
             text: "Select any component from the left sidebar or press Cmd+K / Ctrl+K to jump directly to interactive previews and copyable Makepad script_mod! snippets."
         }
         CodeBox{
             CodeNums{ text: " 1\n 2\n 3\n 4" }
             CodeBody{
-                text: "Foundation & Actions : KitButton · KitIconButton · KitLabel · KitIcon\nLayout & Containers  : KitDivider · KitDividerVertical\nInputs & Forms       : KitTextInput · KitField · KitCheckBox · KitSwitch · KitSelect\nOverlays & Host      : KitTooltip · KitDialog · KitHost"
+                text: "Foundation & Actions : KitButton · KitIconButton · KitLabel · KitIcon\nLayout & Containers  : KitDivider · KitDividerVertical\nInputs & Forms       : KitTextInput · KitTextArea (forms) · KitField · KitCheckBox · KitSwitch · KitSelect\nOverlays & Host      : KitTooltip · KitDialog · KitHost"
             }
         }
     }

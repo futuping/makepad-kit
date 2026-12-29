@@ -18,5 +18,9 @@ path = "src/bin/makepad-kit-web.rs"
 name = "makepad-kit-settings"
 path = "src/bin/makepad-kit-settings.rs"
 
+[features]
+default = ["forms"]
+forms = ["makepad-kit/forms"]
+
 [dependencies]
 makepad-kit.workspace = true

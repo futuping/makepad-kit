@@ -7,6 +7,14 @@ version = "0.0.0"
 publish = false
 edition = "2021"
 
+[features]
+default = []
+forms = ["makepad-kit/forms"]
+
+[[example]]
+name = "advanced_forms"
+required-features = ["forms"]
+
 [dependencies]
 makepad-kit = { path = "../../../crates/kit", default-features = false }
 

@@ -75,6 +75,17 @@ pub(crate) fn record_button_template(vm: &mut ScriptVm) {
 // prototype chain rather than a label, path, or application-specific ID.
 pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
     if item.borrow::<KitTextInput>().is_some()
+        || {
+            #[cfg(feature = "forms")]
+            {
+                item.borrow::<crate::components::text_area::KitTextArea>()
+                    .is_some()
+            }
+            #[cfg(not(feature = "forms"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -127,6 +138,10 @@ pub(crate) fn unavailable_area_for(cx: &Cx, item: &WidgetRef) -> Option<Area> {
 fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     if let Some(input) = item.borrow::<KitTextInput>() {
         return (!input.enabled()).then(|| input.area());
+    }
+    #[cfg(feature = "forms")]
+    if let Some(area) = item.borrow::<crate::components::text_area::KitTextArea>() {
+        return (!area.enabled()).then(|| area.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

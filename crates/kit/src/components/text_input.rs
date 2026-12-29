@@ -194,13 +194,13 @@ pub struct DrawKitInputChrome {
     #[deref]
     draw_super: DrawQuad,
     #[live]
-    focus: f32,
+    pub focus: f32,
     #[live]
-    disabled: f32,
+    pub disabled: f32,
     #[live]
-    invalid: f32,
+    pub invalid: f32,
     #[live(10.0)]
-    border_radius: f32,
+    pub border_radius: f32,
 }
 
 #[derive(Script, Widget)]
@@ -353,7 +353,7 @@ impl ScriptHook for KitTextInput {
 /// Compute the minimal changed UTF-8 slice `(start..old_end, start..new_end)` aligned
 /// to `char` boundaries, plus a mapped selection that preserves in-span offsets when
 /// the character count is unchanged and clamps safely otherwise.
-fn diff_and_map_selection(
+pub(crate) fn diff_and_map_selection(
     old: &str,
     new: &str,
     selection: Selection,
