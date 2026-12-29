@@ -2,7 +2,7 @@
 
 A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline, **v0.1** ships all 12 resident controls (`KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog`), the per-window `KitHost` overlay host, an end-to-end [Workspace Settings sample](tests/fixtures/kit-only/examples/settings.rs) and the [v0.1 compatibility matrix](docs/compatibility.md), with light and dark palettes aligned to [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
 
-[Run the Gallery](#run-the-gallery) · [Settings sample](tests/fixtures/kit-only/examples/settings.rs) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Compatibility](docs/compatibility.md) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
+[**Live Web Gallery**](https://futuping.github.io/makepad-kit/) · [**Live Settings Demo**](https://futuping.github.io/makepad-kit/settings.html) · [Run locally](#run-the-gallery) · [Build for Web](#build-for-the-web) · [Settings sample](tests/fixtures/kit-only/examples/settings.rs) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Compatibility](docs/compatibility.md) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gallery-dark.png">
@@ -21,6 +21,22 @@ nix develop --command cargo run --locked -p makepad-kit-gallery
 
 With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `direnv exec . cargo run --locked`. Scroll through the **Foundation & Actions**, **Layout & Containers**, **Inputs & Forms** and **Overlays & Menus** groups, interact with any control, tooltip or modal dialog, or step with **Next story** to inspect all 68 stable Story IDs and copyable Makepad script snippets. Try Tab, Shift+Tab, Space, Enter, Escape, Dark / Light and Reset.
 
+## Build for the Web
+
+Try the deployed WebGL2 / WebAssembly builds directly in your browser without installing Rust or Nix:
+
+- **Interactive Component Gallery** (all 12 v0.1 controls, 68 Story IDs, Light/Dark theme switch & DSL inspector): <https://futuping.github.io/makepad-kit/>
+- **Workspace Settings Demo** (end-to-end validation, controlled switches, grandfathered select rollback & modal confirmation): <https://futuping.github.io/makepad-kit/settings.html>
+
+To build the static Web distribution locally under `target/web-dist` (single-threaded Wasm requiring no `COOP`/`COEP` `SharedArrayBuffer` headers, deployable to GitHub Pages or any static CDN):
+
+```sh
+nix develop --command ./scripts/build-web
+nix develop --command python3 -m http.server 8080 --directory target/web-dist
+```
+
+Pushes to `main` automatically build and deploy `target/web-dist` through [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
 ## Use the components
 
 The [external consumer](tests/fixtures/kit-only) depends only on `makepad-kit`. In a sibling workspace use a path dependency. For a remote dependency, pin the tested Git revision. There is no crates.io release yet.
@@ -37,9 +53,11 @@ pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 ```
 
-In the app's `AppMain::script_mod`, register the upstream widgets, then the Kit, then your own templates on every pass.
+In the app's `AppMain::script_mod`, register the upstream widgets, then the Kit, then your own templates on every pass, and invoke `kit_app_main!(App);` so `cargo-makepad` packages all four Geist / `KitText` font assets for Web and mobile bundles.
 
 ```rust
+kit_app_main!(App);
+
 fn script_mod(vm: &mut ScriptVm) -> ScriptValue {
     makepad_widgets::script_mod(vm);
     makepad_kit::script_mod(vm);
@@ -147,4 +165,4 @@ Close interactive samples to continue. `scripts/check-ui` installs the matching 
 
 ## Scope and licensing
 
-[Component backlog](docs/components.csv) tracks staged targets and [compatibility matrix](docs/compatibility.md) separates locally verified Apple Silicon macOS evidence from pending Linux, Windows, Web and mobile hardware checks. Milestone **v0.1** (Batches A–E: `K-001` through `K-012`, per-window `KitHost`, end-to-end settings sample and compatibility table) is complete; v0.2+ (`K-013`+) remains planned. Original code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). [Geist](crates/kit/resources/fonts/OFL.txt) is covered by SIL OFL 1.1. Bundled icons from [Lucide](crates/kit/resources/icons/LICENSE-lucide) are ISC-licensed. The [reference UI](tests/visual/LICENSE-shadcn) is MIT-licensed.
+[Component backlog](docs/components.csv) tracks staged targets and [compatibility matrix](docs/compatibility.md) separates verified Apple Silicon macOS native and WebAssembly (`wasm32-unknown-unknown` / WebGL2) evidence from pending Linux, Windows and mobile hardware checks. Milestone **v0.1** (Batches A–E: `K-001` through `K-012`, per-window `KitHost`, end-to-end settings sample, Web distribution and compatibility table) is complete; v0.2+ (`K-013`+) remains planned. Original code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). [Geist](crates/kit/resources/fonts/OFL.txt) is covered by SIL OFL 1.1. Bundled icons from [Lucide](crates/kit/resources/icons/LICENSE-lucide) are ISC-licensed. The [reference UI](tests/visual/LICENSE-shadcn) is MIT-licensed.

@@ -247,6 +247,8 @@ pub struct KitTextInput {
     #[rust]
     composing_redraw_id: Option<u64>,
     #[rust]
+    laidout_font_generations: Option<(u64, u64)>,
+    #[rust]
     labelled_by: Option<a11y_tree::NodeId>,
     #[rust]
     described_by: Option<a11y_tree::NodeId>,
@@ -692,6 +694,34 @@ impl Widget for KitTextInput {
             return DrawStep::done();
         }
         self.seeded = true;
+        let font_generations = {
+            let cx_ref: &mut Cx = cx.cx.cx;
+            let family_gen = if cx_ref
+                .has_global::<std::rc::Rc<std::cell::RefCell<makepad_draw::text::fonts::Fonts>>>()
+            {
+                cx_ref
+                    .get_global::<std::rc::Rc<std::cell::RefCell<makepad_draw::text::fonts::Fonts>>>(
+                    )
+                    .borrow()
+                    .font_family_generation()
+            } else {
+                0
+            };
+            (family_gen, cx_ref.script_resource_generation())
+        };
+        if self.laidout_font_generations != Some(font_generations) {
+            let had_prev = self
+                .laidout_font_generations
+                .replace(font_generations)
+                .is_some();
+            if had_prev {
+                // Upstream `TextInput` caches `laidout_text` without keying on async font or
+                // resource generations (e.g. Web `.ttf` fetches or lazy CJK fallback loads).
+                // Re-applying `is_password` clears `laidout_text` while preserving text,
+                // selection and undo history.
+                self.inner.set_is_password(cx.cx.cx, self.is_password);
+            }
+        }
         self.draw_chrome.focus = if self.focused(cx.cx.cx) && self.enabled {
             1.0
         } else {

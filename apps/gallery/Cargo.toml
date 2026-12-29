@@ -5,6 +5,15 @@ license.workspace = true
 repository.workspace = true
 edition.workspace = true
 publish.workspace = true
+default-run = "makepad-kit-gallery"
+
+[[bin]]
+name = "makepad-kit-gallery"
+path = "src/main.rs"
+
+[[bin]]
+name = "makepad-kit-settings"
+path = "../../tests/fixtures/kit-only/examples/settings.rs"
 
 [dependencies]
 makepad-kit.workspace = true

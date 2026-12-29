@@ -8,7 +8,7 @@
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 
-app_main!(App);
+kit_app_main!(App);
 
 script_mod! {
     use mod.prelude.widgets.*

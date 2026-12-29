@@ -7,6 +7,56 @@ pub mod components;
 mod navigation;
 pub mod theme;
 
+/// Logical font asset paths bundled by `makepad-kit` for `cargo-makepad` Web/Desktop/Mobile packaging.
+pub const KIT_FONT_ASSETS: [&str; 4] = [
+    "makepad_kit/resources/fonts/Geist-Regular.ttf",
+    "makepad_kit/resources/fonts/Geist-Medium.ttf",
+    "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
+    "makepad_kit/resources/fonts/KitText-Medium.ttf",
+];
+
+/// Wraps Makepad's [`makepad_widgets::app_main!`] while declaring `makepad-kit`'s
+/// Geist and `KitText` font strikes in the `makepad.font-assets.v1` packaging manifest
+/// so `cargo makepad wasm/desktop/apple/android` bundles all Kit fonts automatically.
+#[macro_export]
+macro_rules! kit_app_main {
+    ( $app:ident ) => {
+        $crate::makepad_widgets::app_main!(
+            $app,
+            font_assets: [
+                "makepad_kit/resources/fonts/Geist-Regular.ttf",
+                "makepad_kit/resources/fonts/Geist-Medium.ttf",
+                "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
+                "makepad_kit/resources/fonts/KitText-Medium.ttf",
+            ]
+        );
+    };
+    ( $app:ident, font_assets: [$($asset:expr),* $(,)?] ) => {
+        $crate::makepad_widgets::app_main!(
+            $app,
+            font_assets: [
+                "makepad_kit/resources/fonts/Geist-Regular.ttf",
+                "makepad_kit/resources/fonts/Geist-Medium.ttf",
+                "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
+                "makepad_kit/resources/fonts/KitText-Medium.ttf",
+                $($asset),*
+            ]
+        );
+    };
+    ( $app:ident, configure: $configure:expr ) => {
+        $crate::makepad_widgets::app_main!(
+            $app,
+            font_assets: [
+                "makepad_kit/resources/fonts/Geist-Regular.ttf",
+                "makepad_kit/resources/fonts/Geist-Medium.ttf",
+                "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
+                "makepad_kit/resources/fonts/KitText-Medium.ttf",
+            ],
+            configure: $configure
+        );
+    };
+}
+
 pub mod prelude {
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
@@ -42,6 +92,7 @@ pub mod prelude {
         },
     };
     pub use crate::makepad_widgets::*;
+    pub use crate::{kit_app_main, KIT_FONT_ASSETS};
 }
 
 pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {

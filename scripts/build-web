@@ -1,0 +1,527 @@
+#!/usr/bin/env python3
+"""Build Makepad Kit's static Web (Wasm/WebGL2) distribution for any static host (including GitHub Pages).
+
+Run inside the repository's Nix dev shell:
+    direnv exec . scripts/build-web [OUT_DIR]
+
+Installs the pinned `cargo-makepad` CLI under `target/tools` only (matching the exact
+`makepad-widgets` git rev in `Cargo.toml`), compiles single-threaded release Wasm bundles
+(no COOP/COEP SharedArrayBuffer headers required) for both:
+  - `index.html`    -> Makepad Kit Interactive Component Gallery (`makepad-kit-gallery`)
+  - `settings.html` -> End-to-End Workspace Settings Demo (`makepad-kit-settings`, also `/settings/`)
+sharing one set of font, icon, CSS and JS runtime assets under `OUT_DIR` (default: `target/web-dist`).
+"""
+
+import hashlib
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+
+
+ROOT = Path(__file__).resolve().parents[1]
+os.chdir(ROOT)
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
+OUT_DIR = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else TARGET / "web-dist"
+
+UPSTREAM = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["dependencies"][
+    "makepad-widgets"
+]
+TOOL_ROOT = TARGET / "tools"
+CARGO_MAKEPAD = TOOL_ROOT / "bin" / "cargo-makepad"
+STAMP = TOOL_ROOT / "cargo-makepad.rev"
+
+
+def run(*args: str | Path) -> None:
+    subprocess.run([str(a) for a in args], check=True)
+
+
+def ensure_cargo_makepad() -> None:
+    if CARGO_MAKEPAD.is_file() and STAMP.is_file() and STAMP.read_text().strip() == UPSTREAM["rev"]:
+        return
+    run(
+        "cargo",
+        "install",
+        "--git",
+        UPSTREAM["git"],
+        "--rev",
+        UPSTREAM["rev"],
+        "--bin",
+        "cargo-makepad",
+        "--root",
+        TOOL_ROOT,
+        "cargo-makepad",
+    )
+    STAMP.write_text(UPSTREAM["rev"] + "\n")
+
+
+def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
+    html = re.sub(
+        r"<title>.*?</title>",
+        (
+            f"<title>{title}</title>\n"
+            f"        <meta name='description' content='{description}'>"
+        ),
+        raw_html,
+        count=1,
+        flags=re.DOTALL,
+    )
+    # Disable per-frame WebGL synchronous error/framebuffer polls on shipped builds
+    # (as recommended in Makepad's `generate_html` comment) to avoid GPU pipeline stalls.
+    html = html.replace("window.makepad_gl_checks = true;", "window.makepad_gl_checks = false;")
+    # Static hosts (GitHub Pages, S3, Cloudflare Pages) have no `/$report_error` dev endpoint.
+    html = html.replace(
+        "await fetch('/$report_error?data=' + encoded, {cache: 'no-store'});",
+        "console.error('[makepad-kit]', kind, data);",
+    )
+    return html
+
+
+def _read_uleb(buf: bytes | memoryview, pos: int) -> tuple[int, int]:
+    val = 0
+    shift = 0
+    while True:
+        b = buf[pos]
+        pos += 1
+        val |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return val, pos
+        shift += 7
+
+
+def _encode_uleb(val: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = val & 0x7F
+        val >>= 7
+        if val:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _encode_sleb(val: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = val & 0x7F
+        val >>= 7
+        sign_bit = byte & 0x40
+        if (val == 0 and sign_bit == 0) or (val == -1 and sign_bit != 0):
+            out.append(byte)
+            return bytes(out)
+        out.append(byte | 0x80)
+
+
+def stub_desktop_only_wasm_hooks(wasm_bytes: bytes) -> bytes:
+    """Adapt upstream Makepad `15cf31c` desktop assumptions for `wasm32-unknown-unknown`.
+
+    In pinned Makepad (`15cf31c`):
+    1. `Window::handle_event` calls `LiveAnnotate::ensure_app_watcher`, and `ScreenCap::handle_event`
+       listens for `F10` / `Shift+F10` / `Alt+F10` screen-capture hotkeys; both call `std::env::temp_dir()`,
+       which panics on `wasm32-unknown-unknown` (`no filesystem on this platform`).
+    2. `makepad_stack_budget::os_stack_range()` returns `(0, 0)` on `wasm32`, clamping `StackDescent`
+       to a 32 KiB budget instead of Wasm's 1 MiB `--stack-first` shadow stack (`[0, 1048576)`),
+       refusing `script_apply` on nested widget trees.
+    3. Diagnostic helpers such as `makepad_script::inspect_registry::now_ms` call
+       `std::time::SystemTime::now()` / `Instant::now()`, which panic on `wasm32-unknown-unknown`
+       (`time not implemented on this platform`).
+
+    Patching those 5 functions in Section 10 before `wasm-opt -Oz --strip-debug` gives full 1 MiB
+    shadow-stack awareness, panic-free zero timestamps for diagnostic counters, and dead-code
+    elimination of the desktop watcher/recorder graph without altering pinned `Cargo.lock`.
+    """
+    if wasm_bytes[:8] != b"\x00asm\x01\x00\x00\x00":
+        raise RuntimeError("Invalid WebAssembly header")
+
+    sections: list[tuple[int, bytes]] = []
+    pos = 8
+    while pos < len(wasm_bytes):
+        sec_id = wasm_bytes[pos]
+        pos += 1
+        size, pos = _read_uleb(wasm_bytes, pos)
+        sections.append((sec_id, wasm_bytes[pos : pos + size]))
+        pos += size
+
+    types: list[tuple[list[int], list[int]]] = []
+    num_imported_funcs = 0
+    func_types: list[int] = []
+    func_names: dict[int, str] = {}
+
+    for sec_id, payload in sections:
+        p = 0
+        if sec_id == 1:  # Type section
+            cnt, p = _read_uleb(payload, p)
+            for _ in range(cnt):
+                _form = payload[p]
+                p += 1
+                pcnt, p = _read_uleb(payload, p)
+                params = list(payload[p : p + pcnt])
+                p += pcnt
+                rcnt, p = _read_uleb(payload, p)
+                results = list(payload[p : p + rcnt])
+                p += rcnt
+                types.append((params, results))
+        elif sec_id == 2:  # Import section
+            cnt, p = _read_uleb(payload, p)
+            for _ in range(cnt):
+                mlen, p = _read_uleb(payload, p)
+                p += mlen
+                flen, p = _read_uleb(payload, p)
+                p += flen
+                kind = payload[p]
+                p += 1
+                if kind == 0:
+                    _, p = _read_uleb(payload, p)
+                    num_imported_funcs += 1
+                elif kind == 1:
+                    p += 1
+                    flags, p = _read_uleb(payload, p)
+                    _, p = _read_uleb(payload, p)
+                    if flags & 1:
+                        _, p = _read_uleb(payload, p)
+                elif kind == 2:
+                    flags, p = _read_uleb(payload, p)
+                    _, p = _read_uleb(payload, p)
+                    if flags & 1:
+                        _, p = _read_uleb(payload, p)
+                elif kind == 3:
+                    p += 2
+        elif sec_id == 3:  # Function section
+            cnt, p = _read_uleb(payload, p)
+            for _ in range(cnt):
+                tidx, p = _read_uleb(payload, p)
+                func_types.append(tidx)
+        elif sec_id == 0:  # Custom section
+            nlen, p = _read_uleb(payload, p)
+            cname = payload[p : p + nlen].decode("utf-8", "replace")
+            p += nlen
+            if cname == "name":
+                while p < len(payload):
+                    sub_id = payload[p]
+                    p += 1
+                    sub_sz, p = _read_uleb(payload, p)
+                    sub_end = p + sub_sz
+                    if sub_id == 1:  # Function names subsection
+                        fcnt, p2 = _read_uleb(payload, p)
+                        for _ in range(fcnt):
+                            fidx, p2 = _read_uleb(payload, p2)
+                            slen, p2 = _read_uleb(payload, p2)
+                            fname = payload[p2 : p2 + slen].decode("utf-8", "replace")
+                            p2 += slen
+                            func_names[fidx] = fname
+                    p = sub_end
+
+    wasm_noop_void = b"\x00\x0b"
+    # Write 12-byte zero Duration (`secs: 0u64, nanos: 0u32`) to sret pointer `$0`.
+    wasm_zero_time_12b = (
+        b"\x00"              # 0 locals
+        b"\x20\x00"          # local.get $0
+        b"\x42\x00"          # i64.const 0
+        b"\x37\x02\x00"      # i64.store align=4 offset=0
+        b"\x20\x00"          # local.get $0
+        b"\x41\x00"          # i32.const 0
+        b"\x36\x02\x08"      # i32.store align=4 offset=8
+        b"\x0b"              # end
+    )
+    # Return `$0` when `1 <= $0 <= 1048576` (the 1 MiB `--stack-first` Wasm shadow stack), else `65536`.
+    wasm_remaining_stack = (
+        b"\x00"              # 0 locals
+        b"\x20\x00"          # local.get $0
+        b"\x41" + _encode_sleb(65536)
+        + b"\x20\x00"        # local.get $0
+        + b"\x41\x01\x6b"    # i32.const 1; i32.sub
+        + b"\x41" + _encode_sleb(1048576)
+        + b"\x49\x1b\x0b"    # i32.lt_u; select; end
+    )
+
+    I32 = 0x7F
+    I64 = 0x7E
+    wasm_zero_i64 = b"\x00\x42\x00\x0b"
+    replacement_bodies: dict[int, bytes] = {}
+    # `optional=True` handles LLVM Identical Code Folding under `-Zlocation-detail=none`,
+    # where `SystemTime::now` and `Instant::now` share one merged `(i32) -> ()` symbol.
+    targets: list[tuple[str, tuple[str, ...], list[int], list[int], bytes, bool]] = [
+        (
+            "LiveAnnotate::ensure_app_watcher",
+            ("makepad_widgets_core", "LiveAnnotate18ensure_app_watcher"),
+            [I32, I32, I32, I32],
+            [],
+            wasm_noop_void,
+            False,
+        ),
+        (
+            "<ScreenCap as Widget>::handle_event",
+            ("makepad_widgets_core", "9ScreenCap", "6Widget12handle_event"),
+            [I32, I32, I32, I32],
+            [],
+            wasm_noop_void,
+            False,
+        ),
+        (
+            "makepad_stack_budget::remaining_stack_bytes",
+            ("20makepad_stack_budget21remaining_stack_bytes",),
+            [I32],
+            [I32],
+            wasm_remaining_stack,
+            False,
+        ),
+        (
+            "makepad_script::inspect_registry::now_ms",
+            ("14makepad_script16inspect_registry6now_ms",),
+            [],
+            [I64],
+            wasm_zero_i64,
+            True,
+        ),
+        (
+            "std::time::SystemTime::now",
+            ("3std4time", "10SystemTime3now"),
+            [I32],
+            [],
+            wasm_zero_time_12b,
+            True,
+        ),
+        (
+            "std::time::Instant::now",
+            ("3std4time", "7Instant3now"),
+            [I32],
+            [],
+            wasm_zero_time_12b,
+            False,
+        ),
+    ]
+    for label, tokens, exp_params, exp_results, body, optional in targets:
+        matches = [
+            fidx
+            for fidx, name in func_names.items()
+            if all(tok in name for tok in tokens)
+            and name.endswith(tokens[-1])
+            and not name.startswith("_RINv")
+        ]
+        if optional and not matches:
+            continue
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected 1 Wasm symbol for {label}, found {len(matches)}: {matches}")
+        fidx = matches[0]
+        cidx = fidx - num_imported_funcs
+        params, results = types[func_types[cidx]]
+        if params != exp_params or results != exp_results:
+            raise RuntimeError(
+                f"Unexpected Wasm signature for {label}: got ({params}) -> ({results}), "
+                f"expected ({exp_params}) -> ({exp_results})"
+            )
+        replacement_bodies[cidx] = body
+
+    home = os.environ.get("HOME", "").rstrip("/")
+    home_prefix = (home + "/").encode("utf-8") if len(home) > 1 else b""
+    home_redacted = (b"~" + b"/" * (len(home_prefix) - 1)) if home_prefix else b""
+
+    out = bytearray(b"\x00asm\x01\x00\x00\x00")
+    for sec_id, payload in sections:
+        if sec_id == 10:  # Code section
+            p = 0
+            cnt, p = _read_uleb(payload, p)
+            new_code = bytearray(_encode_uleb(cnt))
+            for cidx in range(cnt):
+                bsz, p = _read_uleb(payload, p)
+                body = replacement_bodies.get(cidx, payload[p : p + bsz])
+                p += bsz
+                new_code.extend(_encode_uleb(len(body)))
+                new_code.extend(body)
+            payload = bytes(new_code)
+        elif sec_id == 11 and home_prefix:  # Data section: redact local `$HOME/` in `file!()` strings
+            payload = payload.replace(home_prefix, home_redacted)
+        out.append(sec_id)
+        out.extend(_encode_uleb(len(payload)))
+        out.extend(payload)
+    return bytes(out)
+
+
+def optimize_wasm_standard(wasm_path: Path) -> Path:
+    """Patch desktop-only hooks, strip debug sections, and optimize with `wasm-opt -Oz`.
+
+    Note: Binaryen 133+'s `--all-features` (used by `cargo-makepad --wasm-opt`) emits
+    experimental compact-import sections (`0x7f`) rejected by default in browsers.
+    Explicitly enabling only standard shipped Wasm features keeps 100% browser compatibility
+    across Chrome, Safari, Firefox and Edge while shrinking the binary significantly.
+    """
+    wasm_opt = shutil.which("wasm-opt")
+    if not wasm_opt:
+        raise RuntimeError("`wasm-opt` (Binaryen) is required on PATH; run inside `nix develop` / `direnv exec .`")
+    patched_path = wasm_path.with_suffix(".patched.wasm")
+    patched_path.write_bytes(stub_desktop_only_wasm_hooks(wasm_path.read_bytes()))
+    tmp_out = wasm_path.with_suffix(".opt.wasm")
+    run(
+        wasm_opt,
+        "-Oz",
+        "--strip-debug",
+        "--strip-dwarf",
+        "--strip-producers",
+        "--enable-bulk-memory",
+        "--enable-bulk-memory-opt",
+        "--enable-sign-ext",
+        "--enable-mutable-globals",
+        "--enable-nontrapping-float-to-int",
+        "--enable-multivalue",
+        "--enable-reference-types",
+        "-o",
+        tmp_out,
+        patched_path,
+    )
+    patched_path.unlink(missing_ok=True)
+    data = tmp_out.read_bytes()
+    home = os.environ.get("HOME", "")
+    if len(home) > 1 and home.encode("utf-8") in data:
+        raise RuntimeError(f"Shipped Wasm binary still contains local HOME prefix: {wasm_path.name}")
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    stem_prefix = wasm_path.name.split(".", 1)[0]
+    new_path = wasm_path.with_name(f"{stem_prefix}.{digest}.wasm")
+    wasm_path.unlink()
+    tmp_out.replace(new_path)
+    return new_path
+
+
+def build_wasm_target(bin_name: str) -> tuple[Path, str, str]:
+    app_dir = TARGET / "makepad-wasm-app" / "release" / "makepad-kit-gallery"
+    # Clean stale `.wasm` modules for this binary before building so globbing is unambiguous.
+    if app_dir.is_dir():
+        for old in app_dir.glob(f"{bin_name}.*.wasm"):
+            old.unlink()
+    # Keep symbols (`name` section) out of `cargo-makepad` so `stub_desktop_only_wasm_hooks`
+    # can deterministically stub desktop-only filesystem watchers before `wasm-opt --strip-debug`.
+    run(
+        CARGO_MAKEPAD,
+        "wasm",
+        "build",
+        "--no-threads",
+        "--no-location-detail",
+        "--release",
+        "--locked",
+        "-p",
+        "makepad-kit-gallery",
+        "--bin",
+        bin_name,
+    )
+    matches = sorted(app_dir.glob(f"{bin_name}.*.wasm"))
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one {bin_name}.*.wasm in {app_dir}, found {matches}")
+    orig_wasm = matches[0]
+    raw_html = (app_dir / "index.html").read_text(encoding="utf-8")
+    opt_wasm = optimize_wasm_standard(orig_wasm)
+    if opt_wasm.name != orig_wasm.name:
+        raw_html = raw_html.replace(orig_wasm.name, opt_wasm.name)
+    return app_dir, raw_html, opt_wasm.name
+
+
+def main() -> None:
+    ensure_cargo_makepad()
+
+    if OUT_DIR.exists():
+        shutil.rmtree(OUT_DIR)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. Build Workspace Settings demo first and capture its HTML + hashed `.wasm`.
+    app_dir, settings_raw_html, settings_wasm_name = build_wasm_target("makepad-kit-settings")
+    settings_wasm = app_dir / settings_wasm_name
+    staged_settings_wasm = TARGET / settings_wasm.name
+    shutil.copy2(settings_wasm, staged_settings_wasm)
+
+    # 2. Build Interactive Component Gallery (leaves shared runtime + Gallery `.wasm` in `app_dir`).
+    app_dir, gallery_raw_html, _ = build_wasm_target("makepad-kit-gallery")
+
+    # 3. Assemble clean static distribution in `OUT_DIR`.
+    shutil.copytree(app_dir, OUT_DIR, dirs_exist_ok=True)
+    # Remove any leftover settings `.wasm` from step 1 before copying the exact staged one.
+    for extra in OUT_DIR.glob("makepad-kit-settings.*.wasm"):
+        extra.unlink()
+    shutil.copy2(staged_settings_wasm, OUT_DIR / staged_settings_wasm.name)
+    staged_settings_wasm.unlink(missing_ok=True)
+
+    (OUT_DIR / "index.html").write_text(
+        polish_shipped_html(
+            gallery_raw_html,
+            title="Makepad Kit · Interactive Component Gallery",
+            description=(
+                "Interactive WebGL2 / WebAssembly component gallery for Makepad Kit "
+                "(shadcn/ui Base aligned Rust UI components for Makepad)."
+            ),
+        ),
+        encoding="utf-8",
+    )
+    (OUT_DIR / "settings.html").write_text(
+        polish_shipped_html(
+            settings_raw_html,
+            title="Makepad Kit · Workspace Settings Demo",
+            description=(
+                "End-to-end Makepad Kit Workspace Settings WebAssembly demo showcasing "
+                "all 12 v0.1 controls, validation, controlled switches and modal rollback."
+            ),
+        ),
+        encoding="utf-8",
+    )
+
+    # Support `/settings/` URL directory navigation while sharing root font/runtime assets.
+    settings_dir = OUT_DIR / "settings"
+    settings_dir.mkdir(exist_ok=True)
+    (settings_dir / "index.html").write_text(
+        "<!DOCTYPE html>\n"
+        "<html><head><meta charset='utf-8'>\n"
+        "<title>Redirecting to Workspace Settings…</title>\n"
+        "<meta http-equiv='refresh' content='0; url=../settings.html'>\n"
+        "<script>location.replace('../settings.html' + location.search + location.hash);</script>\n"
+        "</head><body></body></html>\n",
+        encoding="utf-8",
+    )
+
+    # Bypass Jekyll on GitHub Pages so all directories and assets are served verbatim.
+    (OUT_DIR / ".nojekyll").write_text("", encoding="utf-8")
+
+    # Neutralize dev-server-only `/api/crash` & `/$report_error` POST/GET probes in `web.js`
+    # so static hosts (GitHub Pages, S3, CDN) never receive unsupported POST requests.
+    web_js_path = OUT_DIR / "makepad_platform" / "web.js"
+    if web_js_path.is_file():
+        web_js = web_js_path.read_text(encoding="utf-8")
+        web_js = web_js.replace(
+            "const send=async(kind,data)=>{",
+            "const send=async(kind,data)=>{console.error('[makepad-kit]',kind,data);return false;",
+            1,
+        )
+        web_js_path.write_text(web_js, encoding="utf-8")
+
+    # Verify all required Geist / KitText font strikes and Lucide icons were packaged.
+    required_assets = [
+        "makepad_kit/resources/fonts/Geist-Regular.ttf",
+        "makepad_kit/resources/fonts/Geist-Medium.ttf",
+        "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
+        "makepad_kit/resources/fonts/KitText-Medium.ttf",
+        "makepad_kit/resources/icons/check.svg",
+        "makepad_kit/resources/icons/chevron-down.svg",
+        "makepad_kit/resources/icons/chevron-right.svg",
+        "makepad_kit/resources/icons/copy.svg",
+        "makepad_kit/resources/icons/info.svg",
+        "makepad_kit/resources/icons/plus.svg",
+        "makepad_kit/resources/icons/search.svg",
+        "makepad_kit/resources/icons/settings.svg",
+        "makepad_kit/resources/icons/trash.svg",
+        "makepad_kit/resources/icons/x.svg",
+    ]
+    for rel in required_assets:
+        asset = OUT_DIR / rel
+        if not asset.is_file() or asset.stat().st_size == 0:
+            raise RuntimeError(f"Missing or empty packaged Web asset: {asset}")
+
+    total_bytes = sum(p.stat().st_size for p in OUT_DIR.rglob("*") if p.is_file())
+    gallery_wasm = next(OUT_DIR.glob("makepad-kit-gallery.*.wasm"))
+    settings_out_wasm = next(OUT_DIR.glob("makepad-kit-settings.*.wasm"))
+    print(f"Web bundle ready: {OUT_DIR}")
+    print(f"  Gallery wasm:  {gallery_wasm.name} ({gallery_wasm.stat().st_size:,} bytes)")
+    print(f"  Settings wasm: {settings_out_wasm.name} ({settings_out_wasm.stat().st_size:,} bytes)")
+    print(f"  Total bundle:  {total_bytes:,} bytes")
+
+
+if __name__ == "__main__":
+    main()

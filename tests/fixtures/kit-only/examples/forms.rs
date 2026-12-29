@@ -3,7 +3,7 @@
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 
-app_main!(App);
+kit_app_main!(App);
 
 const LONG_ERROR: &str =
     "用户名已被占用，请改用仅包含小写字母、数字和连字符的唯一名称，且不少于三个字符。";

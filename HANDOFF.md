@@ -1,6 +1,6 @@
 # Makepad Kit · v0.1 收官与 v0.2 开发交接
 
-**接手入口**　[公开仓库](https://github.com/futuping/makepad-kit) · [平台与上游兼容表](docs/compatibility.md) · [组件清单](docs/components.csv) · [设置样例](tests/fixtures/kit-only/examples/settings.rs) · [视觉基准说明](tests/visual/README.md) · [字体说明](crates/kit/resources/fonts/README.md) · [图标说明](crates/kit/resources/icons/README.md)
+**接手入口**　[公开仓库](https://github.com/futuping/makepad-kit) · [线上 Web Gallery](https://futuping.github.io/makepad-kit/) · [线上 Settings 演示](https://futuping.github.io/makepad-kit/settings.html) · [平台与上游兼容表](docs/compatibility.md) · [组件清单](docs/components.csv) · [设置样例](tests/fixtures/kit-only/examples/settings.rs) · [视觉基准说明](tests/visual/README.md) · [字体说明](crates/kit/resources/fonts/README.md) · [图标说明](crates/kit/resources/icons/README.md)
 
 ## 给下一轮开发的任务（v0.2 起步：表单进阶与反馈组件）
 
@@ -15,14 +15,14 @@
 | [Cargo.toml](Cargo.toml) | Workspace 统一指定 Makepad Git URL 与精确 rev `15cf31c`，关闭上游默认特性 |
 | [docs/compatibility.md](docs/compatibility.md) | v0.1 上游/工具链锁定、三大桌面与其他平台实测/待验证分列矩阵、12 组件默认与边界案例总表 |
 | [crates/model/src/lib.rs](crates/model/src/lib.rs) | 纯 Rust 组件变体、尺寸、选项模型与像素度量（`Label*`、`IconSize`、`DividerOrientation`、`Button*`、`IconButton*`、`TextInput*`、`FieldMetrics`、`CheckBox*`、`Switch*`、`Select*`、`Tooltip*`、`DialogMetrics`），`#![forbid(unsafe_code)]` 且零 GUI 依赖 |
-| [crates/kit/src/lib.rs](crates/kit/src/lib.rs) | 唯一常规入口、`prelude`、脚本注册顺序及 13 项无头 `Cx` 单元测试（覆盖 `K-001`..`K-012`、`KitHost` 单宿主去重、超长下拉裁剪滚动、存量禁用项无回声回退、长提示折行与点击防粘滞、多模态叠加逐层 `Esc` 退栈、模态内鼠标点选下拉及跨 `Apply::Rebake` 样式重载状态保留） |
+| [crates/kit/src/lib.rs](crates/kit/src/lib.rs) | 唯一常规入口、`prelude`、`kit_app_main!` 字体资产清单宏、脚本注册顺序及 13 项无头 `Cx` 单元测试（覆盖 `K-001`..`K-012`、`KitHost` 单宿主去重、超长下拉裁剪滚动、存量禁用项无回声回退、长提示折行与点击防粘滞、多模态叠加逐层 `Esc` 退栈、模态内鼠标点选下拉及跨 `Apply::Rebake` 样式重载状态保留） |
 | [crates/kit/src/theme.rs](crates/kit/src/theme.rs) | Light / Dark 中性语义色（含 `separator`、`input_*`、`selection*`、`invalid_stroke`、`destructive_ring`、`switch_*`、`popover*`、`tooltip_*`、`scrim`）与 Geist 字重 |
 | [crates/kit/src/components/label.rs](crates/kit/src/components/label.rs) | `K-001`：基于上游 `Label`，关闭 `ink_centered` 与抖动，保证中英文、省略长文案与空值共用同一排版基线 |
 | [crates/kit/src/components/icon.rs](crates/kit/src/components/icon.rs) | `K-002`：`KitIcon` 与 `mod.kit.icons.*`（10 个 Lucide 图标），默认装饰态写入 `States::HIDDEN`，支持运行时 `set_a11y_name`，缺失或空 SVG 绘制圆角斜线占位框 |
 | [crates/kit/src/components/divider.rs](crates/kit/src/components/divider.rs) | `K-003`：基于上游 `Divider`，顶点着色器将横竖主副轴吸附至整数设备像素（`>= 1px`），支持带文字分隔且在 `125%` 缩放不断裂 |
 | [crates/kit/src/components/button.rs](crates/kit/src/components/button.rs) | `K-004`：基于 `ButtonFlat` 的六种变体与四种尺寸、Display P3 混色、圆角覆盖、图标色同步与 3px 焦点环 |
 | [crates/kit/src/components/icon_button.rs](crates/kit/src/components/icon_button.rs) | `K-005`：派生自 `KitButton` 的五种表面与四种方框尺寸，继承 `ButtonRef`/`ButtonAction`、禁用焦点过滤与 `a11y_name` |
-| [crates/kit/src/components/text_input.rs](crates/kit/src/components/text_input.rs) | `K-006`：封装上游 `TextInput` 的三种高度（`28/32/36`），拦截 IME 预编辑态回车误提交，以最小字符区间差量回写保护选区与撤销栈，并在样式重载后保留 `enabled`/`invalid`/`required`/`is_read_only` |
+| [crates/kit/src/components/text_input.rs](crates/kit/src/components/text_input.rs) | `K-006`：封装上游 `TextInput` 的三种高度（`28/32/36`），拦截 IME 预编辑态回车误提交，以最小字符区间差量回写保护选区与撤销栈，跟踪异步字体加载代次刷新 `laidout_text` 缓存（修复 Web 端首帧初始文本空白），并在样式重载后保留 `enabled`/`invalid`/`required`/`is_read_only` |
 | [crates/kit/src/components/check_box.rs](crates/kit/src/components/check_box.rs) | `K-007`：三态复选框（`Unchecked`、`Checked`、`Mixed`），暴露 `Role::CheckBox` 与 `Toggle::{Off, On, Mixed}`，支持长文案容器内折行、`Space` 切换、无回声回退及 `controlled: true` 受控拦截 |
 | [crates/kit/src/components/switch.rs](crates/kit/src/components/switch.rs) | `K-008`：胶囊开关（`32×18` 与 `24×14` `KitSwitchSm`），暴露 `Role::Switch` 与 `Toggle::{Off, On}`，点击、拖拽、`Space`、`Enter` 一致并支持受控拒绝回退与 `label_before` 右对齐 |
 | [crates/kit/src/components/field.rs](crates/kit/src/components/field.rs) | `K-009`：组合 `KitLabel`、必填星号、`KitTextInput`、辅助描述与多行错误提示，自动绑定 `labelled_by`/`described_by`/`error_message`/`REQUIRED`/`INVALID` 并支持左键点击标签聚焦输入框 |
@@ -34,6 +34,7 @@
 | [apps/gallery/src/main.rs](apps/gallery/src/main.rs) · [story.rs](apps/gallery/src/story.rs) | 四大分组、68 个稳定 Story ID（单元测试强制核对全部 12 个组件兼具 `<component>/default` 与边界案例）、常驻底栏 Inspector 与每窗单一 `KitHost` |
 | [tests/fixtures/kit-only](tests/fixtures/kit-only) | 独立 Cargo workspace：含 `main.rs`、`examples/navigation.rs`、`examples/captions.rs`、`examples/foundation.rs`、`examples/forms.rs`、`examples/overlays.rs` 与 v0.1 收官 `examples/settings.rs` |
 | [tests/scenarios](tests/scenarios) | 隐藏原生窗口自动化：`button.py`（Gallery 68 案例目录与 49 节点焦点环）、`foundation.py`、`forms.py`、`overlays.py` 与 `settings.py`（均覆盖亮/暗主题与 `2×`、`1.25×` 缩放） |
+| [scripts/build-web](scripts/build-web) · [.github/workflows/pages.yml](.github/workflows/pages.yml) | 单线程 WebAssembly / WebGL2 静态构建与 GitHub Pages 自动部署流水线（同时打包 `index.html` 组件画廊与 `settings.html` 工作区设置样例，无需 `COOP`/`COEP` 响应头） |
 | [tests/visual](tests/visual/README.md) | 冻结的 `shadcn/ui Base` 浏览器参考图、采样坐标、比较器与离线锁定测试 |
 
 ## 2. v0.1 十二组件设计规格（shadcn/ui Base 对齐）
@@ -70,6 +71,7 @@ direnv exec . cargo fmt --manifest-path tests/fixtures/kit-only/Cargo.toml -- --
 direnv exec . cargo check --manifest-path tests/fixtures/kit-only/Cargo.toml --all-targets --locked
 direnv exec . python3 -m unittest discover -s tests/visual -v
 direnv exec . scripts/check-ui
+direnv exec . scripts/build-web
 ```
 
 手动体验原生窗口与独立消费者样例（含端到端工作区设置样例）：
@@ -98,7 +100,7 @@ direnv exec . cargo run --manifest-path tests/fixtures/kit-only/Cargo.toml --exa
 ### 未验证与已知边界
 
 详见 [docs/compatibility.md](docs/compatibility.md)：
-1. **跨平台实机验证分列**：本机已完成 `aarch64-darwin`（macOS Metal）全部自动化与截图目检；`x86_64-linux`（X11/Wayland）、`x86_64-pc-windows-msvc`（Win32/D3D11）、`x86_64-darwin`、Web 及移动平台保持**待验证**状态。
+1. **跨平台实机验证分列**：本机已完成 `aarch64-darwin`（macOS Metal）原生自动化与 `wasm32-unknown-unknown`（Chromium WebGL2 本机及 GitHub Pages 线上站点）构建、交互及截图目检；`x86_64-linux`（X11/Wayland）、`x86_64-pc-windows-msvc`（Win32/D3D11）、`x86_64-darwin`、Safari/Firefox 及移动平台保持**待验证**状态。
 2. **系统输入法候选窗与辅助技术硬件走查**：操作系统级中文拼音候选浮窗实机输入及 VoiceOver / NVDA 读屏实机播报保持**待验证**（人工走查项）。
 3. **Button `--strict` 零容差与超大规模列表**：Button `--strict` 仍报告 M0 既有单色阶边缘残差；下拉菜单当前采用内存夹紧裁剪滚动，百/万项虚拟列表留待 v0.2/v0.3。
 

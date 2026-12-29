@@ -40,6 +40,7 @@
           };
           tools = [
             toolchain
+            pkgs.binaryen
             pkgs.cargo-nextest
             (pkgs.python3.withPackages (py: [ py.pillow ]))
           ] ++ pkgs.lib.optionals linux [
@@ -114,6 +115,7 @@
                   cargo clippy --version
                   rust-analyzer --version
                   cargo nextest --version
+                  wasm-opt --version
                   ${pkgs.lib.optionalString linux ''
                     clang --version
                     pkg-config --exists x11 wayland-client alsa egl gstreamer-1.0

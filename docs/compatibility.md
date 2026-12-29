@@ -11,8 +11,8 @@
 | 维度 | 锁定版本 / 精确标识 | 约束与验证方式 |
 |---|---|---|
 | **上游 Makepad** | `https://github.com/makepad/makepad` · rev `15cf31c3a0f67f762acf7c382b8322554b6415d3` | Workspace `Cargo.toml` 与独立消费者 `tests/fixtures/kit-only/Cargo.lock` 同步固定；关闭上游默认特性（`default-features = false`） |
-| **自动化协议工具** | `makepad-remote`（同源 rev `15cf31c3a0f67f762acf7c382b8322554b6415d3`） | 由 `scripts/check-ui` 按锁定 rev 安装在本地 `target/tools/bin/makepad-remote`，不污染全局环境 |
-| **Rust 工具链** | `rustc 1.101.0 (4fe83d837 2026-12-22)` · `cargo 1.101.0` | 由仓库 `flake.nix` + `flake.lock`（`oxalica/rust-overlay`）提供，含 `clippy`、`rustfmt`、`rust-src` |
+| **自动化与打包工具** | `makepad-remote` · `cargo-makepad`（同源 rev `15cf31c3a0f67f762acf7c382b8322554b6415d3`） | 由 `scripts/check-ui` 与 `scripts/build-web` 按锁定 rev 安装在本地 `target/tools/bin/`，不污染全局环境 |
+| **Rust 与 Wasm 工具链** | `rustc 1.101.0 (4fe83d837 2026-12-22)` · `cargo 1.101.0` · `binaryen 133 (wasm-opt)` | 由仓库 `flake.nix` + `flake.lock`（`oxalica/rust-overlay` + `pkgs.binaryen`）提供，含 `clippy`、`rustfmt`、`rust-src` 与单线程 WebAssembly 体积优化 |
 | **视觉与场景脚本运行时** | `Python 3.14.11` + `Pillow`（含 `ImageCms` ICC→sRGB 色彩转换） | 由仓库 Nix devShell 提供，执行离线视觉基准锁定测试与多倍率原生窗口自动化 |
 | **纯模型层安全边界** | `makepad-kit-model`（`#![forbid(unsafe_code)]`） | 纯 Rust 度量、变体枚举与 `SelectOption` 规则，零 GUI / I/O / 计时器依赖 |
 | **代码与内置资源许可** | 原创代码 `MIT OR Apache-2.0`；`Geist`（`KitText`）`SIL OFL 1.1`；10 个 `Lucide` 图标 `ISC`；`shadcn/ui Base` 视觉参考 `MIT` | 许可证全文随仓保存在 `LICENSE-MIT`、`LICENSE-APACHE`、`crates/kit/resources/fonts/OFL.txt`、`crates/kit/resources/icons/LICENSE-lucide` 与 `tests/visual/LICENSE-shadcn` |
@@ -29,7 +29,8 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 | **Linux 桌面**<br>`x86_64-linux`（X11 / Wayland · OpenGL / EGL / Vulkan） | `flake.nix` 已声明 `x86_64-linux` 工具链、图形/音频动态库（`libx11`、`libxkbcommon`、`wayland`、`libGL`、`vulkan-loader`、`alsa-lib`）与 `-rpath` | **待验证**（尚未在 Linux 实机图形会话编译与运行） | 仅完成跨平台代码级审查（无平台硬编码路径，编辑快捷键按 `cfg!(target_vendor = "apple")` 区分 `Cmd` 与 `Ctrl`）；**未**在本机 macOS 上交叉编译或运行 X11/Wayland 窗口 | 需在具备活动 X11 或 Wayland 桌面会话的 `x86_64-linux` 机器执行：<br>`nix flake check --no-update-lock-file`<br>`nix develop --command cargo test --workspace --locked`<br>`nix develop --command scripts/check-ui` |
 | **Windows 桌面**<br>`x86_64-pc-windows-msvc`（Win32 · Direct3D 11） | 仓库 `flake.nix` 仅面向 macOS 与 Linux；Windows 需使用原生 Rust `1.101.0` MSVC 工具链与 Python 3 + Pillow | **待验证**（尚未在 Windows 实机编译、着色器校验与截图对比） | 仅完成代码级可移植性审查（纯 Rust 模型层、HLSL/Metal/GLSL 共用 Makepad 着色器子集、`Ctrl+Z`/`Ctrl+Shift+Z` 历史快捷键适配）；**未**执行 MSVC 编译、D3D11 着色器编译及 Win32 `125%` DPI 实机窗口测试 | 需在 Windows 10/11 图形桌面会话执行：<br>`cargo test --workspace --locked`<br>`cargo clippy --workspace --all-targets --locked -- -D warnings`<br>`cargo check --manifest-path tests/fixtures/kit-only/Cargo.toml --all-targets --locked`<br>`python scripts/check-ui`（及 NVDA 读屏人工走查） |
 | **macOS Intel**<br>`x86_64-darwin` | 未列入当前 `flake.nix` `forSystems` | **待验证** | 未在 Intel Mac 实机执行 | 如需支持，扩展 `flake.nix` `forSystems` 并在实机运行 `scripts/check-ui` |
-| **Web / 移动端**<br>`wasm32` · `iOS` · `Android` | v0.1 范围外，未配置构建脚本与自动化门禁 | **待验证** | 未执行（v0.1 聚焦桌面端基础套件与键鼠/焦点/浮层契约） | 后续里程碑接入触摸虚拟键盘、安全区与 WebGL/WebGPU 验证后再单独评估 |
+| **Web 浏览器**<br>`wasm32-unknown-unknown`（单线程 Wasm · WebGL2） | `scripts/build-web` + `.github/workflows/pages.yml`（免 `COOP`/`COEP` 头，自动部署 GitHub Pages：<https://futuping.github.io/makepad-kit/> 与 `/settings.html`） | **通过**（Chromium 实测构建、渲染、ARIA 语义树与交互验证）<br>**待验证**（Safari / Firefox 桌面及移动端虚拟键盘实机走查） | 1. `direnv exec . scripts/build-web` 构建 `makepad-kit-gallery` 与 `makepad-kit-settings` 单线程 Release Wasm 包（含 `kit_app_main!` 声明的 4 套 Geist/`KitText` 字体与 10 个 Lucide 图标，零 `$HOME` 路径残留）<br>2. 修复 `KitTextInput` 在 Web 异步字体加载完成后的 `laidout_text` 代次失效重排，以及上游桌面端 `LiveAnnotate`/`ScreenCap`、`makepad_stack_budget` 1 MiB 影子栈与诊断时间戳在 `wasm32-unknown-unknown` 上的兼容适配<br>3. 在 `ego-browser`（Chromium WebGL 2.0）对本机 `/makepad-kit/`、`/makepad-kit/settings/` 及线上 GitHub Pages 进行真实加载、亮/暗主题切换、控件交互、模态弹层、ARIA DOM 快照与高清截图目检，零 Wasm 崩溃、零 HTTP 4xx/5xx | Safari / Firefox 跨内核字体渲染及手机/平板触控软键盘实机走查：<br>`nix develop --command ./scripts/build-web`<br>或直接访问 <https://futuping.github.io/makepad-kit/> |
+| **移动端原生**<br>`iOS` · `Android` | 未配置移动签名与真机自动化门禁（已通过 `kit_app_main!` 声明打包字体清单） | **待验证** | 未执行真机/模拟器编译与触控测试 | 后续里程碑接入安全区、触控手势与移动虚拟键盘验证后再单独评估 |
 
 ---
 
@@ -63,4 +64,4 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 2. **下拉弹层滚动指示与虚拟化**：
    - `KitHost` 已支持超视口下拉列表的高度夹紧、`Event::Scroll` 滚轮滚动与键盘上下键/`Home`/`End` 自动滚入可视区，但尚未绘制可视滚动条滑块或接入万项级虚拟列表（将在 `v0.2 K-019 ComboBox` / `v0.3 K-034 VirtualList` 演进）。
 3. **跨平台与辅助技术实机签收**：
-   - Linux（X11/Wayland）、Windows（Win32/D3D11）图形会话自动化以及 macOS/Windows 系统输入法候选窗、VoiceOver/NVDA 读屏实机走查保持 `待验证` 状态，待具备对应宿主机环境时按第 2 节命令逐项补齐实测记录。
+   - Linux（X11/Wayland）、Windows（Win32/D3D11）图形会话自动化，Safari / Firefox / 移动端浏览器触控软键盘，以及 macOS/Windows 系统输入法候选窗、VoiceOver/NVDA 读屏实机走查保持 `待验证` 状态，待具备对应宿主机环境时按第 2 节命令逐项补齐实测记录。

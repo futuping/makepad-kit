@@ -4,7 +4,7 @@ mod specimen;
 mod story;
 use story::{StoryKind, STORIES};
 
-app_main!(App);
+kit_app_main!(App);
 
 script_mod! {
     use mod.prelude.widgets.*
