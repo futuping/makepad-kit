@@ -1,19 +1,26 @@
 [package]
 name = "makepad-kit-gallery"
-version.workspace = true
-license.workspace = true
-repository.workspace = true
+version = "0.0.1"
 edition.workspace = true
-publish.workspace = true
+license.workspace = true
+publish = false
 default-run = "makepad-kit-gallery"
+
+[lib]
+name = "makepad_kit_web_shell"
+path = "src/web_shell/mod.rs"
 
 [[bin]]
 name = "makepad-kit-gallery"
 path = "src/main.rs"
 
 [[bin]]
+name = "makepad-kit-web"
+path = "src/bin/makepad-kit-web.rs"
+
+[[bin]]
 name = "makepad-kit-settings"
-path = "../../tests/fixtures/kit-only/examples/settings.rs"
+path = "src/bin/makepad-kit-settings.rs"
 
 [dependencies]
 makepad-kit.workspace = true

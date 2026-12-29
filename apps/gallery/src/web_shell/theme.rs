@@ -1,0 +1,215 @@
+//! `ui.shadcn.com` measured Light/Dark documentation shell palette and card primitives.
+use makepad_kit::prelude::*;
+
+pub fn register_web_palette(vm: &mut ScriptVm) {
+    if base_theme(vm.cx_mut()) == BaseTheme::Light {
+        vm.eval(script! {
+            use mod.pod.*
+            mod.web_palette = {
+                surface: #xffffff
+                foreground: #x0a0a0a
+                muted: #x737373
+                border: #xe5e5e5
+                subtle_border: #xf0f0f0
+                pill_bg: #xf5f5f5
+                pill_hover: #xf7f7f7
+                search_bg: #xf5f5f5
+                search_border: #xf5f5f5
+                code_bg: #xfafafa
+                code_fg: #x24292e
+                code_lineno: #xa3a3a3
+                callout_bg: #xf5f5f5
+                keycap_bg: #xffffff
+            }
+        });
+    } else {
+        vm.eval(script! {
+            use mod.pod.*
+            mod.web_palette = {
+                surface: #x0a0a0a
+                foreground: vec4(0.980254,0.980263,0.980195,1.0)
+                muted: #xa1a1a1
+                border: vec4(1.0,1.0,1.0,0.10)
+                subtle_border: vec4(1.0,1.0,1.0,0.07)
+                pill_bg: #x262626
+                pill_hover: #x1a1a1a
+                search_bg: #x141414
+                search_border: vec4(1.0,1.0,1.0,0.12)
+                code_bg: #x141414
+                code_fg: #xe5e5e5
+                code_lineno: #x666666
+                callout_bg: #x161616
+                keycap_bg: #x222222
+            }
+        });
+    }
+}
+
+script_mod! {
+    use mod.prelude.widgets.*
+    use mod.widgets.*
+    use mod.kit.*
+    let wp = mod.web_palette
+
+    mod.web_ui = {}
+
+    mod.web_ui.H1 = Label{
+        padding: 0
+        draw_text +: {
+            color: wp.foreground
+            text_style: mod.kit.semibold{
+                font_size: 22.5
+                line_spacing: 1.15
+            }
+        }
+    }
+
+    mod.web_ui.Lead = Label{
+        width: Fill
+        padding: 0
+        draw_text +: {
+            color: wp.muted
+            text_style: mod.kit.regular{
+                font_size: 12.0
+                line_spacing: 1.35
+            }
+        }
+    }
+
+    mod.web_ui.H2 = Label{
+        padding: 0
+        draw_text +: {
+            color: wp.foreground
+            text_style: mod.kit.semibold{
+                font_size: 14.0
+                line_spacing: 1.2
+            }
+        }
+    }
+
+    mod.web_ui.H3 = Label{
+        padding: 0
+        draw_text +: {
+            color: wp.foreground
+            text_style: mod.kit.semibold{
+                font_size: 12.0
+                line_spacing: 1.2
+            }
+        }
+    }
+
+    mod.web_ui.BodyCopy = Label{
+        width: Fill
+        padding: 0
+        draw_text +: {
+            color: wp.muted
+            text_style: mod.kit.regular{
+                font_size: 10.5
+                line_spacing: 1.35
+            }
+        }
+    }
+
+    mod.web_ui.SidebarSectionLabel = Label{
+        padding: Inset{left: 10 right: 8 top: 0 bottom: 0}
+        draw_text +: {
+            color: wp.muted
+            text_style: mod.kit.medium{
+                font_size: 9.0
+                line_spacing: 1.0
+            }
+        }
+    }
+
+    mod.web_ui.CodeNums = Label{
+        width: Fit
+        padding: 0
+        draw_text +: {
+            color: wp.code_lineno
+            text_style: theme.font_code{
+                font_size: 9.75
+                line_spacing: 1.45
+            }
+        }
+    }
+
+    mod.web_ui.CodeBody = Label{
+        width: Fill
+        padding: 0
+        draw_text +: {
+            color: wp.code_fg
+            text_style: theme.font_code{
+                font_size: 9.75
+                line_spacing: 1.45
+            }
+        }
+    }
+
+    // Layered `ui.shadcn.com` showcase figure: crisp `16px`-rounded `surface` preview box
+    // nested over a `16px`-rounded `code_bg` (`#fafafa` / `#141414`) snippet tray.
+    mod.web_ui.ShowcaseFigure = RoundedView{
+        width: Fill
+        height: Fit
+        flow: Down
+        draw_bg +: {
+            color: wp.code_bg
+            border_color: wp.border
+            border_size: 1.0
+            border_radius: 16.0
+        }
+    }
+
+    mod.web_ui.PreviewStage = RoundedView{
+        width: Fill
+        height: Fit
+        flow: Right
+        align: Center
+        padding: Inset{top: 56 bottom: 56 left: 32 right: 32}
+        spacing: 12
+        draw_bg +: {
+            color: wp.surface
+            border_color: wp.border
+            border_size: 1.0
+            border_radius: 16.0
+        }
+    }
+
+    mod.web_ui.CodeTray = View{
+        width: Fill
+        height: Fit
+        flow: Right
+        align: Align{x: 0.0 y: 0.0}
+        padding: Inset{top: 14 bottom: 14 left: 16 right: 12}
+        spacing: 14
+    }
+
+    mod.web_ui.CodeBox = RoundedView{
+        width: Fill
+        height: Fit
+        flow: Right
+        align: Align{x: 0.0 y: 0.0}
+        padding: Inset{top: 14 bottom: 14 left: 16 right: 12}
+        spacing: 14
+        draw_bg +: {
+            color: wp.code_bg
+            border_color: wp.border
+            border_size: 1.0
+            border_radius: 14.0
+        }
+    }
+
+    mod.web_ui.SecondaryPill = RoundedView{
+        width: Fit
+        height: 28
+        flow: Right
+        align: Align{x: 0.5 y: 0.5}
+        padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
+        spacing: 6
+        draw_bg +: {
+            color: wp.pill_bg
+            border_color: wp.pill_bg
+            border_size: 0.0
+            border_radius: 8.0
+        }
+    }
+}

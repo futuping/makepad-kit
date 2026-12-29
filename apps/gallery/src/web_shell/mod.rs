@@ -1,0 +1,1328 @@
+//! `ui.shadcn.com`-faithful Makepad WebAssembly / WebGL2 documentation & component portal.
+pub use makepad_kit::makepad_widgets;
+use makepad_kit::prelude::*;
+
+pub mod catalog;
+mod pages_a;
+mod pages_b;
+pub mod theme;
+pub mod widgets;
+
+use catalog::{
+    with_line_numbers, PageId, TopSection, INSTALL_CARGO_SNIPPET, INSTALL_NIX_SNIPPET, PAGES,
+};
+use widgets::WebNavButtonWidgetRefExt;
+
+script_mod! {
+    use mod.prelude.widgets.*
+    use mod.widgets.*
+    use mod.kit.*
+    use mod.web.*
+    use mod.web_ui.*
+    use mod.web_pages.*
+    let wp = mod.web_palette
+
+    mod.web_root = {}
+    mod.web_root.PortalUi = Root{
+        main_window := Window{
+            window.title: "Makepad Kit — shadcn/ui Base Components for Rust & WebGL2"
+            window.inner_size: vec2(1380, 880)
+            pass.clear_color: wp.surface
+            body +: {
+                flow: Down
+
+                // Sticky Top Site Header (`height: 58`, matching ui.shadcn.com)
+                View{
+                    width: Fill height: 58
+                    flow: Right align: Align{y: 0.5}
+                    padding: Inset{left: 24 right: 24 top: 0 bottom: 0}
+                    spacing: 4
+
+                    mobile_menu_btn := KitButtonOutline{
+                        visible: false
+                        height: 30
+                        draw_bg.border_radius: 8.0
+                        text: "Menu"
+                    }
+
+                    // Brand cluster (`// makepad/kit v0.1`)
+                    View{
+                        width: Fit height: 32 flow: Right align: Align{y: 0.5}
+                        padding: Inset{left: 4 right: 10} spacing: 8
+                        BrandMark{}
+                        Label{
+                            padding: 0
+                            text: "makepad/kit"
+                            draw_text +: {
+                                color: wp.foreground
+                                text_style: mod.kit.semibold{ font_size: 11.0 }
+                            }
+                        }
+                        SecondaryPill{
+                            height: 20
+                            padding: Inset{left: 7 right: 7}
+                            KitLabelCaption{ text: "v0.1" }
+                        }
+                    }
+
+                    top_nav_docs := TopNavItem{ text: "Docs" }
+                    top_nav_components := TopNavItem{ text: "Components" active: true }
+                    top_nav_blocks := TopNavItem{ text: "Blocks" }
+
+                    View{ width: Fill height: 1 }
+
+                    // Search documentation... `⌘K` trigger pill
+                    search_pill := RoundedView{
+                        width: 242 height: 32
+                        flow: Right align: Align{y: 0.5}
+                        padding: Inset{left: 10 right: 6 top: 0 bottom: 0}
+                        spacing: 6
+                        draw_bg +: {
+                            color: wp.search_bg
+                            border_color: wp.search_border
+                            border_size: 1.0
+                            border_radius: 10.0
+                        }
+                        KitIconSm{ draw_icon.svg: mod.kit.icons.search }
+                        search_trigger_btn := SidebarItem{
+                            width: Fill
+                            height: 28
+                            padding: Inset{left: 2 right: 4}
+                            muted_when_inactive: true
+                            a11y_name: "Search documentation"
+                            text: "Search documentation..."
+                            draw_bg +: { bg_hover: uniform(#0000) }
+                            draw_text +: { text_style: mod.kit.medium{ font_size: 9.75 } }
+                        }
+                        RoundedView{
+                            width: Fit height: 20
+                            align: Center
+                            padding: Inset{left: 6 right: 6}
+                            draw_bg +: {
+                                color: wp.keycap_bg
+                                border_color: wp.border
+                                border_size: 1.0
+                                border_radius: 5.0
+                            }
+                            KitLabelCaption{ text: "⌘K" }
+                        }
+                    }
+
+                    View{ width: 6 height: 1 }
+                    SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
+                    View{ width: 4 height: 1 }
+
+                    repo_copy_btn := KitButtonGhost{
+                        height: 30
+                        draw_bg.border_radius: 8.0
+                        text: "GitHub"
+                    }
+
+                    SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
+                    View{ width: 2 height: 1 }
+
+                    theme_toggle_btn := ThemeToggleBtn{}
+
+                    View{ width: 4 height: 1 }
+                    cta_blocks_btn := KitButtonSm{
+                        text: "+ Blocks"
+                    }
+                }
+
+                SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
+
+                // Three-Column shadcn/ui Documentation Shell
+                View{
+                    width: Fill height: Fill flow: Right
+
+                    // Column 1: Left Navigation Sidebar (`236px`)
+                    left_sidebar := View{
+                        width: 236 height: Fill flow: Right
+                        ScrollYView{
+                            width: 235 height: Fill flow: Down
+                            padding: Inset{top: 22 bottom: 36 left: 16 right: 14}
+                            spacing: 2
+
+                            SidebarSectionLabel{ text: "Getting Started" }
+                            View{ height: 4 width: Fill }
+                            nav_intro := SidebarItem{ text: "Introduction" }
+                            nav_install := SidebarItem{ text: "Installation" }
+                            nav_settings := SidebarItem{ text: "Workspace Settings" }
+
+                            View{ height: 18 width: Fill }
+                            SidebarSectionLabel{ text: "Components" }
+                            View{ height: 4 width: Fill }
+                            nav_button := SidebarItem{ text: "Button" active: true }
+                            nav_checkbox := SidebarItem{ text: "Checkbox" }
+                            nav_dialog := SidebarItem{ text: "Dialog" }
+                            nav_divider := SidebarItem{ text: "Divider" }
+                            nav_field := SidebarItem{ text: "Field" }
+                            nav_icon := SidebarItem{ text: "Icon" }
+                            nav_icon_button := SidebarItem{ text: "Icon Button" }
+                            nav_input := SidebarItem{ text: "Input" }
+                            nav_label := SidebarItem{ text: "Label" }
+                            nav_select := SidebarItem{ text: "Select" }
+                            nav_switch := SidebarItem{ text: "Switch" }
+                            nav_tooltip := SidebarItem{ text: "Tooltip" }
+                        }
+                        SolidView{ width: 1 height: Fill draw_bg.color: wp.subtle_border }
+                    }
+
+                    // Column 2: Center Main Documentation Scroll
+                    center_scroll := ScrollYView{
+                        width: Fill height: Fill flow: Down
+                        align: Align{x: 0.5}
+                        padding: Inset{top: 36 bottom: 56 left: 28 right: 28}
+
+                        center_column := View{
+                            width: 704 height: Fit flow: Down
+
+                            // H1 + Copy DSL + Previous / Next Arrows
+                            View{
+                                width: Fill height: Fit flow: Right align: Align{y: 0.5}
+                                spacing: 6
+                                page_h1 := H1{ text: "Button" }
+                                View{ width: Fill height: 1 }
+                                copy_page_btn := KitButtonSecondary{
+                                    height: 28
+                                    draw_bg.border_radius: 8.0
+                                    text: "Copy DSL"
+                                }
+                                prev_page_btn := KitButtonSecondary{
+                                    width: 28
+                                    height: 28
+                                    padding: 0
+                                    draw_bg.border_radius: 8.0
+                                    a11y_name: "Previous page"
+                                    text: "←"
+                                }
+                                next_page_btn := KitButtonSecondary{
+                                    width: 28
+                                    height: 28
+                                    padding: 0
+                                    draw_bg.border_radius: 8.0
+                                    a11y_name: "Next page"
+                                    text: "→"
+                                }
+                            }
+
+                            View{ height: 8 width: Fill }
+                            page_lead := Lead{
+                                text: "Displays a button or a component that looks like a button."
+                            }
+                            View{ height: 18 width: Fill }
+
+                            // Underline Spec Tabs (`Makepad Base` · `Rust API` · `Tokens & A11y`)
+                            View{
+                                width: Fill height: 34 flow: Right align: Align{y: 0.5}
+                                spacing: 20
+                                subtab_preview := UnderlineTab{ text: "Makepad Base" active: true }
+                                subtab_rust := UnderlineTab{ text: "Rust API" }
+                                subtab_specs := UnderlineTab{ text: "Tokens & A11y" }
+                                View{ width: Fill height: 1 }
+                                live_event_pill := KitLabelCaption{ text: "Interactive · WebGL2" }
+                            }
+                            SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
+                            View{ height: 22 width: Fill }
+
+                            // Optional Rust API / Tokens Inspector Card when subtab != Preview
+                            subtab_callout := CodeBox{
+                                visible: false
+                                CodeNums{ text: " 1\n 2\n 3" }
+                                subtab_callout_text := CodeBody{ text: "" }
+                            }
+                            subtab_spacer := View{ visible: false height: 18 width: Fill }
+
+                            // Mounted Documentation & Component Pages (only active one is visible)
+                            page_intro := IntroPage{ visible: false }
+                            page_install := InstallPage{ visible: false }
+                            page_settings := SettingsPage{ visible: false }
+                            page_button := ButtonPage{ visible: true }
+                            page_checkbox := CheckboxPage{ visible: false }
+                            page_dialog := DialogPage{ visible: false }
+                            page_divider := DividerPage{ visible: false }
+                            page_field := FieldPage{ visible: false }
+                            page_icon := IconPage{ visible: false }
+                            page_icon_button := IconButtonPage{ visible: false }
+                            page_input := InputPage{ visible: false }
+                            page_label := LabelPage{ visible: false }
+                            page_select := SelectPage{ visible: false }
+                            page_switch := SwitchPage{ visible: false }
+                            page_tooltip := TooltipPage{ visible: false }
+
+                            // Shared Component Installation & Usage Section
+                            component_footer_docs := View{
+                                width: Fill height: Fit flow: Down
+                                View{ height: 32 width: Fill }
+                                H2{ text: "Installation" }
+                                View{ height: 8 width: Fill }
+                                View{
+                                    width: Fill height: 34 flow: Right align: Align{y: 0.5}
+                                    spacing: 18
+                                    inst_tab_cargo := UnderlineTab{ text: "Cargo.toml" active: true }
+                                    inst_tab_nix := UnderlineTab{ text: "Web Build (Nix)" }
+                                    View{ width: Fill height: 1 }
+                                    copy_install_btn := KitButtonGhost{
+                                        height: 26
+                                        draw_bg.border_radius: 6.0
+                                        text: "Copy"
+                                    }
+                                }
+                                SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
+                                View{ height: 12 width: Fill }
+                                CodeBox{
+                                    inst_code_nums := CodeNums{ text: " 1\n 2" }
+                                    inst_code_body := CodeBody{ text: "" }
+                                }
+
+                                View{ height: 28 width: Fill }
+                                View{
+                                    width: Fill height: 28 flow: Right align: Align{y: 0.5}
+                                    H2{ text: "Usage" }
+                                    View{ width: Fill height: 1 }
+                                    copy_usage_btn := KitButtonGhost{
+                                        height: 26
+                                        draw_bg.border_radius: 6.0
+                                        text: "Copy"
+                                    }
+                                }
+                                View{ height: 10 width: Fill }
+                                CodeBox{
+                                    usage_code_nums := CodeNums{ text: " 1" }
+                                    usage_code_body := CodeBody{ text: "" }
+                                }
+                            }
+
+                            // Bottom Pager Row (`← Previous` / `Next →`)
+                            View{ height: 36 width: Fill }
+                            SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
+                            View{ height: 20 width: Fill }
+                            View{
+                                width: Fill height: 32 flow: Right align: Align{y: 0.5}
+                                footer_prev_btn := KitButtonOutline{
+                                    height: 30
+                                    draw_bg.border_radius: 8.0
+                                    text: "← Workspace Settings"
+                                }
+                                View{ width: Fill height: 1 }
+                                footer_next_btn := KitButtonOutline{
+                                    height: 30
+                                    draw_bg.border_radius: 8.0
+                                    text: "Checkbox →"
+                                }
+                            }
+                        }
+                    }
+
+                    // Column 3: Right `On This Page` Table of Contents & Callout Rail (`248px`)
+                    right_toc_rail := View{
+                        width: 248 height: Fill flow: Down
+                        padding: Inset{top: 28 bottom: 24 left: 16 right: 24}
+                        spacing: 4
+
+                        Label{
+                            padding: 0
+                            text: "On This Page"
+                            draw_text +: {
+                                color: wp.muted
+                                text_style: mod.kit.medium{ font_size: 9.0 }
+                            }
+                        }
+                        View{ height: 6 width: Fill }
+                        toc_0 := TocItem{ text: "Overview" active: true }
+                        toc_1 := TocItem{ text: "Installation" }
+                        toc_2 := TocItem{ text: "Variants" }
+                        toc_3 := TocItem{ text: "Size" }
+                        toc_4 := TocItem{ text: "Disabled" }
+
+                        View{ height: 24 width: Fill }
+                        RoundedView{
+                            width: Fill height: Fit flow: Down
+                            padding: 16 spacing: 8
+                            draw_bg +: {
+                                color: wp.callout_bg
+                                border_color: wp.callout_bg
+                                border_size: 0.0
+                                border_radius: 14.0
+                            }
+                            H3{ width: Fill text: "Build with Makepad Kit" }
+                            BodyCopy{
+                                text: "12 GPU-rendered Rust components aligned to shadcn/ui Base. Zero DOM layout overhead."
+                            }
+                            View{ height: 4 width: Fill }
+                            rail_open_block_btn := KitButtonOutline{
+                                height: 28
+                                draw_bg.border_radius: 8.0
+                                text: "Open Settings Block"
+                            }
+                        }
+                    }
+                }
+
+                // Modal Dialogs (Command Search `⌘K`, Dialog page demos, and Settings Block modals)
+                cmd_search_dialog := KitDialog{
+                    title: "Search documentation"
+                    description: "Filter components, getting started guides and interactive blocks."
+                    confirm_text: "Open first match"
+                    cancel_text: "Close"
+                    card +: {
+                        width: 460
+                        body +: {
+                            spacing: 6
+                            cmd_search_input := KitTextInput{
+                                width: Fill
+                                a11y_name: "Search documentation query"
+                                empty_text: "Type a component or keyword (e.g. button, select, sso)..."
+                            }
+                            View{ height: 4 width: Fill }
+                            cmd_res_0 := SidebarItem{ text: "Button — Components" active: true }
+                            cmd_res_1 := SidebarItem{ text: "Checkbox — Components" }
+                            cmd_res_2 := SidebarItem{ text: "Dialog — Components" }
+                            cmd_res_3 := SidebarItem{ text: "Field — Components" }
+                            cmd_res_4 := SidebarItem{ text: "Select — Components" }
+                            cmd_res_5 := SidebarItem{ text: "Workspace Settings — Blocks" }
+                        }
+                    }
+                }
+
+                rollout_dialog := KitDialog{
+                    title: "Configure rollout"
+                    description: "Press Escape inside the open Select menu to return here first; press Escape again to close the dialog."
+                    confirm_text: "Save rollout"
+                    cancel_text: "Cancel"
+                    card +: {
+                        body +: {
+                            dlg_region_select := KitSelect{
+                                width: Fill
+                                a11y_name: "Rollout target"
+                                option_ids: ["us-east", "gov-locked", "eu-central"]
+                                options: ["US East (Primary)", "GovCloud (Unsupported)", "EU Central (Failover)"]
+                                disabled_ids: ["gov-locked"]
+                                selected_id: "us-east"
+                            }
+                            dlg_note_input := KitTextInput{
+                                width: Fill
+                                a11y_name: "Release note"
+                                empty_text: "Deployment summary..."
+                            }
+                        }
+                    }
+                }
+
+                danger_dialog := KitDialog{
+                    title: "Delete staging environment?"
+                    description: "All preview deployments and logs will be permanently removed."
+                    destructive: true
+                    confirm_text: "Delete environment"
+                    cancel_text: "Cancel"
+                }
+
+                blk_save_dialog := KitDialog{
+                    title: "Confirm settings update"
+                    description: "Choose a rollout window to apply your validated workspace settings."
+                    confirm_text: "Apply changes"
+                    cancel_text: "Keep editing"
+                    card +: {
+                        body +: {
+                            blk_dlg_summary := KitLabelCaption{
+                                width: Fill
+                                text: "Staged: Acme Design"
+                            }
+                            blk_dlg_rollout := KitSelect{
+                                width: Fill
+                                a11y_name: "Rollout window"
+                                option_ids: ["immediate", "canary-2h", "freeze-locked"]
+                                options: ["Immediate rollout", "2-hour canary", "Holiday freeze (Locked)"]
+                                disabled_ids: ["freeze-locked"]
+                                selected_id: "immediate"
+                            }
+                        }
+                    }
+                }
+
+                blk_discard_dialog := KitDialog{
+                    title: "Discard unsaved changes?"
+                    description: "Your edits will revert to the last committed workspace configuration."
+                    destructive: true
+                    confirm_text: "Discard changes"
+                    cancel_text: "Keep editing"
+                }
+
+                host := KitHost{}
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SettingsSnapshot {
+    name: String,
+    slug: String,
+    region_id: String,
+    channel_id: String,
+    sec_alerts: bool,
+    bill_alerts: bool,
+    sso_ready: bool,
+    backups: bool,
+    two_fa: bool,
+    rollout_id: String,
+}
+
+impl Default for SettingsSnapshot {
+    fn default() -> Self {
+        Self {
+            name: "Acme Design".to_owned(),
+            slug: "acme-design".to_owned(),
+            region_id: "eu-legacy".to_owned(),
+            channel_id: "stable".to_owned(),
+            sec_alerts: true,
+            bill_alerts: false,
+            sso_ready: false,
+            backups: true,
+            two_fa: false,
+            rollout_id: "immediate".to_owned(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct PortalState {
+    initialized: bool,
+    current_page: Option<PageId>,
+    subtab_index: usize,
+    install_nix_tab: bool,
+    active_toc: usize,
+    events_count: usize,
+    last_event: String,
+    select_reversed: bool,
+    search_matches: Vec<PageId>,
+
+    // Embedded Workspace Settings Block state
+    committed: SettingsSnapshot,
+    draft: SettingsSnapshot,
+    commit_seq: usize,
+    echo_count: usize,
+    applying_programmatic: bool,
+    last_settings_note: String,
+}
+
+pub fn register_all(vm: &mut ScriptVm) {
+    if !vm.is_reload() {
+        set_base_theme(vm.cx_mut(), BaseTheme::Light);
+    }
+    makepad_widgets::script_mod(vm);
+    makepad_kit::script_mod(vm);
+    theme::register_web_palette(vm);
+    widgets::script_mod(vm);
+    theme::script_mod(vm);
+    pages_a::script_mod(vm);
+    pages_b::script_mod(vm);
+    self::script_mod(vm);
+}
+
+impl PortalState {
+    pub fn ensure_init(&mut self, cx: &mut Cx, ui: &WidgetRef, initial_page: PageId) {
+        if self.initialized {
+            return;
+        }
+        self.initialized = true;
+        self.current_page = Some(initial_page);
+        self.committed = SettingsSnapshot::default();
+        self.draft = self.committed.clone();
+        self.commit_seq = 1;
+        self.search_matches = vec![
+            PageId::Button,
+            PageId::Checkbox,
+            PageId::Dialog,
+            PageId::Field,
+            PageId::Select,
+            PageId::WorkspaceSettings,
+        ];
+        self.apply_settings_snapshot_to_widgets(cx, ui, &self.committed.clone());
+        ui.kit_text_input(cx, ids!(blk_id_readonly))
+            .set_text_reset(cx, "ws_01J9MAKEPADKIT");
+        self.last_settings_note =
+            "Ready. Enroll SSO & hardware key before enabling 2FA.".to_owned();
+        self.sync_page(cx, ui, false);
+    }
+
+    fn active_page(&self) -> PageId {
+        self.current_page.unwrap_or(PageId::Button)
+    }
+
+    fn apply_responsive_chrome(&self, cx: &mut Cx, ui: &WidgetRef, width: f64) {
+        if width <= 0.0 {
+            return;
+        }
+        let show_toc = width >= 1140.0;
+        let show_sidebar = width >= 840.0;
+        ui.view(cx, ids!(right_toc_rail)).set_visible(cx, show_toc);
+        ui.view(cx, ids!(left_sidebar))
+            .set_visible(cx, show_sidebar);
+        ui.view(cx, ids!(search_pill))
+            .set_visible(cx, width >= 680.0);
+        ui.widget(cx, ids!(mobile_menu_btn))
+            .set_visible(cx, !show_sidebar);
+    }
+
+    pub fn sync_page(&mut self, cx: &mut Cx, ui: &WidgetRef, reset_scroll: bool) {
+        let active = self.active_page();
+        let meta = active.meta();
+
+        for page in &PAGES {
+            let is_cur = page.id == active;
+            ui.web_nav_button(cx, page.sidebar_id)
+                .set_active(cx, is_cur);
+            ui.view(cx, page.container_id).set_visible(cx, is_cur);
+        }
+
+        ui.web_nav_button(cx, ids!(top_nav_docs))
+            .set_active(cx, meta.section == TopSection::Docs);
+        ui.web_nav_button(cx, ids!(top_nav_components))
+            .set_active(cx, meta.section == TopSection::Components);
+        ui.web_nav_button(cx, ids!(top_nav_blocks))
+            .set_active(cx, meta.section == TopSection::Blocks);
+
+        ui.label(cx, ids!(page_h1)).set_text(cx, meta.title);
+        ui.label(cx, ids!(page_lead)).set_text(cx, meta.lead);
+        ui.button(cx, ids!(copy_page_btn)).set_text(cx, "Copy DSL");
+
+        let show_component_docs = meta.section == TopSection::Components;
+        ui.view(cx, ids!(component_footer_docs))
+            .set_visible(cx, show_component_docs);
+
+        let install_src = if self.install_nix_tab {
+            INSTALL_NIX_SNIPPET
+        } else {
+            INSTALL_CARGO_SNIPPET
+        };
+        let (inst_nums, inst_body) = with_line_numbers(install_src);
+        ui.label(cx, ids!(inst_code_nums)).set_text(cx, &inst_nums);
+        ui.label(cx, ids!(inst_code_body)).set_text(cx, &inst_body);
+        ui.web_nav_button(cx, ids!(inst_tab_cargo))
+            .set_active(cx, !self.install_nix_tab);
+        ui.web_nav_button(cx, ids!(inst_tab_nix))
+            .set_active(cx, self.install_nix_tab);
+        ui.button(cx, ids!(copy_install_btn)).set_text(cx, "Copy");
+
+        let (usage_nums, usage_body) = with_line_numbers(meta.usage_code);
+        ui.label(cx, ids!(usage_code_nums))
+            .set_text(cx, &usage_nums);
+        ui.label(cx, ids!(usage_code_body))
+            .set_text(cx, &usage_body);
+        ui.button(cx, ids!(copy_usage_btn)).set_text(cx, "Copy");
+
+        // Subtabs (`Makepad Base`, `Rust API`, `Tokens & A11y`)
+        ui.web_nav_button(cx, ids!(subtab_preview))
+            .set_active(cx, self.subtab_index == 0);
+        ui.web_nav_button(cx, ids!(subtab_rust))
+            .set_active(cx, self.subtab_index == 1);
+        ui.web_nav_button(cx, ids!(subtab_specs))
+            .set_active(cx, self.subtab_index == 2);
+        let show_callout = self.subtab_index != 0;
+        ui.view(cx, ids!(subtab_callout))
+            .set_visible(cx, show_callout);
+        ui.view(cx, ids!(subtab_spacer))
+            .set_visible(cx, show_callout);
+        if self.subtab_index == 1 {
+            ui.label(cx, ids!(subtab_callout_text))
+                .set_text(cx, meta.usage_code);
+        } else if self.subtab_index == 2 {
+            let spec_text = "// Theme palette : mod.kit.palette (shadcn/ui Base Light & Dark)\n// Focus ring    : 3px outer halo, disabled controls skipped by Tab/Shift+Tab\n// Overlay host  : Mount single `host := KitHost{}` at end of Window.body";
+            ui.label(cx, ids!(subtab_callout_text))
+                .set_text(cx, spec_text);
+        }
+
+        // Right-rail `On This Page` links
+        let toc_ids = [
+            ids!(toc_0),
+            ids!(toc_1),
+            ids!(toc_2),
+            ids!(toc_3),
+            ids!(toc_4),
+        ];
+        for (idx, id) in toc_ids.iter().enumerate() {
+            let btn = ui.web_nav_button(cx, *id);
+            btn.set_text(cx, meta.toc[idx].0);
+            btn.set_active(cx, idx == self.active_toc);
+        }
+
+        // Footer pager labels
+        let prev_title = format!("← {}", active.prev().meta().title);
+        let next_title = format!("{} →", active.next().meta().title);
+        ui.button(cx, ids!(footer_prev_btn))
+            .set_text(cx, &prev_title);
+        ui.button(cx, ids!(footer_next_btn))
+            .set_text(cx, &next_title);
+
+        let pill = if self.events_count == 0 {
+            "Interactive · WebGL2".to_owned()
+        } else {
+            format!("{} · #{}", self.last_event, self.events_count)
+        };
+        ui.label(cx, ids!(live_event_pill)).set_text(cx, &pill);
+        let note = self.last_settings_note.clone();
+        self.sync_settings_status(cx, ui, &note);
+
+        if reset_scroll {
+            self.active_toc = 0;
+            ui.web_nav_button(cx, ids!(toc_0)).set_active(cx, true);
+            for id in &toc_ids[1..] {
+                ui.web_nav_button(cx, *id).set_active(cx, false);
+            }
+            ui.view(cx, ids!(center_scroll))
+                .set_scroll_pos(cx, dvec2(0.0, 0.0));
+        }
+    }
+
+    fn navigate_to(&mut self, cx: &mut Cx, ui: &WidgetRef, target: PageId) {
+        self.current_page = Some(target);
+        self.active_toc = 0;
+        self.sync_page(cx, ui, true);
+    }
+
+    fn record_event(&mut self, cx: &mut Cx, ui: &WidgetRef, label: impl Into<String>) {
+        self.events_count += 1;
+        self.last_event = label.into();
+        let pill = format!("{} · #{}", self.last_event, self.events_count);
+        ui.label(cx, ids!(live_event_pill)).set_text(cx, &pill);
+    }
+
+    fn update_search_results(&mut self, cx: &mut Cx, ui: &WidgetRef, query: &str) {
+        let q = query.trim().to_ascii_lowercase();
+        let mut matches = Vec::new();
+        for page in &PAGES {
+            if q.is_empty()
+                || page.title.to_ascii_lowercase().contains(&q)
+                || page.keywords.contains(&q)
+                || page.lead.to_ascii_lowercase().contains(&q)
+            {
+                matches.push(page.id);
+            }
+        }
+        self.search_matches = matches;
+        let slots = [
+            ids!(cmd_res_0),
+            ids!(cmd_res_1),
+            ids!(cmd_res_2),
+            ids!(cmd_res_3),
+            ids!(cmd_res_4),
+            ids!(cmd_res_5),
+        ];
+        for (i, slot) in slots.iter().enumerate() {
+            let btn = ui.web_nav_button(cx, *slot);
+            if let Some(&pid) = self.search_matches.get(i) {
+                let m = pid.meta();
+                let group = match m.section {
+                    TopSection::Docs => "Docs",
+                    TopSection::Components => "Components",
+                    TopSection::Blocks => "Blocks",
+                };
+                btn.set_visible(cx, true);
+                btn.set_active(cx, i == 0);
+                btn.set_text(cx, &format!("{}  ·  {}", m.title, group));
+            } else {
+                btn.set_visible(cx, false);
+            }
+        }
+    }
+
+    fn open_command_search(&mut self, cx: &mut Cx, ui: &WidgetRef) {
+        ui.kit_text_input(cx, ids!(cmd_search_input))
+            .set_text_reset(cx, "");
+        self.update_search_results(cx, ui, "");
+        ui.kit_dialog(cx, ids!(cmd_search_dialog)).open(cx);
+    }
+
+    // --- Workspace Settings Block logic ---
+    fn apply_settings_snapshot_to_widgets(
+        &mut self,
+        cx: &mut Cx,
+        ui: &WidgetRef,
+        snap: &SettingsSnapshot,
+    ) {
+        self.applying_programmatic = true;
+        let name_field = ui.kit_field(cx, ids!(blk_name_field));
+        name_field.input().set_text_reset(cx, &snap.name);
+        name_field.set_error(cx, "");
+
+        let slug_field = ui.kit_field(cx, ids!(blk_slug_field));
+        slug_field.input().set_text_reset(cx, &snap.slug);
+        slug_field.set_error(cx, "");
+
+        let _ = ui
+            .kit_select(cx, ids!(blk_region_select))
+            .restore_selected_id(cx, &snap.region_id);
+        let _ = ui
+            .kit_select(cx, ids!(blk_channel_select))
+            .restore_selected_id(cx, &snap.channel_id);
+
+        ui.kit_check_box(cx, ids!(blk_sec_alerts_cb))
+            .set_checked(cx, snap.sec_alerts);
+        ui.kit_check_box(cx, ids!(blk_bill_alerts_cb))
+            .set_checked(cx, snap.bill_alerts);
+        let parent_state = match (snap.sec_alerts, snap.bill_alerts) {
+            (true, true) => CheckBoxState::Checked,
+            (false, false) => CheckBoxState::Unchecked,
+            _ => CheckBoxState::Mixed,
+        };
+        ui.kit_check_box(cx, ids!(blk_all_alerts_cb))
+            .set_state(cx, parent_state);
+        ui.kit_check_box(cx, ids!(blk_sso_ready_cb))
+            .set_checked(cx, snap.sso_ready);
+        ui.kit_switch(cx, ids!(blk_backups_sw))
+            .set_checked(cx, snap.backups);
+        ui.kit_switch(cx, ids!(blk_two_fa_sw))
+            .set_checked(cx, snap.two_fa);
+        let _ = ui
+            .kit_select(cx, ids!(blk_dlg_rollout))
+            .restore_selected_id(cx, &snap.rollout_id);
+        self.applying_programmatic = false;
+    }
+
+    fn validate_settings(&self, cx: &mut Cx, ui: &WidgetRef) -> bool {
+        let name_err = if self.draft.name.trim().is_empty() {
+            "Workspace name is required."
+        } else {
+            ""
+        };
+        ui.kit_field(cx, ids!(blk_name_field))
+            .set_error(cx, name_err);
+
+        let slug = self.draft.slug.as_str();
+        let slug_valid = slug.len() >= 3
+            && !slug.starts_with('-')
+            && !slug.ends_with('-')
+            && slug
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        let slug_err = if !slug_valid {
+            "Use 3+ lowercase letters, digits or hyphens (no edge hyphens)."
+        } else {
+            ""
+        };
+        ui.kit_field(cx, ids!(blk_slug_field))
+            .set_error(cx, slug_err);
+        name_err.is_empty() && slug_err.is_empty()
+    }
+
+    fn sync_settings_status(&mut self, cx: &mut Cx, ui: &WidgetRef, note: &str) {
+        self.last_settings_note = note.to_owned();
+        let dirty = self.draft != self.committed;
+        let has_err = ui.kit_field(cx, ids!(blk_name_field)).input().invalid()
+            || ui.kit_field(cx, ids!(blk_slug_field)).input().invalid();
+        let (badge, sync_a11y) = if has_err {
+            ("State: Fix validation errors", "Validation errors pending")
+        } else if dirty {
+            ("State: Unsaved changes", "Unsaved edits pending")
+        } else {
+            ("State: Saved", "Settings synced")
+        };
+        ui.label(cx, ids!(blk_state_badge)).set_text(cx, badge);
+        ui.kit_icon(cx, ids!(blk_sync_icon))
+            .set_a11y_name(cx, sync_a11y);
+        ui.label(cx, ids!(blk_status_note)).set_text(cx, note);
+        ui.label(cx, ids!(blk_echo_label))
+            .set_text(cx, &format!("Echoes: {}", self.echo_count));
+        let summary = format!(
+            "Committed#{}: {} | {} | {} | {} | backups={} | 2fa={} | rollout={}",
+            self.commit_seq,
+            self.committed.name,
+            self.committed.slug,
+            self.committed.region_id,
+            self.committed.channel_id,
+            if self.committed.backups { "on" } else { "off" },
+            if self.committed.two_fa { "on" } else { "off" },
+            self.committed.rollout_id,
+        );
+        ui.label(cx, ids!(blk_committed_summary))
+            .set_text(cx, &summary);
+    }
+
+    pub fn handle_event(&mut self, cx: &mut Cx, ui: &WidgetRef, event: &Event) {
+        if let Event::WindowGeomChange(geom) = event {
+            self.apply_responsive_chrome(cx, ui, geom.new_geom.inner_size.x);
+        }
+        if let Event::KeyDown(ke) = event {
+            if ke.key_code == KeyCode::KeyK
+                && (ke.modifiers.logo || ke.modifiers.control)
+                && !ke.is_repeat
+            {
+                self.open_command_search(cx, ui);
+            }
+        }
+    }
+
+    pub fn handle_actions(&mut self, cx: &mut Cx, ui: &WidgetRef, actions: &Actions) {
+        // 1. Theme toggle
+        if ui
+            .web_nav_button(cx, ids!(theme_toggle_btn))
+            .clicked(actions)
+        {
+            let next = if base_theme(cx) == BaseTheme::Light {
+                BaseTheme::Dark
+            } else {
+                BaseTheme::Light
+            };
+            set_base_theme(cx, next);
+            cx.request_style_reload();
+            return;
+        }
+
+        // 2. Top nav & quick CTA jumps
+        if ui.web_nav_button(cx, ids!(top_nav_docs)).clicked(actions) {
+            if self.active_page().meta().section != TopSection::Docs {
+                self.navigate_to(cx, ui, PageId::Introduction);
+            }
+            return;
+        }
+        if ui
+            .web_nav_button(cx, ids!(top_nav_components))
+            .clicked(actions)
+            || ui.button(cx, ids!(intro_try_components)).clicked(actions)
+        {
+            if self.active_page().meta().section != TopSection::Components {
+                self.navigate_to(cx, ui, PageId::Button);
+            }
+            return;
+        }
+        if ui.web_nav_button(cx, ids!(top_nav_blocks)).clicked(actions)
+            || ui.button(cx, ids!(cta_blocks_btn)).clicked(actions)
+            || ui.button(cx, ids!(rail_open_block_btn)).clicked(actions)
+            || ui.button(cx, ids!(intro_try_settings)).clicked(actions)
+        {
+            self.navigate_to(cx, ui, PageId::WorkspaceSettings);
+            return;
+        }
+
+        // 3. Command Search (`⌘K` / Search bar / Mobile Menu)
+        if ui
+            .web_nav_button(cx, ids!(search_trigger_btn))
+            .clicked(actions)
+            || ui.button(cx, ids!(mobile_menu_btn)).clicked(actions)
+        {
+            self.open_command_search(cx, ui);
+            return;
+        }
+        let search_input = ui.kit_text_input(cx, ids!(cmd_search_input));
+        if let Some(q) = search_input.changed(actions) {
+            self.update_search_results(cx, ui, &q);
+            return;
+        }
+        if search_input.returned(actions).is_some()
+            || ui
+                .kit_dialog(cx, ids!(cmd_search_dialog))
+                .confirmed(actions)
+        {
+            if let Some(&first) = self.search_matches.first() {
+                ui.kit_dialog(cx, ids!(cmd_search_dialog)).close(cx);
+                self.navigate_to(cx, ui, first);
+            }
+            return;
+        }
+        let res_slots = [
+            ids!(cmd_res_0),
+            ids!(cmd_res_1),
+            ids!(cmd_res_2),
+            ids!(cmd_res_3),
+            ids!(cmd_res_4),
+            ids!(cmd_res_5),
+        ];
+        for (i, slot) in res_slots.iter().enumerate() {
+            if ui.web_nav_button(cx, *slot).clicked(actions) {
+                if let Some(&target) = self.search_matches.get(i) {
+                    ui.kit_dialog(cx, ids!(cmd_search_dialog)).close(cx);
+                    self.navigate_to(cx, ui, target);
+                }
+                return;
+            }
+        }
+
+        // 4. Sidebar page navigation
+        for page in &PAGES {
+            if ui.web_nav_button(cx, page.sidebar_id).clicked(actions) {
+                self.navigate_to(cx, ui, page.id);
+                return;
+            }
+        }
+
+        // 5. Previous / Next pager buttons
+        if ui.button(cx, ids!(prev_page_btn)).clicked(actions)
+            || ui.button(cx, ids!(footer_prev_btn)).clicked(actions)
+        {
+            let target = self.active_page().prev();
+            self.navigate_to(cx, ui, target);
+            return;
+        }
+        if ui.button(cx, ids!(next_page_btn)).clicked(actions)
+            || ui.button(cx, ids!(footer_next_btn)).clicked(actions)
+        {
+            let target = self.active_page().next();
+            self.navigate_to(cx, ui, target);
+            return;
+        }
+
+        // 6. Copy buttons & Subtabs & Right-rail TOC
+        if ui.button(cx, ids!(copy_page_btn)).clicked(actions) {
+            cx.copy_to_clipboard(self.active_page().meta().hero_code);
+            ui.button(cx, ids!(copy_page_btn)).set_text(cx, "Copied");
+            self.record_event(cx, ui, "Copied page DSL");
+            return;
+        }
+        if ui.button(cx, ids!(repo_copy_btn)).clicked(actions) {
+            cx.copy_to_clipboard("https://github.com/futuping/makepad-kit");
+            self.record_event(cx, ui, "Copied GitHub URL");
+            return;
+        }
+        if ui.button(cx, ids!(copy_install_btn)).clicked(actions) {
+            let src = if self.install_nix_tab {
+                INSTALL_NIX_SNIPPET
+            } else {
+                INSTALL_CARGO_SNIPPET
+            };
+            cx.copy_to_clipboard(src);
+            ui.button(cx, ids!(copy_install_btn)).set_text(cx, "Copied");
+            return;
+        }
+        if ui.button(cx, ids!(copy_usage_btn)).clicked(actions) {
+            cx.copy_to_clipboard(self.active_page().meta().usage_code);
+            ui.button(cx, ids!(copy_usage_btn)).set_text(cx, "Copied");
+            return;
+        }
+        if ui.web_nav_button(cx, ids!(subtab_preview)).clicked(actions) {
+            self.subtab_index = 0;
+            self.sync_page(cx, ui, false);
+            return;
+        }
+        if ui.web_nav_button(cx, ids!(subtab_rust)).clicked(actions) {
+            self.subtab_index = 1;
+            self.sync_page(cx, ui, false);
+            return;
+        }
+        if ui.web_nav_button(cx, ids!(subtab_specs)).clicked(actions) {
+            self.subtab_index = 2;
+            self.sync_page(cx, ui, false);
+            return;
+        }
+        if ui.web_nav_button(cx, ids!(inst_tab_cargo)).clicked(actions) {
+            self.install_nix_tab = false;
+            self.sync_page(cx, ui, false);
+            return;
+        }
+        if ui.web_nav_button(cx, ids!(inst_tab_nix)).clicked(actions) {
+            self.install_nix_tab = true;
+            self.sync_page(cx, ui, false);
+            return;
+        }
+
+        let toc_ids = [
+            ids!(toc_0),
+            ids!(toc_1),
+            ids!(toc_2),
+            ids!(toc_3),
+            ids!(toc_4),
+        ];
+        for (idx, id) in toc_ids.iter().enumerate() {
+            if ui.web_nav_button(cx, *id).clicked(actions) {
+                self.active_toc = idx;
+                let y = self.active_page().meta().toc[idx].1;
+                ui.view(cx, ids!(center_scroll))
+                    .set_scroll_pos(cx, dvec2(0.0, y));
+                self.sync_page(cx, ui, false);
+                return;
+            }
+        }
+
+        // 7. Interactive Component Demos
+        for (btn_id, name) in [
+            (ids!(btn_hero_outline), "Button (Outline)"),
+            (ids!(btn_hero_icon), "Submit Icon"),
+            (ids!(btn_default), "Default"),
+            (ids!(btn_secondary), "Secondary"),
+            (ids!(btn_outline), "Outline"),
+            (ids!(btn_ghost), "Ghost"),
+            (ids!(btn_destructive), "Destructive"),
+            (ids!(btn_link), "Link"),
+            (ids!(btn_xs), "Extra Small"),
+            (ids!(btn_sm), "Small"),
+            (ids!(btn_md), "Default (32px)"),
+            (ids!(btn_lg), "Large"),
+            (ids!(ib_default), "IconButton Default"),
+            (ids!(ib_secondary), "IconButton Secondary"),
+            (ids!(ib_outline), "IconButton Outline"),
+            (ids!(ib_ghost), "IconButton Ghost"),
+            (ids!(ib_destructive), "IconButton Destructive"),
+            (ids!(ib_xs), "IconButton 24px"),
+            (ids!(ib_sm), "IconButton 28px"),
+            (ids!(ib_md), "IconButton 32px"),
+            (ids!(ib_lg), "IconButton 36px"),
+            (ids!(ib_tipped), "Search IconButton"),
+            (ids!(tip_top_btn), "Tooltip Top"),
+            (ids!(tip_bottom_btn), "Tooltip Bottom"),
+            (ids!(tip_right_btn), "Tooltip Right"),
+        ] {
+            if ui.button(cx, btn_id).clicked(actions) {
+                self.record_event(cx, ui, format!("Clicked {name}"));
+                return;
+            }
+        }
+
+        if ui.button(cx, ids!(dlg_open_btn)).clicked(actions) {
+            ui.kit_dialog(cx, ids!(rollout_dialog)).open(cx);
+            self.record_event(cx, ui, "Opened Rollout Dialog");
+            return;
+        }
+        if ui.button(cx, ids!(dlg_danger_btn)).clicked(actions) {
+            ui.kit_dialog(cx, ids!(danger_dialog)).open(cx);
+            self.record_event(cx, ui, "Opened Destructive Dialog");
+            return;
+        }
+        if ui.kit_dialog(cx, ids!(rollout_dialog)).confirmed(actions) {
+            self.record_event(cx, ui, "Confirmed Rollout");
+            return;
+        }
+        if ui.kit_dialog(cx, ids!(danger_dialog)).confirmed(actions) {
+            self.record_event(cx, ui, "Confirmed Delete");
+            return;
+        }
+
+        if ui.button(cx, ids!(sel_reorder_btn)).clicked(actions) {
+            self.select_reversed = !self.select_reversed;
+            let mut opts = vec![
+                SelectOption::new("us-east", "US East (Virginia)"),
+                SelectOption::disabled("gov-restricted", "GovCloud (Unsupported)"),
+                SelectOption::new("eu-central", "EU Central (Frankfurt)"),
+                SelectOption::new("ap-tokyo", "AP Northeast (Tokyo)"),
+            ];
+            if self.select_reversed {
+                opts.reverse();
+            }
+            ui.kit_select(cx, ids!(sel_default)).set_options(cx, opts);
+            self.record_event(cx, ui, "Reordered Select options (ID preserved)");
+            return;
+        }
+        if let Some(id) = ui.kit_select(cx, ids!(sel_default)).changed(actions) {
+            self.record_event(cx, ui, format!("Selected {id}"));
+            return;
+        }
+
+        let fld_req = ui.kit_field(cx, ids!(fld_required));
+        if let Some(val) = fld_req.changed(actions) {
+            if !fld_req.input().is_composing() {
+                let norm = val.trim_start().replace(' ', "-").to_ascii_lowercase();
+                let _ = fld_req.input().sync_external_text(cx, &norm);
+                let err = if !norm.is_empty() && norm.len() < 3 {
+                    "Enter at least 3 characters."
+                } else {
+                    ""
+                };
+                fld_req.set_error(cx, err);
+                self.record_event(cx, ui, format!("Slug -> {norm}"));
+            }
+            return;
+        }
+
+        // 8. Embedded Workspace Settings Block Actions
+        self.handle_settings_block_actions(cx, ui, actions);
+    }
+
+    fn handle_settings_block_actions(&mut self, cx: &mut Cx, ui: &WidgetRef, actions: &Actions) {
+        if self.applying_programmatic {
+            self.echo_count += 1;
+            return;
+        }
+
+        if ui.button(cx, ids!(blk_copy_id_btn)).clicked(actions) {
+            cx.copy_to_clipboard("ws_01J9MAKEPADKIT");
+            self.sync_settings_status(cx, ui, "Copied workspace ID ws_01J9MAKEPADKIT.");
+            self.record_event(cx, ui, "Copied Workspace ID");
+            return;
+        }
+
+        let name_field = ui.kit_field(cx, ids!(blk_name_field));
+        if let Some(val) = name_field.changed(actions) {
+            self.draft.name = val;
+            let _ = self.validate_settings(cx, ui);
+            self.sync_settings_status(cx, ui, "Updated workspace name draft.");
+        }
+
+        let slug_field = ui.kit_field(cx, ids!(blk_slug_field));
+        if let Some(val) = slug_field.changed(actions) {
+            if !slug_field.input().is_composing() {
+                let norm = val.trim_start().replace(' ', "-").to_ascii_lowercase();
+                let _ = slug_field.input().sync_external_text(cx, &norm);
+                self.draft.slug = norm;
+            } else {
+                self.draft.slug = val;
+            }
+            let _ = self.validate_settings(cx, ui);
+            self.sync_settings_status(cx, ui, "Normalized workspace handle.");
+        }
+
+        if let Some(id) = ui.kit_select(cx, ids!(blk_region_select)).changed(actions) {
+            self.draft.region_id = id;
+            self.sync_settings_status(cx, ui, "Updated target data region.");
+        }
+        if let Some(id) = ui.kit_select(cx, ids!(blk_channel_select)).changed(actions) {
+            self.draft.channel_id = id;
+            self.sync_settings_status(cx, ui, "Updated release channel.");
+        }
+
+        if let Some(all_on) = ui
+            .kit_check_box(cx, ids!(blk_all_alerts_cb))
+            .changed(actions)
+        {
+            self.draft.sec_alerts = all_on;
+            self.draft.bill_alerts = all_on;
+            ui.kit_check_box(cx, ids!(blk_sec_alerts_cb))
+                .set_checked(cx, all_on);
+            ui.kit_check_box(cx, ids!(blk_bill_alerts_cb))
+                .set_checked(cx, all_on);
+            self.sync_settings_status(cx, ui, "Updated all notification scopes.");
+        }
+        for (cid, is_sec) in [
+            (ids!(blk_sec_alerts_cb), true),
+            (ids!(blk_bill_alerts_cb), false),
+        ] {
+            if let Some(checked) = ui.kit_check_box(cx, cid).changed(actions) {
+                if is_sec {
+                    self.draft.sec_alerts = checked;
+                } else {
+                    self.draft.bill_alerts = checked;
+                }
+                let parent = match (self.draft.sec_alerts, self.draft.bill_alerts) {
+                    (true, true) => CheckBoxState::Checked,
+                    (false, false) => CheckBoxState::Unchecked,
+                    _ => CheckBoxState::Mixed,
+                };
+                ui.kit_check_box(cx, ids!(blk_all_alerts_cb))
+                    .set_state(cx, parent);
+                self.sync_settings_status(cx, ui, "Updated notification scope.");
+            }
+        }
+
+        if let Some(sso) = ui
+            .kit_check_box(cx, ids!(blk_sso_ready_cb))
+            .changed(actions)
+        {
+            self.draft.sso_ready = sso;
+            if !sso && self.draft.two_fa {
+                self.draft.two_fa = false;
+                ui.kit_switch(cx, ids!(blk_two_fa_sw))
+                    .set_checked(cx, false);
+                self.sync_settings_status(cx, ui, "SSO unenrolled; hardware 2FA turned off.");
+            } else {
+                self.sync_settings_status(
+                    cx,
+                    ui,
+                    if sso {
+                        "SSO enrolled. Hardware 2FA can now be enabled."
+                    } else {
+                        "Enroll SSO & hardware key before enabling 2FA."
+                    },
+                );
+            }
+        }
+
+        if let Some(backups) = ui.kit_switch(cx, ids!(blk_backups_sw)).changed(actions) {
+            self.draft.backups = backups;
+            self.sync_settings_status(cx, ui, "Updated daily backup schedule.");
+        }
+
+        if let Some(want_2fa) = ui.kit_switch(cx, ids!(blk_two_fa_sw)).changed(actions) {
+            if want_2fa && !self.draft.sso_ready {
+                ui.kit_switch(cx, ids!(blk_two_fa_sw))
+                    .set_checked(cx, false);
+                self.sync_settings_status(
+                    cx,
+                    ui,
+                    "Blocked: check 'Hardware key & SSO enrolled' before enabling 2FA.",
+                );
+            } else {
+                self.draft.two_fa = want_2fa;
+                ui.kit_switch(cx, ids!(blk_two_fa_sw))
+                    .set_checked(cx, want_2fa);
+                self.sync_settings_status(cx, ui, "Updated hardware 2FA policy.");
+            }
+        }
+
+        if ui.button(cx, ids!(blk_cancel_btn)).clicked(actions) {
+            if self.draft == self.committed {
+                let snap = self.committed.clone();
+                self.apply_settings_snapshot_to_widgets(cx, ui, &snap);
+                self.sync_settings_status(cx, ui, "No unsaved edits to discard.");
+            } else {
+                ui.kit_dialog(cx, ids!(blk_discard_dialog)).open(cx);
+            }
+        }
+
+        if ui.button(cx, ids!(blk_save_btn)).clicked(actions) {
+            if !self.validate_settings(cx, ui) {
+                if ui.kit_field(cx, ids!(blk_name_field)).input().invalid() {
+                    ui.kit_field(cx, ids!(blk_name_field)).input().focus(cx);
+                } else {
+                    ui.kit_field(cx, ids!(blk_slug_field)).input().focus(cx);
+                }
+                self.sync_settings_status(cx, ui, "Fix validation errors before saving.");
+            } else if self.draft == self.committed {
+                self.sync_settings_status(cx, ui, "No changes to save.");
+            } else {
+                let staged = format!(
+                    "Staged: {} ({}) · region={} · channel={} · 2fa={}",
+                    self.draft.name,
+                    self.draft.slug,
+                    self.draft.region_id,
+                    self.draft.channel_id,
+                    if self.draft.two_fa { "on" } else { "off" }
+                );
+                ui.label(cx, ids!(blk_dlg_summary)).set_text(cx, &staged);
+                let _ = ui
+                    .kit_select(cx, ids!(blk_dlg_rollout))
+                    .restore_selected_id(cx, &self.committed.rollout_id);
+                ui.kit_dialog(cx, ids!(blk_save_dialog)).open(cx);
+            }
+        }
+
+        if ui
+            .kit_dialog(cx, ids!(blk_discard_dialog))
+            .confirmed(actions)
+        {
+            let snap = self.committed.clone();
+            self.draft = snap.clone();
+            self.apply_settings_snapshot_to_widgets(cx, ui, &snap);
+            self.sync_settings_status(cx, ui, "Reverted all edits to last committed snapshot.");
+            self.record_event(cx, ui, "Discarded Settings edits");
+        }
+
+        if ui.kit_dialog(cx, ids!(blk_save_dialog)).confirmed(actions) {
+            let rollout = ui
+                .kit_select(cx, ids!(blk_dlg_rollout))
+                .selected_id()
+                .unwrap_or_else(|| "immediate".to_owned());
+            self.draft.rollout_id = rollout;
+            self.committed = self.draft.clone();
+            self.commit_seq += 1;
+            self.sync_settings_status(cx, ui, "Applied workspace settings update.");
+            self.record_event(cx, ui, format!("Committed#{}", self.commit_seq));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portal_catalog_has_unique_pages_and_non_empty_numbered_snippets() {
+        assert_eq!(PageId::ALL.len(), 15);
+        for page in PageId::ALL {
+            let meta = page.meta();
+            assert!(!meta.title.is_empty());
+            assert!(!meta.lead.is_empty());
+            assert!(!meta.hero_code.is_empty());
+            assert!(!meta.usage_code.is_empty());
+            let (nums, body) = with_line_numbers(meta.hero_code);
+            assert_eq!(nums.lines().count(), body.lines().count());
+        }
+    }
+}

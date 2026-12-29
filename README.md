@@ -23,12 +23,12 @@ With direnv, review `.envrc` and the flake, run `direnv allow .`, then use `dire
 
 ## Build for the Web
 
-Try the deployed WebGL2 / WebAssembly builds directly in your browser without installing Rust or Nix:
+Try the deployed `shadcn/ui`-style WebGL2 / WebAssembly documentation & component portal directly in your browser without installing Rust or Nix:
 
-- **Interactive Component Gallery** (all 12 v0.1 controls, 68 Story IDs, Light/Dark theme switch & DSL inspector): <https://futuping.github.io/makepad-kit/>
-- **Workspace Settings Demo** (end-to-end validation, controlled switches, grandfathered select rollback & modal confirmation): <https://futuping.github.io/makepad-kit/settings.html>
+- **shadcn/ui Documentation & Component Portal** (three-column `ui.shadcn.com` shell with `⌘K` search dialog, Getting Started guides, 12 dedicated interactive component pages with numbered copyable DSL trays, Light/Dark contrast toggle & `On This Page` rail): <https://futuping.github.io/makepad-kit/>
+- **Workspace Settings Block** (deep-linked onto the end-to-end interactive `workspace-settings-01` block with validation, controlled switches, grandfathered select rollback & modal confirmation): <https://futuping.github.io/makepad-kit/settings.html>
 
-To build the static Web distribution locally under `target/web-dist` (single-threaded Wasm requiring no `COOP`/`COEP` `SharedArrayBuffer` headers, deployable to GitHub Pages or any static CDN):
+You can also run the full Web portal natively on desktop with `nix develop --command cargo run --locked -p makepad-kit-gallery --bin makepad-kit-web`. To build the static Web distribution locally under `target/web-dist` (single-threaded Wasm requiring no `COOP`/`COEP` `SharedArrayBuffer` headers, deployable to GitHub Pages or any static CDN):
 
 ```sh
 nix develop --command ./scripts/build-web
