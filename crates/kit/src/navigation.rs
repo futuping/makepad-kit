@@ -96,6 +96,9 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                         .borrow::<crate::components::radio_group::KitRadioItem>()
                         .is_some()
                     || item
+                        .borrow::<crate::components::combo_box::KitComboBox>()
+                        .is_some()
+                    || item
                         .borrow::<crate::components::slider::KitSlider>()
                         .is_some()
             }
@@ -186,6 +189,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "forms")]
     if let Some(num) = item.borrow::<crate::components::number_input::KitNumberInput>() {
         return (!num.enabled()).then(|| num.input().area());
+    }
+    #[cfg(feature = "forms")]
+    if let Some(cb) = item.borrow::<crate::components::combo_box::KitComboBox>() {
+        return (!cb.enabled()).then(|| cb.input().area());
     }
     #[cfg(feature = "forms")]
     if let Some(sl) = item.borrow::<crate::components::slider::KitSlider>() {
@@ -314,6 +321,14 @@ fn mask_unavailable(cx: &mut Cx) {
         if let Some(area) = unavailable_kit_area(cx, item) {
             if let Some(list) = area.draw_list_id().filter(|_| area.is_valid(cx)) {
                 disabled.entry(list).or_default().insert(area);
+            }
+        }
+        #[cfg(feature = "forms")]
+        if let Some(cb) = item.borrow::<crate::components::combo_box::KitComboBox>() {
+            for aux in [cb.toggle_button_area(), cb.clear_button_area()] {
+                if let Some(list) = aux.draw_list_id().filter(|_| aux.is_valid(cx)) {
+                    disabled.entry(list).or_default().insert(aux);
+                }
             }
         }
         true

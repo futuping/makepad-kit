@@ -25,11 +25,17 @@ use makepad_kit_model::{
     ContextMenuEntry, ContextMenuEscapeOutcome, ContextMenuMetrics, ContextMenuSession,
     OverlayCloseReason, SelectMetrics, SelectOption, SelectSize, TooltipMetrics, TooltipPlacement,
 };
+#[cfg(feature = "forms")]
+use makepad_kit_model::{
+    ComboBoxEscapeDecision, ComboBoxLoadState, ComboBoxMetrics, ComboBoxReleaseOutcome,
+};
 #[cfg(feature = "overlays")]
 use makepad_kit_model::{OverlayAlign, OverlayPlacement, OverlaySide};
 use std::{cell::Cell, collections::HashMap, rc::Weak};
 
 const SELECT_MD: SelectMetrics = SelectSize::Default.metrics();
+#[cfg(feature = "forms")]
+const COMBO_MD: ComboBoxMetrics = ComboBoxMetrics::DEFAULT;
 const CTX_MD: ContextMenuMetrics = ContextMenuMetrics::DEFAULT;
 const TIP_MD: TooltipMetrics = TooltipMetrics::DEFAULT;
 
@@ -323,6 +329,14 @@ pub(crate) fn subtree_collect_unavailable(cx: &Cx, subtree: &WidgetRef, out: &mu
     if let Some(area) = navigation::unavailable_area_for(cx, subtree) {
         out.push(area);
     }
+    #[cfg(feature = "forms")]
+    if let Some(cb) = subtree.borrow::<crate::components::combo_box::KitComboBox>() {
+        for aux in [cb.toggle_button_area(), cb.clear_button_area()] {
+            if !aux.is_empty() {
+                out.push(aux);
+            }
+        }
+    }
     subtree.children(&mut |_, child| subtree_collect_unavailable(cx, &child, out));
 }
 
@@ -409,6 +423,23 @@ pub(crate) struct SelectMenuRequest {
     pub opened_by_pointer_press: bool,
 }
 
+#[cfg(feature = "forms")]
+#[derive(Clone, Debug)]
+pub(crate) struct ComboBoxMenuRequest {
+    pub owner_uid: WidgetUid,
+    pub owner_alive: Option<Weak<Cell<bool>>>,
+    pub anchor_area: Area,
+    pub anchor_rect: Rect,
+    pub options: Vec<SelectOption>,
+    pub selected_id: Option<String>,
+    pub highlighted_id: Option<String>,
+    pub load_state: ComboBoxLoadState,
+    pub empty_text: String,
+    pub loading_text: String,
+    pub retry_text: String,
+    pub scroll_y: f64,
+}
+
 #[derive(Clone)]
 pub(crate) struct ContextMenuRequest {
     pub owner_uid: WidgetUid,
@@ -438,6 +469,22 @@ struct DrawnMenu {
     rows: Vec<Option<Rect>>,
     options: Vec<SelectOption>,
     selected_id: String,
+    max_scroll_y: f64,
+}
+
+#[cfg(feature = "forms")]
+#[derive(Clone, Debug)]
+struct DrawnComboMenu {
+    rect: Rect,
+    inner_rect: Rect,
+    rows: Vec<Option<Rect>>,
+    options: Vec<SelectOption>,
+    selected_id: Option<String>,
+    highlighted_id: Option<String>,
+    status_text: Option<(String, bool)>,
+    status_rect: Option<Rect>,
+    retry_text: Option<String>,
+    retry_rect: Option<Rect>,
     max_scroll_y: f64,
 }
 
@@ -476,6 +523,8 @@ struct RegisteredContextTarget {
 #[derive(Default)]
 struct WindowOverlayState {
     open_menu: Option<SelectMenuRequest>,
+    #[cfg(feature = "forms")]
+    open_combo_menu: Option<ComboBoxMenuRequest>,
     open_context_menu: Option<ContextMenuRequest>,
     #[cfg(feature = "overlays")]
     context_targets: Vec<RegisteredContextTarget>,
@@ -509,6 +558,16 @@ impl KitOverlayBus {
     fn find_menu_pass(&self, owner_uid: WidgetUid) -> Option<Option<DrawPassId>> {
         self.windows.iter().find_map(|(&pid, st)| {
             st.open_menu
+                .as_ref()
+                .is_some_and(|m| m.owner_uid == owner_uid)
+                .then_some(pid)
+        })
+    }
+
+    #[cfg(feature = "forms")]
+    fn find_combo_menu_pass(&self, owner_uid: WidgetUid) -> Option<Option<DrawPassId>> {
+        self.windows.iter().find_map(|(&pid, st)| {
+            st.open_combo_menu
                 .as_ref()
                 .is_some_and(|m| m.owner_uid == owner_uid)
                 .then_some(pid)
@@ -679,6 +738,11 @@ script_mod! {
 
     mod.kit.DrawKitTooltipBubbleBase = #(DrawKitTooltipBubble::script_component(vm))
     set_type_default() do #(DrawKitTooltipBubble::script_shader(vm)){
+        ..mod.draw.DrawQuad
+    }
+
+    mod.kit.DrawKitMenuScrollbarBase = #(DrawKitMenuScrollbar::script_component(vm))
+    set_type_default() do #(DrawKitMenuScrollbar::script_shader(vm)){
         ..mod.draw.DrawQuad
     }
 
@@ -903,7 +967,30 @@ script_mod! {
                 line_spacing: 1.35
             }
         }
+
+        draw_menu_scrollbar +: {
+            open_t: 1.0
+            thumb_color: uniform(p.muted)
+
+            pixel: fn() {
+                let px = self.pos * self.rect_size
+                let s = Sdf2d.viewport(px)
+                let r = min(self.rect_size.x, self.rect_size.y) * 0.5
+                s.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, r)
+                s.fill(vec4(self.thumb_color.rgb, self.thumb_color.a * 0.38 * self.open_t))
+                return s.result
+            }
+        }
     }
+}
+
+#[derive(Script, ScriptHook)]
+#[repr(C)]
+pub struct DrawKitMenuScrollbar {
+    #[deref]
+    draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
 }
 
 #[derive(Script, ScriptHook)]
@@ -1004,6 +1091,8 @@ pub struct KitHost {
     draw_tip_surface: DrawKitTooltipBubble,
     #[live]
     draw_tip_text: DrawText,
+    #[live]
+    draw_menu_scrollbar: DrawKitMenuScrollbar,
 
     #[live(true)]
     #[visible]
@@ -1033,6 +1122,15 @@ pub struct KitHost {
     dragged_into_context_from_trigger: bool,
     #[rust]
     drawn_menu: Option<DrawnMenu>,
+    #[cfg(feature = "forms")]
+    #[rust]
+    drawn_combo: Option<DrawnComboMenu>,
+    #[cfg(feature = "forms")]
+    #[rust]
+    pressed_combo_retry: bool,
+    #[cfg(feature = "forms")]
+    #[rust]
+    combo_retry_hovered: bool,
     #[rust]
     drawn_context_levels: Vec<DrawnContextLevel>,
     #[rust]
@@ -1130,6 +1228,23 @@ impl KitHost {
             .and_then(|m| m.rows.get(index).copied().flatten())
     }
 
+    #[cfg(feature = "forms")]
+    pub fn open_combo_rect(&self) -> Option<Rect> {
+        self.drawn_combo.as_ref().map(|m| m.rect)
+    }
+
+    #[cfg(feature = "forms")]
+    pub fn open_combo_row_rect(&self, index: usize) -> Option<Rect> {
+        self.drawn_combo
+            .as_ref()
+            .and_then(|m| m.rows.get(index).copied().flatten())
+    }
+
+    #[cfg(feature = "forms")]
+    pub fn open_combo_retry_rect(&self) -> Option<Rect> {
+        self.drawn_combo.as_ref().and_then(|m| m.retry_rect)
+    }
+
     pub fn context_menu_depth(&self) -> usize {
         self.drawn_context_levels.len()
     }
@@ -1162,6 +1277,8 @@ impl KitHost {
                 .or_else(|| req.options.iter().position(|o| o.enabled));
         }
         let pass_id = pass_id_for_area(cx, req.trigger_area);
+        #[cfg(feature = "forms")]
+        Self::close_combo_menu_in_pass(cx, pass_id, None, true);
         Self::close_context_menu_in_pass(
             cx,
             pass_id,
@@ -1206,6 +1323,8 @@ impl KitHost {
         }
         let pass_id = pass_id_for_area(cx, req.trigger_area);
         Self::close_select_menu_in_pass(cx, pass_id, None, false, false);
+        #[cfg(feature = "forms")]
+        Self::close_combo_menu_in_pass(cx, pass_id, None, true);
         Self::close_context_menu_in_pass(
             cx,
             pass_id,
@@ -1285,6 +1404,8 @@ impl KitHost {
         emit_dismissed: bool,
     ) {
         Self::close_select_menu_in_pass(cx, pass_id, None, restore_focus, emit_dismissed);
+        #[cfg(feature = "forms")]
+        Self::close_combo_menu_in_pass(cx, pass_id, None, emit_dismissed);
         Self::close_context_menu_in_pass(
             cx,
             pass_id,
@@ -1293,6 +1414,110 @@ impl KitHost {
             restore_focus,
             emit_dismissed,
         );
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn open_or_update_combo_menu(cx: &mut Cx, req: ComboBoxMenuRequest) {
+        let pass_id = pass_id_for_area(cx, req.anchor_area);
+        Self::close_select_menu_in_pass(cx, pass_id, None, false, false);
+        Self::close_context_menu_in_pass(
+            cx,
+            pass_id,
+            None,
+            OverlayCloseReason::Programmatic,
+            false,
+            false,
+        );
+        let prev_owner = ensure_bus(cx)
+            .state_mut(pass_id)
+            .open_combo_menu
+            .as_ref()
+            .map(|m| m.owner_uid);
+        if let Some(prev) = prev_owner.filter(|&p| p != req.owner_uid) {
+            Self::close_combo_menu_in_pass(cx, pass_id, Some(prev), true);
+        }
+        let need_scope = ensure_bus(cx)
+            .state_mut(pass_id)
+            .menu_cancel_scope
+            .is_none();
+        let scope = need_scope.then(|| cx.begin_cancel_scope());
+        let st = ensure_bus(cx).state_mut(pass_id);
+        if let Some(sc) = scope {
+            st.menu_cancel_scope = Some(sc);
+        }
+        st.open_combo_menu = Some(req);
+        cx.redraw_all();
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn refresh_combo_menu_area(cx: &mut Cx, owner_uid: WidgetUid, anchor_area: Area) {
+        let bus = ensure_bus(cx);
+        let Some(pid) = bus.find_combo_menu_pass(owner_uid) else {
+            return;
+        };
+        if let Some(cur) = bus.state_mut(pid).open_combo_menu.as_mut() {
+            if cur.owner_uid == owner_uid {
+                cur.anchor_area = anchor_area;
+            }
+        }
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn close_combo_menu(cx: &mut Cx, owner_uid: Option<WidgetUid>, notify_widget: bool) {
+        let pass_id =
+            owner_uid.and_then(|uid| try_bus(cx).and_then(|b| b.find_combo_menu_pass(uid)));
+        if let Some(pid) = pass_id {
+            Self::close_combo_menu_in_pass(cx, pid, owner_uid, notify_widget);
+        } else {
+            let passes: Vec<Option<DrawPassId>> = try_bus(cx)
+                .map(|b| b.windows.keys().copied().collect())
+                .unwrap_or_default();
+            for pid in passes {
+                Self::close_combo_menu_in_pass(cx, pid, owner_uid, notify_widget);
+            }
+        }
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn close_combo_menu_in_pass(
+        cx: &mut Cx,
+        pass_id: Option<DrawPassId>,
+        owner_uid: Option<WidgetUid>,
+        notify_widget: bool,
+    ) {
+        let closed_owner = {
+            let st = ensure_bus(cx).state_mut(pass_id);
+            let should_close = match (&st.open_combo_menu, owner_uid) {
+                (Some(open), Some(target)) => open.owner_uid == target,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if !should_close {
+                None
+            } else {
+                let open = st.open_combo_menu.take();
+                if st.open_menu.is_none() && st.open_context_menu.is_none() {
+                    st.menu_cancel_scope = None;
+                }
+                open.map(|m| m.owner_uid)
+            }
+        };
+        if let Some(uid) = closed_owner {
+            if notify_widget {
+                let w = cx.widget_tree().widget(uid);
+                if let Some(mut cb) = w.borrow_mut::<crate::components::combo_box::KitComboBox>() {
+                    cb.on_host_dismiss(cx);
+                };
+            }
+            cx.redraw_all();
+        }
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn is_combo_menu_open(cx: &Cx, owner_uid: WidgetUid) -> bool {
+        try_bus(cx)
+            .and_then(|b| b.find_combo_menu_pass(owner_uid))
+            .is_some()
     }
 
     pub(crate) fn close_select_menu(
@@ -1454,16 +1679,38 @@ impl KitHost {
 
     pub(crate) fn has_any_open_menu(cx: &Cx) -> bool {
         try_bus(cx).is_some_and(|b| {
-            b.windows
-                .values()
-                .any(|st| st.open_menu.is_some() || st.open_context_menu.is_some())
+            b.windows.values().any(|st| {
+                let combo = {
+                    #[cfg(feature = "forms")]
+                    {
+                        st.open_combo_menu.is_some()
+                    }
+                    #[cfg(not(feature = "forms"))]
+                    {
+                        false
+                    }
+                };
+                st.open_menu.is_some() || st.open_context_menu.is_some() || combo
+            })
         })
     }
 
     pub(crate) fn has_open_menu_in_pass(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
         try_bus(cx)
             .and_then(|b| b.state(pass_id))
-            .is_some_and(|st| st.open_menu.is_some() || st.open_context_menu.is_some())
+            .is_some_and(|st| {
+                let combo = {
+                    #[cfg(feature = "forms")]
+                    {
+                        st.open_combo_menu.is_some()
+                    }
+                    #[cfg(not(feature = "forms"))]
+                    {
+                        false
+                    }
+                };
+                st.open_menu.is_some() || st.open_context_menu.is_some() || combo
+            })
     }
 
     pub(crate) fn has_open_context_menu_in_pass(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
@@ -1477,8 +1724,19 @@ impl KitHost {
         try_bus(cx)
             .and_then(|b| b.state(pass_id))
             .is_some_and(|st| {
+                let combo = {
+                    #[cfg(feature = "forms")]
+                    {
+                        st.open_combo_menu.is_some()
+                    }
+                    #[cfg(not(feature = "forms"))]
+                    {
+                        false
+                    }
+                };
                 st.open_menu.is_some()
                     || st.open_context_menu.is_some()
+                    || combo
                     || st.escape_consumed_by_menu
                     || st.escape_consumed_by_popover
             })
@@ -1499,8 +1757,19 @@ impl KitHost {
         try_bus(cx)
             .and_then(|b| b.state(pass_id))
             .is_some_and(|st| {
+                let combo = {
+                    #[cfg(feature = "forms")]
+                    {
+                        st.open_combo_menu.is_some()
+                    }
+                    #[cfg(not(feature = "forms"))]
+                    {
+                        false
+                    }
+                };
                 st.open_menu.is_some()
                     || st.open_context_menu.is_some()
+                    || combo
                     || st.open_popovers.iter().any(live_popover)
                     || st.escape_consumed_by_menu
                     || st.escape_consumed_by_popover
@@ -1684,6 +1953,17 @@ impl KitHost {
         )
     }
 
+    #[cfg(feature = "forms")]
+    fn is_combo_menu_owner_alive(&self, cx: &Cx, req: &ComboBoxMenuRequest) -> bool {
+        is_owner_alive_and_visible(
+            cx,
+            self.uid,
+            req.owner_uid,
+            req.owner_alive.as_ref(),
+            req.anchor_area,
+        )
+    }
+
     fn is_context_menu_owner_alive(&self, cx: &Cx, req: &ContextMenuRequest) -> bool {
         is_owner_alive_and_visible(
             cx,
@@ -1844,6 +2124,36 @@ impl KitHost {
         None
     }
 
+    #[cfg(feature = "forms")]
+    fn take_window_combo_menu(&self, cx: &mut Cx) -> Option<ComboBoxMenuRequest> {
+        let bus = ensure_bus(cx);
+        if bus
+            .windows
+            .get(&self.last_pass_id)
+            .and_then(|st| st.open_combo_menu.as_ref())
+            .is_some()
+        {
+            return bus.state_mut(self.last_pass_id).open_combo_menu.clone();
+        }
+        if self.last_pass_id.is_some() {
+            if let Some(unassigned) = bus
+                .windows
+                .get_mut(&None)
+                .and_then(|st| st.open_combo_menu.take())
+            {
+                let scope = bus
+                    .windows
+                    .get_mut(&None)
+                    .and_then(|st| st.menu_cancel_scope.take());
+                let dst = bus.state_mut(self.last_pass_id);
+                dst.open_combo_menu = Some(unassigned.clone());
+                dst.menu_cancel_scope = scope;
+                return Some(unassigned);
+            }
+        }
+        None
+    }
+
     fn take_window_context_menu(&self, cx: &mut Cx) -> Option<ContextMenuRequest> {
         let bus = ensure_bus(cx);
         if bus
@@ -1921,6 +2231,34 @@ impl KitHost {
         if let Some(dl) = &self.tip_draw_list {
             dl.redraw(cx);
         }
+    }
+
+    fn draw_popup_scrollbar(
+        &mut self,
+        cx: &mut Cx2d,
+        viewport: Rect,
+        total_h: f64,
+        scroll_y: f64,
+        max_scroll_y: f64,
+        open_t: f32,
+    ) {
+        if max_scroll_y <= 0.5 || total_h <= viewport.size.y || viewport.size.y <= 12.0 {
+            return;
+        }
+        let track_h = (viewport.size.y - 4.0).max(8.0);
+        let ratio = (viewport.size.y / total_h).clamp(0.16, 0.92);
+        let thumb_h = (track_h * ratio).max(16.0).min(track_h);
+        let travel = (track_h - thumb_h).max(0.0);
+        let progress = (scroll_y / max_scroll_y).clamp(0.0, 1.0);
+        let thumb_rect = Rect {
+            pos: dvec2(
+                (viewport.pos.x + viewport.size.x - 4.0).max(viewport.pos.x),
+                viewport.pos.y + 2.0 + travel * progress,
+            ),
+            size: dvec2(3.5, thumb_h),
+        };
+        self.draw_menu_scrollbar.open_t = open_t;
+        self.draw_menu_scrollbar.draw_abs(cx, thumb_rect);
     }
 
     fn commit_option(&mut self, cx: &mut Cx, index: usize) {
@@ -2193,8 +2531,19 @@ impl KitHost {
 impl Widget for KitHost {
     fn semantics(&self, _cx: &Cx, node: &mut a11y_tree::Node) {
         node.role = a11y_tree::Role::Generic;
+        let has_combo = {
+            #[cfg(feature = "forms")]
+            {
+                self.drawn_combo.is_some()
+            }
+            #[cfg(not(feature = "forms"))]
+            {
+                false
+            }
+        };
         let has_content = self.is_active
             && (self.drawn_menu.is_some()
+                || has_combo
                 || !self.drawn_context_levels.is_empty()
                 || self.drawn_tooltip.is_some());
         node.states.set(a11y_tree::States::HIDDEN, !has_content);
@@ -2245,6 +2594,85 @@ impl Widget for KitHost {
                         actions,
                         pos_in_set: index as u32 + 1,
                         set_size: menu.options.len() as u32,
+                        ..Default::default()
+                    },
+                ));
+            }
+        }
+        #[cfg(feature = "forms")]
+        if let Some(combo) = &self.drawn_combo {
+            let listbox_key = 3u64;
+            out.push((
+                listbox_key,
+                None,
+                Node {
+                    role: Role::ListBox,
+                    bounds: makepad_platform::a11y::semantic_rect(combo.rect),
+                    set_size: combo.options.len() as u32,
+                    ..Default::default()
+                },
+            ));
+            if let Some((ref msg, is_err)) = combo.status_text {
+                let srect = combo.status_rect.unwrap_or(combo.inner_rect);
+                out.push((
+                    3900,
+                    Some(listbox_key),
+                    Node {
+                        role: if is_err { Role::Alert } else { Role::Status },
+                        name: msg.clone(),
+                        bounds: makepad_platform::a11y::semantic_rect(srect),
+                        ..Default::default()
+                    },
+                ));
+            }
+            if let Some(rrect) = combo.retry_rect {
+                out.push((
+                    3901,
+                    Some(listbox_key),
+                    Node {
+                        role: Role::Button,
+                        name: combo
+                            .retry_text
+                            .clone()
+                            .unwrap_or_else(|| "Retry".to_owned()),
+                        bounds: makepad_platform::a11y::semantic_rect(rrect),
+                        states: States::FOCUSABLE,
+                        actions: Actions::PRESS | Actions::FOCUS,
+                        ..Default::default()
+                    },
+                ));
+            }
+            for (index, opt) in combo.options.iter().enumerate() {
+                let bounds_rect = combo.rows.get(index).copied().flatten().unwrap_or(Rect {
+                    pos: combo.inner_rect.pos,
+                    size: dvec2(combo.inner_rect.size.x, 0.0),
+                });
+                let is_sel = combo.selected_id.as_deref() == Some(opt.id.as_str());
+                let is_hi = combo.highlighted_id.as_deref() == Some(opt.id.as_str());
+                let mut states = States::empty();
+                states.set(States::DISABLED, !opt.enabled);
+                states.set(States::SELECTED, is_sel);
+                states.set(States::FOCUSED, is_hi);
+                if opt.enabled {
+                    states.insert(States::FOCUSABLE);
+                }
+                let actions = if opt.enabled {
+                    Actions::PRESS | Actions::SELECT | Actions::FOCUS | Actions::SCROLL_INTO_VIEW
+                } else {
+                    Actions::empty()
+                };
+                out.push((
+                    3000 + index as u64,
+                    Some(listbox_key),
+                    Node {
+                        role: Role::Option,
+                        name: opt.label.clone(),
+                        value: opt.id.clone(),
+                        bounds: makepad_platform::a11y::semantic_rect(bounds_rect),
+                        states,
+                        actions,
+                        pos_in_set: index as u32 + 1,
+                        set_size: combo.options.len() as u32,
                         ..Default::default()
                     },
                 ));
@@ -2388,6 +2816,101 @@ impl Widget for KitHost {
             return ActionResult::Unhandled;
         };
         let pass_id = self.last_pass_id;
+        #[cfg(feature = "forms")]
+        if (3000..=3901).contains(&key) {
+            let owner_uid = ensure_bus(cx)
+                .state_mut(pass_id)
+                .open_combo_menu
+                .as_ref()
+                .map(|m| m.owner_uid);
+            let Some(uid) = owner_uid else {
+                return ActionResult::Unsupported;
+            };
+            if key == 3901 {
+                if matches!(request.action, A::PRESS | A::SELECT) {
+                    let w = cx.widget_tree().widget(uid);
+                    let ok = w
+                        .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                        .is_some_and(|mut cb| cb.request_retry_from_host(cx));
+                    return if ok {
+                        self.redraw_layers(cx);
+                        ActionResult::Handled
+                    } else {
+                        ActionResult::Disabled
+                    };
+                }
+                return ActionResult::Unhandled;
+            }
+            if key == 3900 {
+                return ActionResult::Unhandled;
+            }
+            let index = (key - 3000) as usize;
+            let opt_enabled = ensure_bus(cx)
+                .state_mut(pass_id)
+                .open_combo_menu
+                .as_ref()
+                .and_then(|m| m.options.get(index))
+                .map(|o| o.enabled);
+            let Some(enabled) = opt_enabled else {
+                return ActionResult::Unsupported;
+            };
+            if !enabled {
+                return ActionResult::Disabled;
+            }
+            return match request.action {
+                A::PRESS | A::SELECT => {
+                    let w = cx.widget_tree().widget(uid);
+                    let committed = w
+                        .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                        .is_some_and(|mut cb| cb.commit_index_from_host(cx, index));
+                    if committed {
+                        Self::close_combo_menu_in_pass(cx, pass_id, Some(uid), false);
+                        self.release_menu_lock(cx);
+                        self.redraw_layers(cx);
+                        ActionResult::Handled
+                    } else {
+                        ActionResult::Disabled
+                    }
+                }
+                A::FOCUS | A::SCROLL_INTO_VIEW => {
+                    let viewport_h = self
+                        .drawn_combo
+                        .as_ref()
+                        .map_or(0.0, |m| m.inner_rect.size.y);
+                    let w = cx.widget_tree().widget(uid);
+                    let hi_id = if let Some(mut cb) =
+                        w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                    {
+                        let _ = cb.set_highlighted_index_from_host(cx, index);
+                        cb.highlighted_id().map(str::to_owned)
+                    } else {
+                        None
+                    };
+                    let mut next_scroll = None;
+                    let st = ensure_bus(cx).state_mut(pass_id);
+                    if let Some(open) = st.open_combo_menu.as_mut() {
+                        open.highlighted_id = hi_id;
+                        open.scroll_y = scroll_row_into_view(
+                            open.scroll_y,
+                            index,
+                            COMBO_MD.item_height_px as f64,
+                            viewport_h,
+                        );
+                        next_scroll = Some(open.scroll_y);
+                    }
+                    if let Some(sy) = next_scroll {
+                        if let Some(mut cb) =
+                            w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                        {
+                            cb.set_scroll_y_from_host(sy);
+                        };
+                    }
+                    self.redraw_layers(cx);
+                    ActionResult::Handled
+                }
+                _ => ActionResult::Unhandled,
+            };
+        }
         if key >= 2000 {
             let rel = (key - 2000) as usize;
             let depth = rel / 256;
@@ -2504,6 +3027,29 @@ impl Widget for KitHost {
                     }
                     if moved {
                         needs_redraw = true;
+                    }
+                }
+            }
+            #[cfg(feature = "forms")]
+            {
+                let combo_check = ensure_bus(cx).state_mut(pass_id).open_combo_menu.clone();
+                if let Some(cm) = combo_check {
+                    if !self.is_combo_menu_owner_alive(cx, &cm) {
+                        Self::close_combo_menu_in_pass(cx, pass_id, Some(cm.owner_uid), true);
+                        needs_redraw = true;
+                    } else {
+                        self.ensure_menu_lock(cx);
+                        if let Some(live_rect) = Self::resolved_area_rect(cx, cm.anchor_area) {
+                            let moved = rects_differ(live_rect, cm.anchor_rect);
+                            if let Some(cur) =
+                                ensure_bus(cx).state_mut(pass_id).open_combo_menu.as_mut()
+                            {
+                                cur.anchor_rect = live_rect;
+                            }
+                            if moved {
+                                needs_redraw = true;
+                            }
+                        }
                     }
                 }
             }
@@ -2707,10 +3253,22 @@ impl Widget for KitHost {
         let select_menu_open = try_bus(cx)
             .and_then(|b| b.state(pass_id))
             .is_some_and(|st| st.open_menu.is_some());
+        let combo_menu_open = {
+            #[cfg(feature = "forms")]
+            {
+                try_bus(cx)
+                    .and_then(|b| b.state(pass_id))
+                    .is_some_and(|st| st.open_combo_menu.is_some())
+            }
+            #[cfg(not(feature = "forms"))]
+            {
+                false
+            }
+        };
         let context_menu_open = try_bus(cx)
             .and_then(|b| b.state(pass_id))
             .is_some_and(|st| st.open_context_menu.is_some());
-        let menu_is_open = select_menu_open || context_menu_open;
+        let menu_is_open = select_menu_open || combo_menu_open || context_menu_open;
 
         if !menu_is_open && self.swallow_pointer_until_up {
             let backdrop_area = self.draw_menu_backdrop.area();
@@ -2731,6 +3289,11 @@ impl Widget for KitHost {
             self.dragged_into_context_from_trigger = false;
             self.pressed_option = None;
             self.pressed_context_row = None;
+            #[cfg(feature = "forms")]
+            {
+                self.pressed_combo_retry = false;
+                self.combo_retry_hovered = false;
+            }
             self.release_menu_lock(cx);
             return;
         }
@@ -2738,6 +3301,13 @@ impl Widget for KitHost {
         // Branch A: `KitContextMenu` (`K-022`) hierarchical submenu stack.
         if context_menu_open {
             self.handle_context_menu_event(cx, pass_id, event);
+            return;
+        }
+
+        // Branch B: `KitComboBox` (`K-019`) editable async popup listbox.
+        #[cfg(feature = "forms")]
+        if combo_menu_open {
+            self.handle_combo_menu_event(cx, pass_id, event);
             return;
         }
 
@@ -2977,6 +3547,10 @@ impl Widget for KitHost {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, _walk: Walk) -> DrawStep {
         if !self.visible {
             self.drawn_menu = None;
+            #[cfg(feature = "forms")]
+            {
+                self.drawn_combo = None;
+            }
             self.drawn_context_levels.clear();
             self.drawn_tooltip = None;
             self.release_menu_lock(cx.cx);
@@ -2995,6 +3569,10 @@ impl Widget for KitHost {
                 {
                     self.is_active = false;
                     self.drawn_menu = None;
+                    #[cfg(feature = "forms")]
+                    {
+                        self.drawn_combo = None;
+                    }
                     self.drawn_context_levels.clear();
                     self.drawn_tooltip = None;
                     self.area = Area::Empty;
@@ -3046,204 +3624,255 @@ impl Widget for KitHost {
             }
         }
 
-        // 1. Popup Menu Layer (`KitSelect` OR `KitContextMenu` submenu stack)
+        #[cfg(feature = "forms")]
+        let mut open_combo = self.take_window_combo_menu(cx.cx);
+        #[cfg(feature = "forms")]
+        if let Some(ref cb_req) = open_combo {
+            if !self.is_combo_menu_owner_alive(cx.cx, cb_req) {
+                Self::close_combo_menu_in_pass(cx.cx, pass_id, Some(cb_req.owner_uid), true);
+                open_combo = None;
+            }
+        }
+
+        // 1. Popup Menu Layer (`KitSelect`, `KitComboBox`, OR `KitContextMenu` submenu stack)
         self.drawn_menu = None;
+        #[cfg(feature = "forms")]
+        {
+            self.drawn_combo = None;
+        }
         self.drawn_context_levels.clear();
         if let Some(mut menu_list) = self.menu_draw_list.take() {
             Self::begin_layer_list(&mut menu_list, cx, pass_size);
 
             if let Some(open_cm) = open_ctx {
                 self.draw_context_menu_stack(cx, pass_id, pass_size, open_cm);
-            } else if let Some(mut open) = open_menu {
-                self.draw_menu_backdrop
-                    .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
-
-                let pad = SELECT_MD.popup_padding_px as f64;
-                let item_h = SELECT_MD.item_height_px as f64;
-                let item_pad_l = SELECT_MD.item_pad_left_px as f64;
-                let item_pad_r = SELECT_MD.item_pad_right_px as f64;
-                let font_px = SELECT_MD.item_font_px as f64;
-
-                let mut max_text_w = 0.0f64;
-                for opt in &open.options {
-                    let w = self
-                        .draw_item_text
-                        .prepare_single_line_run(cx, &opt.label)
-                        .map(|r| r.width_in_lpxs as f64)
-                        .unwrap_or_else(|| opt.label.chars().count() as f64 * font_px * 0.58);
-                    max_text_w = max_text_w.max(w);
-                }
-                let content_w = (max_text_w + item_pad_l + item_pad_r + 2.0 * pad + 4.0)
-                    .max(open.anchor_rect.size.x)
-                    .max(SELECT_MD.popup_min_width_px as f64);
-                let total_rows_h = (open.options.len() as f64) * item_h;
-                let content_h = 2.0 * pad + total_rows_h;
-
-                let bounds = Rect {
-                    pos: dvec2(4.0, 4.0),
-                    size: dvec2((pass_size.x - 8.0).max(1.0), (pass_size.y - 8.0).max(1.0)),
-                };
-                let anchor =
-                    if let Some(live_rect) = Self::resolved_area_rect(cx.cx, open.trigger_area) {
-                        if let Some(cur) = ensure_bus(cx.cx).state_mut(pass_id).open_menu.as_mut() {
-                            cur.anchor_rect = live_rect;
-                        }
-                        live_rect
-                    } else {
-                        if !open.trigger_area.is_empty() {
-                            self.anchor_sync_next_frame = cx.new_next_frame();
-                        }
-                        open.anchor_rect
-                    };
-                let anim_key = (open.owner_uid, 0u64);
-                if self.menu_anim_key != Some(anim_key) {
-                    self.menu_anim_key = Some(anim_key);
-                    self.menu_anim_start = None;
-                    self.menu_anim_t = 0.50;
-                    self.menu_anim_next_frame = cx.new_next_frame();
-                }
-                let menu_open_t = self.menu_anim_t.clamp(0.0, 1.0);
-                let menu_slide_y = (1.0 - menu_open_t) as f64 * -2.0;
-
-                let placed = place_overlay(&PlaceRequest {
-                    anchor,
-                    size: dvec2(content_w, content_h),
-                    bounds,
-                    gap: SELECT_MD.popup_gap_px as f64,
-                    placement: Placement::BOTTOM_START,
-                    match_anchor_width: true,
-                });
-                let visual_menu_rect = Rect {
-                    pos: dvec2(placed.rect.pos.x, placed.rect.pos.y + menu_slide_y),
-                    size: placed.rect.size,
-                };
-
-                self.draw_menu_surface.open_t = menu_open_t;
-                self.draw_menu_surface.draw_abs(cx, visual_menu_rect);
-
-                let inner_rect = Rect {
-                    pos: dvec2(placed.rect.pos.x + pad, placed.rect.pos.y + pad),
-                    size: dvec2(
-                        (placed.rect.size.x - 2.0 * pad).max(1.0),
-                        (placed.rect.size.y - 2.0 * pad).max(1.0),
-                    ),
-                };
-                let visual_inner_rect = Rect {
-                    pos: dvec2(inner_rect.pos.x, inner_rect.pos.y + menu_slide_y),
-                    size: inner_rect.size,
-                };
-                let max_scroll_y = (total_rows_h - inner_rect.size.y).max(0.0);
-                let clamped_scroll = if open.scroll_y == 0.0 {
-                    if let Some(hi) = open.highlighted {
-                        scroll_row_into_view(0.0, hi, item_h, inner_rect.size.y)
-                            .clamp(0.0, max_scroll_y)
-                    } else {
-                        0.0
-                    }
-                } else {
-                    open.scroll_y.clamp(0.0, max_scroll_y)
-                };
-                open.scroll_y = clamped_scroll;
-                if let Some(live_open) = ensure_bus(cx.cx).state_mut(pass_id).open_menu.as_mut() {
-                    live_open.scroll_y = clamped_scroll;
-                }
-
-                cx.begin_turtle(
-                    Walk::fixed(visual_inner_rect.size.x, visual_inner_rect.size.y)
-                        .with_abs_pos(visual_inner_rect.pos),
-                    Layout {
-                        clip_x: true,
-                        clip_y: true,
-                        ..Layout::default()
-                    },
-                );
-
-                let base_ink = self.base_item_ink.unwrap_or(self.draw_item_text.color);
-                let mut rows = Vec::with_capacity(open.options.len());
-                for (i, opt) in open.options.iter().enumerate() {
-                    let row_y = inner_rect.pos.y + i as f64 * item_h - clamped_scroll;
-                    let logical_row_rect = Rect {
-                        pos: dvec2(inner_rect.pos.x, row_y),
-                        size: dvec2(inner_rect.size.x, item_h),
-                    };
-                    let clipped_row = intersect_rect(logical_row_rect, inner_rect);
-                    rows.push(clipped_row);
-                    if clipped_row.is_none() {
-                        continue;
-                    }
-                    let raw_row_rect = Rect {
-                        pos: dvec2(visual_inner_rect.pos.x, row_y + menu_slide_y),
-                        size: dvec2(visual_inner_rect.size.x, item_h),
-                    };
-
-                    self.draw_menu_item.open_t = menu_open_t;
-                    self.draw_menu_item.highlighted = if opt.enabled && open.highlighted == Some(i)
-                    {
-                        1.0
-                    } else {
-                        0.0
-                    };
-                    self.draw_menu_item.selected =
-                        if opt.id == open.selected_id { 1.0 } else { 0.0 };
-                    self.draw_menu_item.disabled = if opt.enabled { 0.0 } else { 1.0 };
-                    self.draw_menu_item.draw_abs(cx, raw_row_rect);
-
-                    let alpha_scale = (if opt.enabled { 1.0 } else { 0.5 }) * menu_open_t;
-                    self.draw_item_text.color = Vec4f {
-                        x: base_ink.x,
-                        y: base_ink.y,
-                        z: base_ink.z,
-                        w: base_ink.w * alpha_scale,
-                    };
-                    let text_col_w = (raw_row_rect.size.x - item_pad_l - item_pad_r).max(1.0);
-                    let laid = self.draw_item_text.layout(
-                        cx.cx.cx,
-                        0.0,
-                        0.0,
-                        Some((text_col_w as f32) / self.draw_item_text.font_scale.max(0.0001)),
-                        false,
-                        Align::default(),
-                        &opt.label,
-                    );
-                    let text_h = (laid.size_in_lpxs.height * self.draw_item_text.font_scale) as f64;
-                    let y_off = ((raw_row_rect.size.y - text_h) * 0.5).max(0.0);
-                    cx.begin_turtle(
-                        Walk::fixed(text_col_w, raw_row_rect.size.y).with_abs_pos(dvec2(
-                            raw_row_rect.pos.x + item_pad_l,
-                            raw_row_rect.pos.y,
-                        )),
-                        Layout {
-                            padding: Inset {
-                                top: y_off,
-                                ..Inset::default()
-                            },
-                            clip_x: true,
-                            clip_y: true,
-                            ..Layout::default()
-                        },
-                    );
-                    self.draw_item_text
-                        .draw_walk_laidout(cx, Walk::fit(), &laid);
-                    cx.end_turtle();
-                }
-                self.draw_item_text.color = base_ink;
-                cx.end_turtle();
-
-                self.drawn_menu = Some(DrawnMenu {
-                    rect: placed.rect,
-                    inner_rect,
-                    rows,
-                    options: open.options,
-                    selected_id: open.selected_id,
-                    max_scroll_y,
-                });
             } else {
-                self.menu_anim_key = None;
-                self.menu_anim_start = None;
-                self.menu_anim_t = 1.0;
-                if self.swallow_pointer_until_up {
-                    self.draw_menu_backdrop
-                        .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+                #[cfg(feature = "forms")]
+                let drew_combo = if let Some(cb_req) = open_combo {
+                    self.draw_combo_menu_popup(cx, pass_id, pass_size, cb_req);
+                    true
+                } else {
+                    false
+                };
+                #[cfg(not(feature = "forms"))]
+                let drew_combo = false;
+
+                if !drew_combo {
+                    if let Some(mut open) = open_menu {
+                        self.draw_menu_backdrop
+                            .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+
+                        let pad = SELECT_MD.popup_padding_px as f64;
+                        let item_h = SELECT_MD.item_height_px as f64;
+                        let item_pad_l = SELECT_MD.item_pad_left_px as f64;
+                        let item_pad_r = SELECT_MD.item_pad_right_px as f64;
+                        let font_px = SELECT_MD.item_font_px as f64;
+
+                        let mut max_text_w = 0.0f64;
+                        for opt in &open.options {
+                            let w = self
+                                .draw_item_text
+                                .prepare_single_line_run(cx, &opt.label)
+                                .map(|r| r.width_in_lpxs as f64)
+                                .unwrap_or_else(|| {
+                                    opt.label.chars().count() as f64 * font_px * 0.58
+                                });
+                            max_text_w = max_text_w.max(w);
+                        }
+                        let content_w = (max_text_w + item_pad_l + item_pad_r + 2.0 * pad + 4.0)
+                            .max(open.anchor_rect.size.x)
+                            .max(SELECT_MD.popup_min_width_px as f64);
+                        let total_rows_h = (open.options.len() as f64) * item_h;
+                        let content_h = 2.0 * pad + total_rows_h;
+
+                        let bounds = Rect {
+                            pos: dvec2(4.0, 4.0),
+                            size: dvec2((pass_size.x - 8.0).max(1.0), (pass_size.y - 8.0).max(1.0)),
+                        };
+                        let anchor = if let Some(live_rect) =
+                            Self::resolved_area_rect(cx.cx, open.trigger_area)
+                        {
+                            if let Some(cur) =
+                                ensure_bus(cx.cx).state_mut(pass_id).open_menu.as_mut()
+                            {
+                                cur.anchor_rect = live_rect;
+                            }
+                            live_rect
+                        } else {
+                            if !open.trigger_area.is_empty() {
+                                self.anchor_sync_next_frame = cx.new_next_frame();
+                            }
+                            open.anchor_rect
+                        };
+                        let anim_key = (open.owner_uid, 0u64);
+                        if self.menu_anim_key != Some(anim_key) {
+                            self.menu_anim_key = Some(anim_key);
+                            self.menu_anim_start = None;
+                            self.menu_anim_t = 0.50;
+                            self.menu_anim_next_frame = cx.new_next_frame();
+                        }
+                        let menu_open_t = self.menu_anim_t.clamp(0.0, 1.0);
+                        let menu_slide_y = (1.0 - menu_open_t) as f64 * -2.0;
+
+                        let placed = place_overlay(&PlaceRequest {
+                            anchor,
+                            size: dvec2(content_w, content_h),
+                            bounds,
+                            gap: SELECT_MD.popup_gap_px as f64,
+                            placement: Placement::BOTTOM_START,
+                            match_anchor_width: true,
+                        });
+                        let visual_menu_rect = Rect {
+                            pos: dvec2(placed.rect.pos.x, placed.rect.pos.y + menu_slide_y),
+                            size: placed.rect.size,
+                        };
+
+                        self.draw_menu_surface.open_t = menu_open_t;
+                        self.draw_menu_surface.draw_abs(cx, visual_menu_rect);
+
+                        let inner_rect = Rect {
+                            pos: dvec2(placed.rect.pos.x + pad, placed.rect.pos.y + pad),
+                            size: dvec2(
+                                (placed.rect.size.x - 2.0 * pad).max(1.0),
+                                (placed.rect.size.y - 2.0 * pad).max(1.0),
+                            ),
+                        };
+                        let visual_inner_rect = Rect {
+                            pos: dvec2(inner_rect.pos.x, inner_rect.pos.y + menu_slide_y),
+                            size: inner_rect.size,
+                        };
+                        let max_scroll_y = (total_rows_h - inner_rect.size.y).max(0.0);
+                        let clamped_scroll = if open.scroll_y == 0.0 {
+                            if let Some(hi) = open.highlighted {
+                                scroll_row_into_view(0.0, hi, item_h, inner_rect.size.y)
+                                    .clamp(0.0, max_scroll_y)
+                            } else {
+                                0.0
+                            }
+                        } else {
+                            open.scroll_y.clamp(0.0, max_scroll_y)
+                        };
+                        open.scroll_y = clamped_scroll;
+                        if let Some(live_open) =
+                            ensure_bus(cx.cx).state_mut(pass_id).open_menu.as_mut()
+                        {
+                            live_open.scroll_y = clamped_scroll;
+                        }
+
+                        cx.begin_turtle(
+                            Walk::fixed(visual_inner_rect.size.x, visual_inner_rect.size.y)
+                                .with_abs_pos(visual_inner_rect.pos),
+                            Layout {
+                                clip_x: true,
+                                clip_y: true,
+                                ..Layout::default()
+                            },
+                        );
+
+                        let base_ink = self.base_item_ink.unwrap_or(self.draw_item_text.color);
+                        let mut rows = Vec::with_capacity(open.options.len());
+                        for (i, opt) in open.options.iter().enumerate() {
+                            let row_y = inner_rect.pos.y + i as f64 * item_h - clamped_scroll;
+                            let logical_row_rect = Rect {
+                                pos: dvec2(inner_rect.pos.x, row_y),
+                                size: dvec2(inner_rect.size.x, item_h),
+                            };
+                            let clipped_row = intersect_rect(logical_row_rect, inner_rect);
+                            rows.push(clipped_row);
+                            if clipped_row.is_none() {
+                                continue;
+                            }
+                            let raw_row_rect = Rect {
+                                pos: dvec2(visual_inner_rect.pos.x, row_y + menu_slide_y),
+                                size: dvec2(visual_inner_rect.size.x, item_h),
+                            };
+
+                            self.draw_menu_item.open_t = menu_open_t;
+                            self.draw_menu_item.highlighted =
+                                if opt.enabled && open.highlighted == Some(i) {
+                                    1.0
+                                } else {
+                                    0.0
+                                };
+                            self.draw_menu_item.selected =
+                                if opt.id == open.selected_id { 1.0 } else { 0.0 };
+                            self.draw_menu_item.disabled = if opt.enabled { 0.0 } else { 1.0 };
+                            self.draw_menu_item.draw_abs(cx, raw_row_rect);
+
+                            let alpha_scale = (if opt.enabled { 1.0 } else { 0.5 }) * menu_open_t;
+                            self.draw_item_text.color = Vec4f {
+                                x: base_ink.x,
+                                y: base_ink.y,
+                                z: base_ink.z,
+                                w: base_ink.w * alpha_scale,
+                            };
+                            let text_col_w =
+                                (raw_row_rect.size.x - item_pad_l - item_pad_r).max(1.0);
+                            let laid = self.draw_item_text.layout(
+                                cx.cx.cx,
+                                0.0,
+                                0.0,
+                                Some(
+                                    (text_col_w as f32)
+                                        / self.draw_item_text.font_scale.max(0.0001),
+                                ),
+                                false,
+                                Align::default(),
+                                &opt.label,
+                            );
+                            let text_h =
+                                (laid.size_in_lpxs.height * self.draw_item_text.font_scale) as f64;
+                            let y_off = ((raw_row_rect.size.y - text_h) * 0.5).max(0.0);
+                            cx.begin_turtle(
+                                Walk::fixed(text_col_w, raw_row_rect.size.y).with_abs_pos(dvec2(
+                                    raw_row_rect.pos.x + item_pad_l,
+                                    raw_row_rect.pos.y,
+                                )),
+                                Layout {
+                                    padding: Inset {
+                                        top: y_off,
+                                        ..Inset::default()
+                                    },
+                                    clip_x: true,
+                                    clip_y: true,
+                                    ..Layout::default()
+                                },
+                            );
+                            self.draw_item_text
+                                .draw_walk_laidout(cx, Walk::fit(), &laid);
+                            cx.end_turtle();
+                        }
+                        self.draw_item_text.color = base_ink;
+                        cx.end_turtle();
+
+                        if max_scroll_y > 0.5 && visual_inner_rect.size.y > 12.0 {
+                            self.draw_popup_scrollbar(
+                                cx,
+                                visual_inner_rect,
+                                total_rows_h,
+                                clamped_scroll,
+                                max_scroll_y,
+                                menu_open_t,
+                            );
+                        }
+
+                        self.drawn_menu = Some(DrawnMenu {
+                            rect: placed.rect,
+                            inner_rect,
+                            rows,
+                            options: open.options,
+                            selected_id: open.selected_id,
+                            max_scroll_y,
+                        });
+                    } else {
+                        self.menu_anim_key = None;
+                        self.menu_anim_start = None;
+                        self.menu_anim_t = 1.0;
+                        if self.swallow_pointer_until_up {
+                            self.draw_menu_backdrop
+                                .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+                        }
+                    }
                 }
             }
 
@@ -3251,7 +3880,18 @@ impl Widget for KitHost {
             self.menu_draw_list = Some(menu_list);
         }
 
+        let has_drawn_combo = {
+            #[cfg(feature = "forms")]
+            {
+                self.drawn_combo.is_some()
+            }
+            #[cfg(not(feature = "forms"))]
+            {
+                false
+            }
+        };
         if self.drawn_menu.is_some()
+            || has_drawn_combo
             || !self.drawn_context_levels.is_empty()
             || self.swallow_pointer_until_up
         {
@@ -4193,5 +4833,786 @@ impl KitHostRef {
     pub fn active_tooltip(&self) -> Option<(String, Rect, TooltipPlacement)> {
         self.borrow()
             .and_then(|h| h.active_tooltip().map(|(t, r, p)| (t.to_owned(), r, p)))
+    }
+
+    #[cfg(feature = "forms")]
+    pub fn open_combo_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|h| h.open_combo_rect())
+    }
+
+    #[cfg(feature = "forms")]
+    pub fn open_combo_row_rect(&self, index: usize) -> Option<Rect> {
+        self.borrow().and_then(|h| h.open_combo_row_rect(index))
+    }
+
+    #[cfg(feature = "forms")]
+    pub fn open_combo_retry_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|h| h.open_combo_retry_rect())
+    }
+}
+
+#[cfg(feature = "forms")]
+impl KitHost {
+    fn combo_row_at_point(&self, abs: DVec2) -> Option<usize> {
+        let drawn = self.drawn_combo.as_ref()?;
+        if !drawn.inner_rect.contains(abs) {
+            return None;
+        }
+        drawn
+            .rows
+            .iter()
+            .position(|slot| slot.is_some_and(|r| r.contains(abs)))
+    }
+
+    fn handle_combo_menu_event(&mut self, cx: &mut Cx, pass_id: Option<DrawPassId>, event: &Event) {
+        let Some(owner_uid) = ensure_bus(cx)
+            .state_mut(pass_id)
+            .open_combo_menu
+            .as_ref()
+            .map(|m| m.owner_uid)
+        else {
+            return;
+        };
+
+        let (owner_composing, owner_dragging_text) = {
+            let w = cx.widget_tree().widget(owner_uid);
+            let res = if let Some(cb) = w.borrow::<crate::components::combo_box::KitComboBox>() {
+                (cb.is_composing(), cb.is_dragging_text())
+            } else {
+                (false, false)
+            };
+            res
+        };
+
+        if let Event::Scroll(se) = event {
+            if let Some(drawn) = &self.drawn_combo {
+                if drawn.rect.contains(se.abs) && drawn.max_scroll_y > 0.0 {
+                    let mut updated_scroll = None;
+                    {
+                        let st = ensure_bus(cx).state_mut(pass_id);
+                        if let Some(open) = st.open_combo_menu.as_mut() {
+                            let next_y =
+                                (open.scroll_y + se.scroll.y).clamp(0.0, drawn.max_scroll_y);
+                            if (next_y - open.scroll_y).abs() > 0.01 {
+                                open.scroll_y = next_y;
+                                updated_scroll = Some(next_y);
+                            }
+                            se.handled_y.set(true);
+                        }
+                    }
+                    if let Some(sy) = updated_scroll {
+                        let w = cx.widget_tree().widget(owner_uid);
+                        if let Some(mut cb) =
+                            w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                        {
+                            cb.set_scroll_y_from_host(sy);
+                        };
+                        self.redraw_layers(cx);
+                    }
+                    return;
+                }
+            }
+        }
+
+        if let Event::KeyDown(key) = event {
+            match key.key_code {
+                KeyCode::Escape if !key.is_repeat => {
+                    ensure_bus(cx).state_mut(pass_id).escape_consumed_by_menu = true;
+                    let w = cx.widget_tree().widget(owner_uid);
+                    let decision = w
+                        .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                        .map_or(ComboBoxEscapeDecision::ClosePopup, |mut cb| {
+                            cb.on_host_escape(cx)
+                        });
+                    if decision == ComboBoxEscapeDecision::ClosePopup {
+                        let _ = crate::makepad_widgets::overlay_place::claim_escape(cx);
+                        ensure_bus(cx).state_mut(pass_id).menu_closed_on_keydown_for =
+                            Some(owner_uid);
+                        Self::close_combo_menu_in_pass(cx, pass_id, Some(owner_uid), false);
+                        self.swallow_pointer_until_up = false;
+                        self.pressed_combo_retry = false;
+                        self.release_menu_lock(cx);
+                        self.redraw_layers(cx);
+                    }
+                    return;
+                }
+                KeyCode::Tab => {
+                    ensure_bus(cx).state_mut(pass_id).menu_closed_on_keydown_for = Some(owner_uid);
+                    Self::close_combo_menu_in_pass(cx, pass_id, Some(owner_uid), true);
+                    self.swallow_pointer_until_up = false;
+                    self.pressed_combo_retry = false;
+                    self.release_menu_lock(cx);
+                    self.redraw_layers(cx);
+                    return;
+                }
+                KeyCode::ArrowDown | KeyCode::ArrowUp if !owner_composing => {
+                    let delta = if key.key_code == KeyCode::ArrowDown {
+                        1
+                    } else {
+                        -1
+                    };
+                    let viewport_h = self
+                        .drawn_combo
+                        .as_ref()
+                        .map_or(0.0, |m| m.inner_rect.size.y);
+                    let max_scroll = self
+                        .drawn_combo
+                        .as_ref()
+                        .map_or(f64::INFINITY, |m| m.max_scroll_y);
+                    let w = cx.widget_tree().widget(owner_uid);
+                    let stepped = if let Some(mut cb) =
+                        w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                    {
+                        let idx = cb.step_highlight_from_host(cx, delta);
+                        Some((idx, cb.highlighted_id().map(str::to_owned)))
+                    } else {
+                        None
+                    };
+                    if let Some((next_idx, next_hi)) = stepped {
+                        let mut changed = false;
+                        let mut new_scroll = None;
+                        {
+                            let st = ensure_bus(cx).state_mut(pass_id);
+                            if let Some(open) = st.open_combo_menu.as_mut() {
+                                let ns = if let Some(idx) = next_idx {
+                                    scroll_row_into_view(
+                                        open.scroll_y,
+                                        idx,
+                                        COMBO_MD.item_height_px as f64,
+                                        viewport_h,
+                                    )
+                                    .clamp(0.0, max_scroll)
+                                } else {
+                                    open.scroll_y
+                                };
+                                changed = open.highlighted_id != next_hi
+                                    || (ns - open.scroll_y).abs() > 0.01;
+                                open.highlighted_id = next_hi;
+                                open.scroll_y = ns;
+                                new_scroll = Some(ns);
+                            }
+                        }
+                        if let Some(sy) = new_scroll {
+                            if let Some(mut cb) =
+                                w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                            {
+                                cb.set_scroll_y_from_host(sy);
+                            };
+                        }
+                        if changed {
+                            self.redraw_layers(cx);
+                        }
+                    }
+                    return;
+                }
+                KeyCode::ReturnKey | KeyCode::NumpadEnter if !key.is_repeat => {
+                    if owner_composing {
+                        return;
+                    }
+                    let retryable_err = ensure_bus(cx)
+                        .state_mut(pass_id)
+                        .open_combo_menu
+                        .as_ref()
+                        .is_some_and(|m| {
+                            m.options.is_empty()
+                                && matches!(
+                                    m.load_state,
+                                    ComboBoxLoadState::Error {
+                                        retryable: true,
+                                        ..
+                                    }
+                                )
+                        });
+                    let w = cx.widget_tree().widget(owner_uid);
+                    if retryable_err {
+                        let retried = w
+                            .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                            .is_some_and(|mut cb| cb.request_retry_from_host(cx));
+                        if retried {
+                            self.redraw_layers(cx);
+                        }
+                        return;
+                    }
+                    let committed = w
+                        .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                        .is_some_and(|mut cb| cb.commit_highlighted_from_host(cx));
+                    if committed {
+                        ensure_bus(cx).state_mut(pass_id).menu_closed_on_keydown_for =
+                            Some(owner_uid);
+                        Self::close_combo_menu_in_pass(cx, pass_id, Some(owner_uid), false);
+                        self.pressed_combo_retry = false;
+                        self.release_menu_lock(cx);
+                        self.redraw_layers(cx);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+
+        // Let pointer presses, drags, and clicks inside the combobox's own input/clear/chevron
+        // chrome pass straight through `KitComboBox` while keeping the popup open or toggling it.
+        let pointer_abs = match event {
+            Event::MouseDown(me) => Some(me.abs),
+            Event::MouseMove(mm) => Some(mm.abs),
+            Event::MouseUp(mu) => Some(mu.abs),
+            Event::TouchUpdate(tu) => tu.touches.first().map(|t| t.abs),
+            _ => None,
+        };
+        if let Some(abs) = pointer_abs {
+            let popup_contains = self
+                .drawn_combo
+                .as_ref()
+                .is_some_and(|m| m.rect.contains(abs));
+            let anchor_info = ensure_bus(cx)
+                .state_mut(pass_id)
+                .open_combo_menu
+                .as_ref()
+                .map(|m| (m.anchor_area, m.anchor_rect));
+            let anchor_rect = anchor_info
+                .map(|(area, fallback)| Self::resolved_area_rect(cx, area).unwrap_or(fallback))
+                .unwrap_or_default();
+            if !popup_contains && (anchor_rect.contains(abs) || owner_dragging_text) {
+                self.release_menu_lock(cx);
+                self.anchor_sync_next_frame = cx.new_next_frame();
+                return;
+            }
+        }
+
+        if let Event::MouseMove(mm) = event {
+            let retry_hit = self
+                .drawn_combo
+                .as_ref()
+                .and_then(|m| m.retry_rect)
+                .is_some_and(|r| r.contains(mm.abs));
+            let mut changed = retry_hit != self.combo_retry_hovered;
+            self.combo_retry_hovered = retry_hit;
+            if let Some(idx) = self.combo_row_at_point(mm.abs) {
+                let w = cx.widget_tree().widget(owner_uid);
+                let hi_update = if let Some(mut cb) =
+                    w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                {
+                    let did = cb.set_highlighted_index_from_host(cx, idx);
+                    did.then(|| cb.highlighted_id().map(str::to_owned))
+                } else {
+                    None
+                };
+                if let Some(next_hi) = hi_update {
+                    if let Some(open) = ensure_bus(cx).state_mut(pass_id).open_combo_menu.as_mut() {
+                        open.highlighted_id = next_hi;
+                    }
+                    changed = true;
+                }
+            }
+            if changed {
+                self.redraw_layers(cx);
+            }
+        }
+
+        let backdrop_area = self.draw_menu_backdrop.area();
+        if !backdrop_area.is_valid(cx) {
+            return;
+        }
+        self.ensure_menu_lock(cx);
+
+        match event.hits_with_sweep_area(cx, backdrop_area, backdrop_area) {
+            Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                let popup_contains = self
+                    .drawn_combo
+                    .as_ref()
+                    .is_some_and(|m| m.rect.contains(fe.abs));
+                if !popup_contains {
+                    self.pressed_combo_retry = false;
+                    self.swallow_pointer_until_up = true;
+                    Self::close_combo_menu_in_pass(cx, pass_id, Some(owner_uid), true);
+                    self.redraw_layers(cx);
+                    return;
+                }
+                let on_retry = self
+                    .drawn_combo
+                    .as_ref()
+                    .and_then(|m| m.retry_rect)
+                    .is_some_and(|r| r.contains(fe.abs));
+                if on_retry {
+                    self.pressed_combo_retry = true;
+                    return;
+                }
+                self.pressed_combo_retry = false;
+                if let Some(idx) = self.combo_row_at_point(fe.abs) {
+                    let w = cx.widget_tree().widget(owner_uid);
+                    let next_hi = if let Some(mut cb) =
+                        w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                    {
+                        cb.begin_pointer_press_from_host(cx, idx)
+                            .then(|| cb.highlighted_id().map(str::to_owned))
+                    } else {
+                        None
+                    };
+                    if let Some(hi) = next_hi {
+                        if let Some(open) =
+                            ensure_bus(cx).state_mut(pass_id).open_combo_menu.as_mut()
+                        {
+                            open.highlighted_id = hi;
+                        }
+                        self.redraw_layers(cx);
+                    }
+                } else {
+                    let w = cx.widget_tree().widget(owner_uid);
+                    if let Some(mut cb) =
+                        w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                    {
+                        cb.state_cancel_press_from_host();
+                    };
+                }
+            }
+            Hit::FingerMove(fe) => {
+                if let Some(idx) = self.combo_row_at_point(fe.abs) {
+                    let w = cx.widget_tree().widget(owner_uid);
+                    let next_hi = if let Some(mut cb) =
+                        w.borrow_mut::<crate::components::combo_box::KitComboBox>()
+                    {
+                        cb.set_highlighted_index_from_host(cx, idx)
+                            .then(|| cb.highlighted_id().map(str::to_owned))
+                    } else {
+                        None
+                    };
+                    if let Some(hi) = next_hi {
+                        if let Some(open) =
+                            ensure_bus(cx).state_mut(pass_id).open_combo_menu.as_mut()
+                        {
+                            open.highlighted_id = hi;
+                        }
+                        self.redraw_layers(cx);
+                    }
+                }
+            }
+            Hit::FingerUp(fe) if fe.is_primary_hit() && !fe.cancelled => {
+                if std::mem::take(&mut self.pressed_combo_retry) {
+                    let on_retry = self
+                        .drawn_combo
+                        .as_ref()
+                        .and_then(|m| m.retry_rect)
+                        .is_some_and(|r| r.contains(fe.abs));
+                    if on_retry {
+                        let w = cx.widget_tree().widget(owner_uid);
+                        let retried = w
+                            .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                            .is_some_and(|mut cb| cb.request_retry_from_host(cx));
+                        if retried {
+                            self.redraw_layers(cx);
+                        }
+                    }
+                    return;
+                }
+                let released_row = self.combo_row_at_point(fe.abs);
+                let w = cx.widget_tree().widget(owner_uid);
+                let outcome = w
+                    .borrow_mut::<crate::components::combo_box::KitComboBox>()
+                    .map_or(ComboBoxReleaseOutcome::NoActivePress, |mut cb| {
+                        cb.complete_pointer_release_from_host(cx, released_row)
+                    });
+                if matches!(outcome, ComboBoxReleaseOutcome::Selected(_)) {
+                    Self::close_combo_menu_in_pass(cx, pass_id, Some(owner_uid), false);
+                    self.release_menu_lock(cx);
+                    self.redraw_layers(cx);
+                } else if matches!(
+                    outcome,
+                    ComboBoxReleaseOutcome::CancelledRowChanged
+                        | ComboBoxReleaseOutcome::CancelledOutside
+                ) {
+                    self.redraw_layers(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_combo_menu_popup(
+        &mut self,
+        cx: &mut Cx2d,
+        pass_id: Option<DrawPassId>,
+        pass_size: DVec2,
+        mut open: ComboBoxMenuRequest,
+    ) {
+        self.draw_menu_backdrop
+            .draw_walk(cx, Walk::fill().with_abs_pos(dvec2(0.0, 0.0)));
+
+        let pad = COMBO_MD.popup_padding_px as f64;
+        let item_h = COMBO_MD.item_height_px as f64;
+        let status_h = COMBO_MD.status_row_height_px as f64;
+        let item_pad_l = SELECT_MD.item_pad_left_px as f64;
+        let item_pad_r = SELECT_MD.item_pad_right_px as f64;
+        let font_px = COMBO_MD.font_px as f64;
+
+        let anchor = if let Some(live_rect) = Self::resolved_area_rect(cx.cx, open.anchor_area) {
+            if let Some(cur) = ensure_bus(cx.cx)
+                .state_mut(pass_id)
+                .open_combo_menu
+                .as_mut()
+            {
+                cur.anchor_rect = live_rect;
+            }
+            live_rect
+        } else {
+            if !open.anchor_area.is_empty() {
+                self.anchor_sync_next_frame = cx.new_next_frame();
+            }
+            open.anchor_rect
+        };
+
+        let anim_key = (open.owner_uid, 2u64);
+        if self.menu_anim_key != Some(anim_key) {
+            self.menu_anim_key = Some(anim_key);
+            self.menu_anim_start = None;
+            self.menu_anim_t = 0.50;
+            self.menu_anim_next_frame = cx.new_next_frame();
+        }
+        let open_t = self.menu_anim_t.clamp(0.0, 1.0);
+        let slide_y = (1.0 - open_t) as f64 * -2.0;
+
+        let (banner_info, show_retry): (Option<(String, bool, f64)>, bool) = match &open.load_state
+        {
+            ComboBoxLoadState::Idle => {
+                if open.options.is_empty() {
+                    (Some((open.empty_text.clone(), false, status_h)), false)
+                } else {
+                    (None, false)
+                }
+            }
+            ComboBoxLoadState::Loading {
+                retain_stale_options,
+            } => {
+                let h = if *retain_stale_options && !open.options.is_empty() {
+                    24.0
+                } else {
+                    status_h
+                };
+                (Some((open.loading_text.clone(), false, h)), false)
+            }
+            ComboBoxLoadState::Error { message, retryable } => {
+                (Some((message.clone(), true, status_h)), *retryable)
+            }
+        };
+
+        let mut max_text_w = 0.0f64;
+        for opt in &open.options {
+            let w = self
+                .draw_item_text
+                .prepare_single_line_run(cx, &opt.label)
+                .map(|r| r.width_in_lpxs as f64)
+                .unwrap_or_else(|| opt.label.chars().count() as f64 * font_px * 0.58);
+            max_text_w = max_text_w.max(w);
+        }
+        if let Some((ref btxt, _, _)) = banner_info {
+            let bw = btxt.chars().count() as f64 * font_px * 0.56;
+            max_text_w = max_text_w.max(bw);
+        }
+
+        let content_w = (max_text_w + item_pad_l + item_pad_r + 2.0 * pad + 4.0)
+            .max(anchor.size.x)
+            .max(160.0);
+        let banner_h = banner_info.as_ref().map_or(0.0, |(_, _, h)| *h);
+        let retry_h = if show_retry { item_h } else { 0.0 };
+        let total_rows_h = (open.options.len() as f64) * item_h;
+        let max_list_h = COMBO_MD.popup_max_height_px as f64;
+        let visible_rows_h = total_rows_h.min(max_list_h);
+        let content_h = (2.0 * pad + banner_h + retry_h + visible_rows_h).max(2.0 * pad + 28.0);
+
+        let bounds = Rect {
+            pos: dvec2(6.0, 6.0),
+            size: dvec2((pass_size.x - 12.0).max(1.0), (pass_size.y - 12.0).max(1.0)),
+        };
+        let placed = place_overlay(&PlaceRequest {
+            anchor,
+            size: dvec2(content_w, content_h),
+            bounds,
+            gap: COMBO_MD.popup_side_offset_px as f64,
+            placement: Placement::BOTTOM_START,
+            match_anchor_width: true,
+        });
+        let visual_rect = Rect {
+            pos: dvec2(placed.rect.pos.x, placed.rect.pos.y + slide_y),
+            size: placed.rect.size,
+        };
+
+        self.draw_menu_surface.radius = COMBO_MD.popup_radius_px as f32;
+        self.draw_menu_surface.open_t = open_t;
+        self.draw_menu_surface.draw_abs(cx, visual_rect);
+
+        let full_inner = Rect {
+            pos: dvec2(placed.rect.pos.x + pad, placed.rect.pos.y + pad),
+            size: dvec2(
+                (placed.rect.size.x - 2.0 * pad).max(1.0),
+                (placed.rect.size.y - 2.0 * pad).max(1.0),
+            ),
+        };
+
+        let base_ink = self.base_item_ink.unwrap_or(self.draw_item_text.color);
+        let base_danger = self
+            .base_danger_ink
+            .unwrap_or(self.draw_danger_item_text.color);
+        let base_muted = self
+            .base_shortcut_ink
+            .unwrap_or(self.draw_shortcut_text.color);
+
+        let mut header_offset_y = 0.0;
+        let mut status_text_out = None;
+        let mut status_rect_out = None;
+        let mut retry_rect_out = None;
+
+        if let Some((msg, is_err, bh)) = banner_info {
+            let srect = Rect {
+                pos: dvec2(full_inner.pos.x, full_inner.pos.y),
+                size: dvec2(full_inner.size.x, bh.min(full_inner.size.y)),
+            };
+            let vsrect = Rect {
+                pos: dvec2(srect.pos.x, srect.pos.y + slide_y),
+                size: srect.size,
+            };
+            let dt = if is_err {
+                self.draw_danger_item_text.color = Vec4f {
+                    w: base_danger.w * open_t,
+                    ..base_danger
+                };
+                &mut self.draw_danger_item_text
+            } else {
+                self.draw_item_text.color = Vec4f {
+                    w: base_muted.w * open_t,
+                    ..base_muted
+                };
+                &mut self.draw_item_text
+            };
+            let text_max_w = (vsrect.size.x - 16.0).max(1.0);
+            let laid = dt.layout(
+                cx.cx.cx,
+                0.0,
+                0.0,
+                Some((text_max_w as f32) / dt.font_scale.max(0.0001)),
+                false,
+                Align::default(),
+                &msg,
+            );
+            let tw = (laid.size_in_lpxs.width * dt.font_scale) as f64;
+            let th = (laid.size_in_lpxs.height * dt.font_scale) as f64;
+            let center_x = if open.options.is_empty() {
+                ((vsrect.size.x - tw) * 0.5).max(8.0)
+            } else {
+                item_pad_l
+            };
+            let top_y = ((vsrect.size.y - th) * 0.5).max(0.0);
+            cx.begin_turtle(
+                Walk::fixed(vsrect.size.x, vsrect.size.y).with_abs_pos(vsrect.pos),
+                Layout {
+                    padding: Inset {
+                        left: center_x,
+                        top: top_y,
+                        ..Inset::default()
+                    },
+                    clip_x: true,
+                    clip_y: true,
+                    ..Layout::default()
+                },
+            );
+            dt.draw_walk_laidout(cx, Walk::fit(), &laid);
+            cx.end_turtle();
+
+            header_offset_y += srect.size.y;
+            status_text_out = Some((msg, is_err));
+            status_rect_out = Some(srect);
+        }
+
+        if show_retry {
+            let rrect = Rect {
+                pos: dvec2(full_inner.pos.x, full_inner.pos.y + header_offset_y),
+                size: dvec2(full_inner.size.x, item_h),
+            };
+            let vrrect = Rect {
+                pos: dvec2(rrect.pos.x, rrect.pos.y + slide_y),
+                size: rrect.size,
+            };
+            self.draw_menu_item.open_t = open_t;
+            self.draw_menu_item.highlighted = if self.combo_retry_hovered || open.options.is_empty()
+            {
+                1.0
+            } else {
+                0.0
+            };
+            self.draw_menu_item.selected = 0.0;
+            self.draw_menu_item.disabled = 0.0;
+            self.draw_menu_item.draw_abs(cx, vrrect);
+
+            self.draw_item_text.color = Vec4f {
+                w: base_ink.w * open_t,
+                ..base_ink
+            };
+            let rlaid = self.draw_item_text.layout(
+                cx.cx.cx,
+                0.0,
+                0.0,
+                Some((vrrect.size.x as f32) / self.draw_item_text.font_scale.max(0.0001)),
+                false,
+                Align::default(),
+                &open.retry_text,
+            );
+            let rtw = (rlaid.size_in_lpxs.width * self.draw_item_text.font_scale) as f64;
+            let rth = (rlaid.size_in_lpxs.height * self.draw_item_text.font_scale) as f64;
+            cx.begin_turtle(
+                Walk::fixed(vrrect.size.x, vrrect.size.y).with_abs_pos(vrrect.pos),
+                Layout {
+                    padding: Inset {
+                        left: ((vrrect.size.x - rtw) * 0.5).max(8.0),
+                        top: ((vrrect.size.y - rth) * 0.5).max(0.0),
+                        ..Inset::default()
+                    },
+                    clip_x: true,
+                    clip_y: true,
+                    ..Layout::default()
+                },
+            );
+            self.draw_item_text
+                .draw_walk_laidout(cx, Walk::fit(), &rlaid);
+            cx.end_turtle();
+
+            header_offset_y += item_h;
+            retry_rect_out = Some(rrect);
+        }
+
+        let list_inner = Rect {
+            pos: dvec2(full_inner.pos.x, full_inner.pos.y + header_offset_y),
+            size: dvec2(
+                full_inner.size.x,
+                (full_inner.size.y - header_offset_y).max(0.0),
+            ),
+        };
+        let visual_list_inner = Rect {
+            pos: dvec2(list_inner.pos.x, list_inner.pos.y + slide_y),
+            size: list_inner.size,
+        };
+
+        let hi_index = open
+            .highlighted_id
+            .as_deref()
+            .and_then(|hid| open.options.iter().position(|o| o.id == hid && o.enabled));
+        let max_scroll_y = (total_rows_h - list_inner.size.y).max(0.0);
+        let clamped_scroll = if open.scroll_y == 0.0 {
+            if let Some(hi) = hi_index {
+                scroll_row_into_view(0.0, hi, item_h, list_inner.size.y).clamp(0.0, max_scroll_y)
+            } else {
+                0.0
+            }
+        } else {
+            open.scroll_y.clamp(0.0, max_scroll_y)
+        };
+        open.scroll_y = clamped_scroll;
+        if let Some(live_open) = ensure_bus(cx.cx)
+            .state_mut(pass_id)
+            .open_combo_menu
+            .as_mut()
+        {
+            live_open.scroll_y = clamped_scroll;
+        }
+
+        let mut rows = Vec::with_capacity(open.options.len());
+        if list_inner.size.y > 0.5 && !open.options.is_empty() {
+            cx.begin_turtle(
+                Walk::fixed(visual_list_inner.size.x, visual_list_inner.size.y)
+                    .with_abs_pos(visual_list_inner.pos),
+                Layout {
+                    clip_x: true,
+                    clip_y: true,
+                    ..Layout::default()
+                },
+            );
+
+            for (i, opt) in open.options.iter().enumerate() {
+                let row_y = list_inner.pos.y + i as f64 * item_h - clamped_scroll;
+                let logical_row_rect = Rect {
+                    pos: dvec2(list_inner.pos.x, row_y),
+                    size: dvec2(list_inner.size.x, item_h),
+                };
+                let clipped_row = intersect_rect(logical_row_rect, list_inner);
+                rows.push(clipped_row);
+                if clipped_row.is_none() {
+                    continue;
+                }
+                let raw_row_rect = Rect {
+                    pos: dvec2(visual_list_inner.pos.x, row_y + slide_y),
+                    size: dvec2(visual_list_inner.size.x, item_h),
+                };
+
+                let is_hi = opt.enabled && open.highlighted_id.as_deref() == Some(opt.id.as_str());
+                let is_sel = open.selected_id.as_deref() == Some(opt.id.as_str());
+                self.draw_menu_item.open_t = open_t;
+                self.draw_menu_item.highlighted = if is_hi { 1.0 } else { 0.0 };
+                self.draw_menu_item.selected = if is_sel { 1.0 } else { 0.0 };
+                self.draw_menu_item.disabled = if opt.enabled { 0.0 } else { 1.0 };
+                self.draw_menu_item.draw_abs(cx, raw_row_rect);
+
+                let alpha_scale = (if opt.enabled { 1.0 } else { 0.5 }) * open_t;
+                self.draw_item_text.color = Vec4f {
+                    w: base_ink.w * alpha_scale,
+                    ..base_ink
+                };
+                let text_col_w = (raw_row_rect.size.x - item_pad_l - item_pad_r).max(1.0);
+                let laid = self.draw_item_text.layout(
+                    cx.cx.cx,
+                    0.0,
+                    0.0,
+                    Some((text_col_w as f32) / self.draw_item_text.font_scale.max(0.0001)),
+                    false,
+                    Align::default(),
+                    &opt.label,
+                );
+                let text_h = (laid.size_in_lpxs.height * self.draw_item_text.font_scale) as f64;
+                let y_off = ((raw_row_rect.size.y - text_h) * 0.5).max(0.0);
+                cx.begin_turtle(
+                    Walk::fixed(text_col_w, raw_row_rect.size.y)
+                        .with_abs_pos(dvec2(raw_row_rect.pos.x + item_pad_l, raw_row_rect.pos.y)),
+                    Layout {
+                        padding: Inset {
+                            top: y_off,
+                            ..Inset::default()
+                        },
+                        clip_x: true,
+                        clip_y: true,
+                        ..Layout::default()
+                    },
+                );
+                self.draw_item_text
+                    .draw_walk_laidout(cx, Walk::fit(), &laid);
+                cx.end_turtle();
+            }
+
+            cx.end_turtle();
+
+            if max_scroll_y > 0.5 && visual_list_inner.size.y > 12.0 {
+                self.draw_popup_scrollbar(
+                    cx,
+                    visual_list_inner,
+                    total_rows_h,
+                    clamped_scroll,
+                    max_scroll_y,
+                    open_t,
+                );
+            }
+        }
+
+        self.draw_item_text.color = base_ink;
+        self.draw_danger_item_text.color = base_danger;
+        self.draw_menu_surface.radius = SELECT_MD.popup_radius_px as f32;
+
+        self.drawn_combo = Some(DrawnComboMenu {
+            rect: placed.rect,
+            inner_rect: list_inner,
+            rows,
+            options: open.options,
+            selected_id: open.selected_id,
+            highlighted_id: open.highlighted_id,
+            status_text: status_text_out,
+            status_rect: status_rect_out,
+            retry_text: show_retry.then_some(open.retry_text),
+            retry_rect: retry_rect_out,
+            max_scroll_y,
+        });
     }
 }

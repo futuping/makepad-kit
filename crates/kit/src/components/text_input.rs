@@ -276,6 +276,8 @@ pub struct KitTextInput {
     #[rust]
     role_override: Option<a11y_tree::Role>,
     #[rust]
+    popup_expanded_override: Option<bool>,
+    #[rust]
     range_override: Option<a11y_tree::RangeValue>,
     #[rust]
     probe_node: a11y_tree::Node,
@@ -496,6 +498,16 @@ impl KitTextInput {
     #[allow(dead_code)]
     pub(crate) fn set_role_override(&mut self, role: Option<a11y_tree::Role>) {
         self.role_override = role;
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn set_popup_expanded_override(&mut self, expanded: Option<bool>) {
+        self.popup_expanded_override = expanded;
+    }
+
+    #[cfg(feature = "forms")]
+    pub(crate) fn is_mouse_selecting(&self) -> bool {
+        self.mouse_selecting
     }
 
     pub fn focused(&self, cx: &Cx) -> bool {
@@ -943,6 +955,11 @@ impl Widget for KitTextInput {
         );
         node.states.set(a11y_tree::States::INVALID, self.invalid);
         node.states.set(a11y_tree::States::REQUIRED, self.required);
+        if let Some(expanded) = self.popup_expanded_override {
+            node.states.insert(a11y_tree::States::HAS_POPUP);
+            node.states.set(a11y_tree::States::EXPANDED, expanded);
+            node.states.set(a11y_tree::States::COLLAPSED, !expanded);
+        }
         if let Some(range) = self.range_override {
             node.range = Some(range);
             if self.enabled && !self.inner.is_read_only() {

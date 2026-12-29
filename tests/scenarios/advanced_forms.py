@@ -1,7 +1,7 @@
 """Verify v0.2 `forms` controls (`K-013 KitTextArea`, `K-014 KitPasswordInput`,
 `K-015 KitNumberInput`, `K-016 KitRadioGroup`, `K-017 KitSlider`,
-`K-018 KitSearchInput`) in the standalone `kit-only` consumer across Light/Dark themes
-and 200% / 125% DPI scales.
+`K-018 KitSearchInput`, `K-019 KitComboBox`) in the standalone `kit-only` consumer across
+Light/Dark themes and 200% / 125% DPI scales.
 """
 
 from io import BytesIO
@@ -48,6 +48,12 @@ EXPECTED_TAB_STOP_PATHS = {
     "rg_default.item_0",
     "sl_default",
     "sl_invalid",
+    "cb_default.input",
+    "cb_async.input",
+    "cb_race_btn",
+    "cb_err_btn",
+    "cb_modal_btn",
+    "cb_invalid.input",
 }
 
 
@@ -83,8 +89,8 @@ def has_state(node, state):
 
 def check_pixels_and_semantics(image_path, nodes, scale, theme):
     img = srgb(image_path)
-    expected_w = round(900 * scale)
-    expected_h = round(860 * scale)
+    expected_w = round(960 * scale)
+    expected_h = round(960 * scale)
     if img.size != (expected_w, expected_h):
         raise AssertionError(f"{theme}@{scale}: expected {expected_w}x{expected_h}, got {img.size}")
     pixels = img.load()
@@ -252,6 +258,26 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
     if not has_state(by_suffix("sl_disabled"), "disabled"):
         raise AssertionError("sl_disabled missing disabled")
 
+    # K-019 ComboBox semantics, single Tab-stop chrome, and destructive invalid ring
+    cb_def = by_suffix("cb_default.input")
+    cb_tog = by_suffix("cb_default.toggle_btn")
+    if cb_def["role"] != "combo_box" or not has_state(cb_def, "has_popup"):
+        raise AssertionError(f"cb_default.input expected combo_box+has_popup: {cb_def}")
+    if has_ink(union_bounds(cb_def["bounds"], cb_tog["bounds"]), min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: cb_default chrome/chevron not visible")
+
+    cb_inv = by_suffix("cb_invalid.input")
+    cb_inv_tog = by_suffix("cb_invalid.toggle_btn")
+    cb_inv_outer = union_bounds(cb_inv["bounds"], cb_inv_tog["bounds"])
+    if cb_inv["role"] != "combo_box" or not has_state(cb_inv, "invalid"):
+        raise AssertionError(f"cb_invalid.input expected combo_box+invalid: {cb_inv}")
+    if has_red_dominant_ink(cb_inv_outer) < 18:
+        raise AssertionError(f"{theme}@{scale}: cb_invalid destructive border/ring not visible")
+
+    cb_dis = by_suffix("cb_disabled.input")
+    if not has_state(cb_dis, "disabled"):
+        raise AssertionError(f"cb_disabled.input missing disabled: {cb_dis}")
+
 
 def run_scale(scale):
     for binary in (APP, REMOTE):
@@ -266,7 +292,7 @@ def run_scale(scale):
 
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [APP, "--remote", "--virtual-clock", "--window", f"900x860@{scale}", "--seed", "1"],
+            [APP, "--remote", "--virtual-clock", "--window", f"960x960@{scale}", "--seed", "1"],
             env=dict(
                 os.environ,
                 MAKEPAD_HIDE_WINDOWS="1",
@@ -629,6 +655,74 @@ def run_scale(scale):
             ):
                 raise AssertionError(f"Slider Home+ArrowRight failed: {by_suffix('sl_val_status')}")
 
+            # 11. K-019 KitComboBox: duplicate-label "Lee" (`u7` -> `u9`) commits by stable ID,
+            #     out-of-order async `B` before `A` rejects stale result+error, Error+Retry button
+            #     inside KitHost recovers list, and modal 3-step Escape unwinds IME -> Popup -> Dialog!
+            click_node(by_suffix("cb_default.input"))
+            press("ArrowDown")
+            if not has_state(by_suffix("cb_default.input"), "expanded"):
+                raise AssertionError("ArrowDown did not expand cb_default combobox popup")
+            press("ArrowDown")
+            press("ReturnKey")
+            if by_suffix("cb_id_status")["name"] != "CbId: u9":
+                raise AssertionError(
+                    f"Duplicate 'Lee' failed to commit stable ID u9: {by_suffix('cb_id_status')}"
+                )
+            if has_state(by_suffix("cb_default.input"), "expanded"):
+                raise AssertionError("ReturnKey commit did not close cb_default popup")
+
+            # Out-of-order async B-before-A simulation rejects both stale A result and stale A error.
+            click_button("Combo B<A")
+            if (
+                by_suffix("cb_stale_status")["name"] != "CbStale: 2"
+                or by_suffix("cb_async_status")["name"] != "CbAsyncState: Idle"
+            ):
+                raise AssertionError(
+                    f"Async B<A race failed: {by_suffix('cb_stale_status')} / {by_suffix('cb_async_status')}"
+                )
+
+            # Async error popup exposes accessible "Retry" button in KitHost; clicking recovers!
+            click_button("Combo Err")
+            if by_suffix("cb_async_status")["name"] != "CbAsyncState: Error":
+                raise AssertionError(f"Expected CbAsyncState: Error, got {by_suffix('cb_async_status')}")
+            click_button("Retry")
+            if (
+                by_suffix("cb_retry_status")["name"] != "CbRetries: 1"
+                or by_suffix("cb_async_status")["name"] != "CbAsyncState: Idle"
+            ):
+                raise AssertionError(
+                    f"Combobox Retry failed: {by_suffix('cb_retry_status')} / {by_suffix('cb_async_status')}"
+                )
+            press("Escape")
+
+            # Modal KitDialog + open KitComboBox + IME preedit 3-step Escape!
+            click_button("Combo Modal")
+            if has_state(by_suffix("cb_dialog"), "hidden") or not has_state(
+                by_suffix("dlg_combo.input"), "expanded"
+            ):
+                raise AssertionError("Combo Modal did not open dialog + dlg_combo popup")
+            press("F6")
+            # Escape #1: exits IME composition ONLY (popup & dialog stay open!)
+            press("Escape")
+            if has_state(by_suffix("cb_dialog"), "hidden") or not has_state(
+                by_suffix("dlg_combo.input"), "expanded"
+            ):
+                raise AssertionError("1st Escape during IME prematurely closed popup or dialog")
+            # Escape #2: closes dlg_combo popup ONLY (dialog stays open!)
+            press("Escape")
+            if has_state(by_suffix("dlg_combo.input"), "expanded") or has_state(
+                by_suffix("cb_dialog"), "hidden"
+            ):
+                raise AssertionError("2nd Escape failed to close only dlg_combo popup")
+            # Escape #3: closes enclosing cb_dialog!
+            press("Escape")
+            if any(
+                (n.get("path", "") == "cb_dialog" or n.get("path", "").endswith(".cb_dialog"))
+                and not has_state(n, "hidden")
+                for n in nodes()
+            ):
+                raise AssertionError("3rd Escape failed to close enclosing cb_dialog")
+
             click_button("Reset")
             for reverse in (False, True):
                 seen = set()
@@ -676,8 +770,8 @@ def run_scale(scale):
                 )
 
     print(
-        f"PASS ({scale}x): K-013..K-018 forms (TextArea, PasswordInput, NumberInput, "
-        "RadioGroup, Slider, SearchInput + single roving Tab ring)"
+        f"PASS ({scale}x): K-013..K-019 forms (TextArea, PasswordInput, NumberInput, "
+        "RadioGroup, Slider, SearchInput, ComboBox + single roving Tab ring)"
     )
     return output
 

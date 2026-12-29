@@ -16,6 +16,8 @@ pub enum PageId {
     WorkspaceSettings,
     Button,
     Checkbox,
+    #[cfg(feature = "forms")]
+    Combobox,
     #[cfg(feature = "overlays")]
     ContextMenu,
     Dialog,
@@ -67,6 +69,8 @@ impl PageId {
         Self::WorkspaceSettings,
         Self::Button,
         Self::Checkbox,
+        #[cfg(feature = "forms")]
+        Self::Combobox,
         #[cfg(feature = "overlays")]
         Self::ContextMenu,
         Self::Dialog,
@@ -123,6 +127,8 @@ impl PageId {
             "install" => Some(Self::Installation),
             "settings" | "blocks" => Some(Self::WorkspaceSettings),
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
+            #[cfg(feature = "forms")]
+            "combo-box" | "kitcombobox" => Some(Self::Combobox),
             "iconbutton" | "kiticonbutton" => Some(Self::IconButton),
             "text-input" | "textinput" | "kittextinput" => Some(Self::Input),
             #[cfg(feature = "forms")]
@@ -377,6 +383,49 @@ View{
 }"#,
         usage_code: r#"if let Some(checked) = self.ui.kit_check_box(cx, ids!(terms)).changed(actions) {
     // Programmatic set_state / set_checked never emits echo actions
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Combobox,
+        slug: "combobox",
+        default_case_id: "combo-box/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_combobox),
+        container_id: ids!(page_combobox),
+        title: "Combobox",
+        lead: "Editable single-selection combobox (`features = [\"forms\"]`) hosted by resident `KitHost`, separating `selected_id`, `highlighted_id`, live query text, and `(instance_epoch, query_seq)` async generations.",
+        toc: [
+            ("Overview", 0.0),
+            ("Async Race & Error Retry", 440.0),
+            ("Invalid & Disabled", 900.0),
+            ("Installation", 1220.0),
+            ("Usage", 1500.0),
+        ],
+        keywords: "combobox combo-box autocomplete typeahead async search select stable-id epoch retry ime forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+owner := KitComboBox{
+    width: 280
+    a11y_name: "Project owner"
+    placeholder: "Search members..."
+    option_ids: ["u7", "u9", "u12"]
+    options: ["Lee", "Lee", "陈默 (Chen Mo)"]
+    selected_id: "u7"
+}"#,
+        usage_code: r#"let owner = self.ui.kit_combo_box(cx, ids!(owner));
+if let Some(ticket) = owner.queried(actions) {
+    // Async responses validate `(ticket.instance_epoch, ticket.query_seq)`
+    let _ = owner.apply_async_results(cx, &ticket, vec![
+        SelectOption::new("u7", "Lee"),
+        SelectOption::new("u9", "Lee"),
+    ]);
+}
+if let Some(id) = owner.changed(actions) {
+    // Commits by stable option `id` (distinguishing duplicate "Lee" labels)
+    let _ = id;
 }"#,
     },
     #[cfg(feature = "overlays")]

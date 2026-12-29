@@ -1125,6 +1125,701 @@ impl SliderTransaction {
     }
 }
 
+// ============================================================================
+// K-019 KitComboBox — Stable-ID async state machine & session ticket model
+// ============================================================================
+
+/// Dimensions for `KitComboBox` (`K-019`), aligned with `shadcn/ui` `base-nova`
+/// (`h-8` `32px` input group, `rounded-lg` `10px`, trailing `24×24` clear/chevron buttons,
+/// popup `sideOffset = 6`, `rounded-lg` `10px`, `p-1` `4px`, `28px` item rows).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ComboBoxMetrics {
+    pub height_px: u8,
+    pub radius_px: u8,
+    pub padding_left_px: u8,
+    pub padding_right_px: u8,
+    pub addon_button_side_px: u8,
+    pub addon_button_radius_px: u8,
+    pub addon_icon_px: u8,
+    pub popup_side_offset_px: u8,
+    pub popup_radius_px: u8,
+    pub popup_padding_px: u8,
+    pub popup_max_height_px: u16,
+    pub item_height_px: u8,
+    pub item_radius_px: u8,
+    pub status_row_height_px: u8,
+    pub font_px: f32,
+}
+
+impl ComboBoxMetrics {
+    pub const TEMPLATE: &'static str = "KitComboBox";
+    pub const DEFAULT: Self = Self {
+        height_px: 32,
+        radius_px: 10,
+        padding_left_px: 10,
+        padding_right_px: 4,
+        addon_button_side_px: 24,
+        addon_button_radius_px: 8,
+        addon_icon_px: 15,
+        popup_side_offset_px: 6,
+        popup_radius_px: 10,
+        popup_padding_px: 4,
+        popup_max_height_px: 252,
+        item_height_px: 28,
+        item_radius_px: 8,
+        status_row_height_px: 36,
+        font_px: 14.0,
+    };
+}
+
+/// Asynchronous request token carrying `(instance_epoch, query_seq, query_text)`.
+///
+/// Every response or error MUST match the active `instance_epoch` and `latest_issued_seq`
+/// before mutating options or loading state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComboBoxQueryTicket {
+    pub instance_epoch: u64,
+    pub query_seq: u64,
+    pub query_text: String,
+}
+
+/// Explicit async loading / error / retry status rendered by `KitHost` for `KitComboBox`.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum ComboBoxLoadState {
+    #[default]
+    Idle,
+    Loading {
+        retain_stale_options: bool,
+    },
+    Error {
+        message: String,
+        retryable: bool,
+    },
+}
+
+/// Dataset validation failure when replacing `KitComboBox` options.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComboBoxDatasetError {
+    EmptyOptionId,
+    DuplicateOptionId(String),
+}
+
+/// Reason an async response or error was discarded without mutating `ComboBoxState`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComboBoxAsyncReject {
+    Unmounted,
+    StaleEpoch { expected: u64, got: u64 },
+    StaleSequence { latest: u64, got: u64 },
+    InvalidDataset(ComboBoxDatasetError),
+}
+
+/// Result of committing an option in `ComboBoxState`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComboBoxCommitOutcome {
+    /// Uncontrolled selection changed to a new stable `(id, label)`.
+    Committed { id: String, label: String },
+    /// User re-confirmed the already-selected option (closes popup, zero `Changed` action).
+    Unchanged { id: String },
+    /// `controlled: true` — emits selection intent while keeping `selected_id` and `query_text`
+    /// anchored to the host's last accepted value until the host calls `set_selected_id`.
+    ControlledIntent { id: String, label: String },
+}
+
+/// Result of completing a pointer press-and-release on the combobox popup list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComboBoxReleaseOutcome {
+    NoActivePress,
+    CancelledOutside,
+    /// The option under the pointer at `MouseUp` no longer matched the stable ID pressed at
+    /// `MouseDown` (or vanished / became disabled) due to an intervening async update.
+    CancelledRowChanged,
+    Selected(ComboBoxCommitOutcome),
+}
+
+/// Layered `Escape` decision for `KitComboBox` (`IME -> Popup -> Parent Modal`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComboBoxEscapeDecision {
+    /// Active IME composition owns `Escape` first; keep popup and parent modal open.
+    YieldToIme,
+    /// Closed the open combobox popup and restored committed label into editor; keep parent modal open.
+    ClosePopup,
+    /// Combobox popup is already closed; allow enclosing `KitPopover` / `KitDialog` to unwind.
+    PropagateToParent,
+}
+
+/// Validates that every `SelectOption` has a non-empty, unique stable `id`.
+pub fn validate_unique_combo_options(options: &[SelectOption]) -> Result<(), ComboBoxDatasetError> {
+    for (i, opt) in options.iter().enumerate() {
+        if opt.id.is_empty() {
+            return Err(ComboBoxDatasetError::EmptyOptionId);
+        }
+        if options[..i].iter().any(|prev| prev.id == opt.id) {
+            return Err(ComboBoxDatasetError::DuplicateOptionId(opt.id.clone()));
+        }
+    }
+    Ok(())
+}
+
+/// Pure state machine for `KitComboBox` (`K-019`) separating:
+/// - `selected_id` / `selected_label` (confirmed business selection),
+/// - `highlighted_id` (transient keyboard/pointer highlight by stable ID),
+/// - `query_text` (live input draft),
+/// - `(instance_epoch, query_seq)` session & request generations.
+#[derive(Clone, Debug)]
+pub struct ComboBoxState {
+    all_options: Vec<SelectOption>,
+    visible_options: Vec<SelectOption>,
+    selected_id: Option<String>,
+    selected_label: String,
+    highlighted_id: Option<String>,
+    query_text: String,
+    is_open: bool,
+    is_filtering: bool,
+    async_mode: bool,
+    retain_stale_on_load: bool,
+    unmounted: bool,
+    instance_epoch: u64,
+    next_query_seq: u64,
+    latest_issued_seq: u64,
+    last_ticket_query: Option<String>,
+    load_state: ComboBoxLoadState,
+    pressed_option_id: Option<String>,
+}
+
+impl Default for ComboBoxState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ComboBoxState {
+    pub fn new() -> Self {
+        Self {
+            all_options: Vec::new(),
+            visible_options: Vec::new(),
+            selected_id: None,
+            selected_label: String::new(),
+            highlighted_id: None,
+            query_text: String::new(),
+            is_open: false,
+            is_filtering: false,
+            async_mode: false,
+            retain_stale_on_load: false,
+            unmounted: false,
+            instance_epoch: 1,
+            next_query_seq: 0,
+            latest_issued_seq: 0,
+            last_ticket_query: None,
+            load_state: ComboBoxLoadState::Idle,
+            pressed_option_id: None,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open && !self.unmounted
+    }
+
+    pub fn is_async_mode(&self) -> bool {
+        self.async_mode
+    }
+
+    pub fn set_async_mode(&mut self, async_mode: bool, retain_stale_on_load: bool) {
+        self.async_mode = async_mode;
+        self.retain_stale_on_load = retain_stale_on_load;
+        self.recompute_visible_options();
+    }
+
+    pub fn instance_epoch(&self) -> u64 {
+        self.instance_epoch
+    }
+
+    pub fn latest_issued_seq(&self) -> u64 {
+        self.latest_issued_seq
+    }
+
+    pub fn selected_id(&self) -> Option<&str> {
+        self.selected_id.as_deref()
+    }
+
+    pub fn selected_label(&self) -> &str {
+        &self.selected_label
+    }
+
+    pub fn highlighted_id(&self) -> Option<&str> {
+        self.highlighted_id.as_deref()
+    }
+
+    pub fn highlighted_index(&self) -> Option<usize> {
+        let hid = self.highlighted_id.as_deref()?;
+        self.visible_options
+            .iter()
+            .position(|o| o.id == hid && o.enabled)
+    }
+
+    pub fn query_text(&self) -> &str {
+        &self.query_text
+    }
+
+    pub fn load_state(&self) -> &ComboBoxLoadState {
+        &self.load_state
+    }
+
+    pub fn all_options(&self) -> &[SelectOption] {
+        &self.all_options
+    }
+
+    pub fn visible_options(&self) -> &[SelectOption] {
+        match &self.load_state {
+            ComboBoxLoadState::Loading {
+                retain_stale_options: false,
+            }
+            | ComboBoxLoadState::Error { .. } => &[],
+            _ => &self.visible_options,
+        }
+    }
+
+    pub fn pressed_option_id(&self) -> Option<&str> {
+        self.pressed_option_id.as_deref()
+    }
+
+    fn bump_session_epoch(&mut self) {
+        self.instance_epoch = self.instance_epoch.wrapping_add(1).max(1);
+        self.next_query_seq = 0;
+        self.latest_issued_seq = 0;
+        self.last_ticket_query = None;
+        self.pressed_option_id = None;
+    }
+
+    fn recompute_visible_options(&mut self) {
+        if self.async_mode || !self.is_filtering {
+            self.visible_options = self.all_options.clone();
+        } else {
+            let needle = self.query_text.trim().to_lowercase();
+            if needle.is_empty() {
+                self.visible_options = self.all_options.clone();
+            } else {
+                self.visible_options = self
+                    .all_options
+                    .iter()
+                    .filter(|o| o.label.to_lowercase().contains(&needle))
+                    .cloned()
+                    .collect();
+            }
+        }
+        self.reconcile_highlight();
+    }
+
+    fn reconcile_highlight(&mut self) {
+        if let Some(hid) = self.highlighted_id.as_deref() {
+            if self
+                .visible_options
+                .iter()
+                .any(|o| o.id == hid && o.enabled)
+            {
+                return;
+            }
+        }
+        if let Some(sid) = self.selected_id.as_deref() {
+            if self
+                .visible_options
+                .iter()
+                .any(|o| o.id == sid && o.enabled)
+            {
+                self.highlighted_id = Some(sid.to_owned());
+                return;
+            }
+        }
+        self.highlighted_id = self
+            .visible_options
+            .iter()
+            .find(|o| o.enabled)
+            .map(|o| o.id.clone());
+    }
+
+    /// Replaces static/current options after validating that every `SelectOption::id` is non-empty and unique.
+    /// Echo-free: never mutates `selected_id` or emits commit actions.
+    pub fn set_options(&mut self, options: Vec<SelectOption>) -> Result<(), ComboBoxDatasetError> {
+        validate_unique_combo_options(&options)?;
+        self.all_options = options;
+        if let Some(sid) = self.selected_id.as_deref() {
+            if let Some(found) = self.all_options.iter().find(|o| o.id == sid) {
+                self.selected_label = found.label.clone();
+                if !self.is_filtering {
+                    self.query_text = self.selected_label.clone();
+                }
+            }
+        }
+        self.load_state = ComboBoxLoadState::Idle;
+        self.recompute_visible_options();
+        Ok(())
+    }
+
+    /// Programmatic echo-free selection of an enabled option by stable ID.
+    /// Returns `false` if `id` is missing or disabled (use [`Self::restore_selected_id`] for rollback).
+    pub fn set_selected_id(&mut self, id: &str) -> bool {
+        if id.is_empty() {
+            self.selected_id = None;
+            self.selected_label.clear();
+            self.query_text.clear();
+            self.is_filtering = false;
+            self.recompute_visible_options();
+            return true;
+        }
+        let Some(opt) = self.all_options.iter().find(|o| o.id == id && o.enabled) else {
+            return false;
+        };
+        let label = opt.label.clone();
+        self.selected_id = Some(id.to_owned());
+        self.selected_label = label.clone();
+        self.query_text = label;
+        self.is_filtering = false;
+        self.highlighted_id = Some(id.to_owned());
+        self.recompute_visible_options();
+        true
+    }
+
+    /// Echo-free programmatic rollback that permits grandfathered disabled IDs (or IDs not yet
+    /// present in the current async page when `fallback_label` is supplied).
+    pub fn restore_selected_id(&mut self, id: &str, fallback_label: Option<&str>) -> bool {
+        if id.is_empty() {
+            self.selected_id = None;
+            self.selected_label.clear();
+            self.query_text.clear();
+            self.is_filtering = false;
+            self.recompute_visible_options();
+            return true;
+        }
+        let resolved_label = self
+            .all_options
+            .iter()
+            .find(|o| o.id == id)
+            .map(|o| o.label.clone())
+            .or_else(|| fallback_label.map(str::to_owned));
+        let Some(label) = resolved_label else {
+            return false;
+        };
+        self.selected_id = Some(id.to_owned());
+        self.selected_label = label.clone();
+        self.query_text = label;
+        self.is_filtering = false;
+        self.recompute_visible_options();
+        true
+    }
+
+    /// Opens the popup without changing `query_text`. In `async_mode`, optionally mints an
+    /// initial query ticket for the current session so fresh sessions never reuse stale epochs.
+    pub fn open_popup(&mut self) -> Option<ComboBoxQueryTicket> {
+        if self.unmounted {
+            return None;
+        }
+        let was_open = self.is_open;
+        self.is_open = true;
+        self.pressed_option_id = None;
+        self.recompute_visible_options();
+        if self.async_mode && !was_open {
+            Some(self.issue_ticket(self.query_text.clone()))
+        } else {
+            None
+        }
+    }
+
+    /// Closes the popup, reverts unconfirmed draft text back to `selected_label`, and bumps
+    /// `instance_epoch` so any in-flight async requests from the closed session are invalidated.
+    pub fn close_popup(&mut self) {
+        if self.is_open || self.latest_issued_seq > 0 {
+            self.bump_session_epoch();
+        }
+        self.is_open = false;
+        self.is_filtering = false;
+        self.load_state = ComboBoxLoadState::Idle;
+        self.query_text = self.selected_label.clone();
+        self.recompute_visible_options();
+    }
+
+    /// Marks the control hidden/unmounted, closing the popup and invalidating all in-flight tickets.
+    pub fn invalidate_on_unmount(&mut self) {
+        self.close_popup();
+        self.unmounted = true;
+    }
+
+    pub fn remount(&mut self) {
+        if self.unmounted {
+            self.unmounted = false;
+            self.bump_session_epoch();
+        }
+    }
+
+    fn issue_ticket(&mut self, query_text: String) -> ComboBoxQueryTicket {
+        self.next_query_seq = self.next_query_seq.wrapping_add(1).max(1);
+        self.latest_issued_seq = self.next_query_seq;
+        self.last_ticket_query = Some(query_text.clone());
+        if self.async_mode {
+            self.load_state = ComboBoxLoadState::Loading {
+                retain_stale_options: self.retain_stale_on_load,
+            };
+        }
+        ComboBoxQueryTicket {
+            instance_epoch: self.instance_epoch,
+            query_seq: self.latest_issued_seq,
+            query_text,
+        }
+    }
+
+    /// Processes user text edits in the combobox input.
+    /// - During active IME composition (`composing == true`), updates `query_text` draft without
+    ///   minting a query ticket or committing any option.
+    /// - Once composition finishes (`composing == false`), opens the popup, filters locally (or
+    ///   sets `Loading` in `async_mode`), and emits one `ComboBoxQueryTicket`.
+    pub fn on_query_edit(
+        &mut self,
+        new_text: &str,
+        composing: bool,
+    ) -> Option<ComboBoxQueryTicket> {
+        if self.unmounted {
+            return None;
+        }
+        self.query_text.clear();
+        self.query_text.push_str(new_text);
+        self.is_filtering = true;
+        self.is_open = true;
+        self.pressed_option_id = None;
+        if !self.async_mode {
+            self.recompute_visible_options();
+        }
+        if composing {
+            return None;
+        }
+        if self.last_ticket_query.as_deref() == Some(new_text) && self.latest_issued_seq > 0 {
+            return None;
+        }
+        Some(self.issue_ticket(new_text.to_owned()))
+    }
+
+    /// Explicit user clear button action: clears `query_text` (and `selected_id` when `!controlled`),
+    /// bumps `instance_epoch` to invalidate any in-flight requests from before the clear, and closes
+    /// (or refreshes) cleanly without duplicate actions when already empty.
+    pub fn clear_by_user(&mut self, controlled: bool) -> Option<u64> {
+        if self.query_text.is_empty()
+            && self.selected_id.is_none()
+            && self.latest_issued_seq == 0
+            && !self.is_open
+        {
+            return None;
+        }
+        self.bump_session_epoch();
+        self.is_open = false;
+        self.is_filtering = false;
+        self.load_state = ComboBoxLoadState::Idle;
+        if !controlled {
+            self.selected_id = None;
+            self.selected_label.clear();
+            self.highlighted_id = None;
+            self.query_text.clear();
+        } else {
+            self.query_text = self.selected_label.clone();
+        }
+        self.recompute_visible_options();
+        Some(self.instance_epoch)
+    }
+
+    /// Retries the current query after an async `Error`, minting a fresh `query_seq` in the active epoch.
+    pub fn retry_active_query(&mut self) -> Option<ComboBoxQueryTicket> {
+        if self.unmounted || !self.is_open {
+            return None;
+        }
+        Some(self.issue_ticket(self.query_text.clone()))
+    }
+
+    /// Applies an async result dataset only if `ticket` matches the live `(instance_epoch, latest_issued_seq)`.
+    /// Never reopens a closed popup, rejects duplicate option IDs, and re-resolves `highlighted_id` by stable ID.
+    pub fn apply_async_results(
+        &mut self,
+        ticket: &ComboBoxQueryTicket,
+        options: Vec<SelectOption>,
+    ) -> Result<(), ComboBoxAsyncReject> {
+        if self.unmounted {
+            return Err(ComboBoxAsyncReject::Unmounted);
+        }
+        if ticket.instance_epoch != self.instance_epoch {
+            return Err(ComboBoxAsyncReject::StaleEpoch {
+                expected: self.instance_epoch,
+                got: ticket.instance_epoch,
+            });
+        }
+        if ticket.query_seq != self.latest_issued_seq || self.latest_issued_seq == 0 {
+            return Err(ComboBoxAsyncReject::StaleSequence {
+                latest: self.latest_issued_seq,
+                got: ticket.query_seq,
+            });
+        }
+        validate_unique_combo_options(&options).map_err(ComboBoxAsyncReject::InvalidDataset)?;
+        self.all_options = options;
+        self.visible_options = self.all_options.clone();
+        self.load_state = ComboBoxLoadState::Idle;
+        self.reconcile_highlight();
+        Ok(())
+    }
+
+    /// Applies an async error only if `ticket` matches the live `(instance_epoch, latest_issued_seq)`.
+    /// Stale failures never clobber fresher results!
+    pub fn apply_async_error(
+        &mut self,
+        ticket: &ComboBoxQueryTicket,
+        message: impl Into<String>,
+        retryable: bool,
+    ) -> Result<(), ComboBoxAsyncReject> {
+        if self.unmounted {
+            return Err(ComboBoxAsyncReject::Unmounted);
+        }
+        if ticket.instance_epoch != self.instance_epoch {
+            return Err(ComboBoxAsyncReject::StaleEpoch {
+                expected: self.instance_epoch,
+                got: ticket.instance_epoch,
+            });
+        }
+        if ticket.query_seq != self.latest_issued_seq || self.latest_issued_seq == 0 {
+            return Err(ComboBoxAsyncReject::StaleSequence {
+                latest: self.latest_issued_seq,
+                got: ticket.query_seq,
+            });
+        }
+        self.load_state = ComboBoxLoadState::Error {
+            message: message.into(),
+            retryable,
+        };
+        self.pressed_option_id = None;
+        Ok(())
+    }
+
+    /// Moves highlight across enabled visible options by `delta` (`+1` = `ArrowDown`, `-1` = `ArrowUp`).
+    /// Never mutates `selected_id`.
+    pub fn step_highlight(&mut self, delta: isize) -> Option<&str> {
+        let vis = self.visible_options();
+        if vis.is_empty() {
+            return None;
+        }
+        let cur_idx = self.highlighted_index();
+        let next_idx = crate::step_enabled_option_index(vis, cur_idx, delta)?;
+        let next_id = vis[next_idx].id.clone();
+        self.highlighted_id = Some(next_id);
+        self.highlighted_id.as_deref()
+    }
+
+    pub fn set_highlighted_index(&mut self, row_index: usize) -> bool {
+        let vis = self.visible_options();
+        let Some(opt) = vis.get(row_index) else {
+            return false;
+        };
+        if !opt.enabled {
+            return false;
+        }
+        let id = opt.id.clone();
+        let changed = self.highlighted_id.as_deref() != Some(id.as_str());
+        self.highlighted_id = Some(id);
+        changed
+    }
+
+    /// Records the stable `SelectOption::id` under `row_index` at `MouseDown`.
+    pub fn begin_pointer_press(&mut self, row_index: usize) -> Option<&str> {
+        let vis = self.visible_options();
+        let opt = vis.get(row_index)?;
+        if !opt.enabled {
+            self.pressed_option_id = None;
+            return None;
+        }
+        let id = opt.id.clone();
+        self.highlighted_id = Some(id.clone());
+        self.pressed_option_id = Some(id);
+        self.pressed_option_id.as_deref()
+    }
+
+    pub fn cancel_pointer_press(&mut self) {
+        self.pressed_option_id = None;
+    }
+
+    /// Completes a pointer release at `released_row_index`.
+    /// Refuses to commit if an async update swapped a different option into `released_row_index`
+    /// or disabled/removed the option originally pressed at `MouseDown`!
+    pub fn complete_pointer_release(
+        &mut self,
+        released_row_index: Option<usize>,
+        controlled: bool,
+    ) -> ComboBoxReleaseOutcome {
+        let Some(pressed_id) = self.pressed_option_id.take() else {
+            return ComboBoxReleaseOutcome::NoActivePress;
+        };
+        let Some(row_idx) = released_row_index else {
+            return ComboBoxReleaseOutcome::CancelledOutside;
+        };
+        let vis = self.visible_options();
+        let Some(opt) = vis.get(row_idx) else {
+            return ComboBoxReleaseOutcome::CancelledRowChanged;
+        };
+        if opt.id != pressed_id || !opt.enabled {
+            return ComboBoxReleaseOutcome::CancelledRowChanged;
+        }
+        match self.commit_by_id(&pressed_id, controlled) {
+            Some(outcome) => ComboBoxReleaseOutcome::Selected(outcome),
+            None => ComboBoxReleaseOutcome::CancelledRowChanged,
+        }
+    }
+
+    /// Commits the currently highlighted option on `Enter` (must only be called when `!composing`).
+    pub fn commit_highlighted(&mut self, controlled: bool) -> Option<ComboBoxCommitOutcome> {
+        if !self.is_open() {
+            return None;
+        }
+        let hid = self.highlighted_id.clone()?;
+        self.commit_by_id(&hid, controlled)
+    }
+
+    pub fn commit_by_id(&mut self, id: &str, controlled: bool) -> Option<ComboBoxCommitOutcome> {
+        let vis = self.visible_options();
+        let opt = vis.iter().find(|o| o.id == id && o.enabled)?.clone();
+        self.bump_session_epoch();
+        self.is_open = false;
+        self.is_filtering = false;
+        self.load_state = ComboBoxLoadState::Idle;
+
+        if controlled {
+            self.query_text = self.selected_label.clone();
+            self.recompute_visible_options();
+            return Some(ComboBoxCommitOutcome::ControlledIntent {
+                id: opt.id,
+                label: opt.label,
+            });
+        }
+
+        let changed = self.selected_id.as_deref() != Some(opt.id.as_str());
+        self.selected_id = Some(opt.id.clone());
+        self.selected_label = opt.label.clone();
+        self.query_text = opt.label.clone();
+        self.highlighted_id = Some(opt.id.clone());
+        self.recompute_visible_options();
+        if changed {
+            Some(ComboBoxCommitOutcome::Committed {
+                id: opt.id,
+                label: opt.label,
+            })
+        } else {
+            Some(ComboBoxCommitOutcome::Unchanged { id: opt.id })
+        }
+    }
+
+    /// Layered `Escape` handling (`IME composition -> Open Popup -> Enclosing Dialog`).
+    pub fn on_escape(&mut self, composing: bool) -> ComboBoxEscapeDecision {
+        if composing {
+            return ComboBoxEscapeDecision::YieldToIme;
+        }
+        if self.is_open {
+            self.close_popup();
+            ComboBoxEscapeDecision::ClosePopup
+        } else {
+            ComboBoxEscapeDecision::PropagateToParent
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1469,5 +2164,237 @@ mod tests {
         assert_eq!(eq_spec.ratio_for(7.0), 0.0);
         assert_eq!(eq_spec.thumb_center_x(7.0, 0.0, 12.0), 0.0);
         assert_eq!(eq_spec.value_from_track_x(-50.0, 0.0, 12.0), 7.0);
+    }
+
+    #[test]
+    fn combobox_six_mandatory_async_race_duplicate_id_row_swap_reject_and_ime_escape_sequences() {
+        assert_eq!(ComboBoxMetrics::TEMPLATE, "KitComboBox");
+        assert_eq!(ComboBoxMetrics::DEFAULT.height_px, 32);
+        assert_eq!(ComboBoxMetrics::DEFAULT.popup_side_offset_px, 6);
+
+        // --- Sequence 1: Duplicate labels ("Lee" u7 & u9), distinct highlight vs selected,
+        //     and duplicate/empty option ID dataset rejection! ---
+        let mut cb = ComboBoxState::new();
+        assert_eq!(
+            cb.set_options(vec![
+                SelectOption::new("u7", "Lee"),
+                SelectOption::new("u7", "Lee (Duplicate ID)"),
+            ]),
+            Err(ComboBoxDatasetError::DuplicateOptionId("u7".to_owned()))
+        );
+        assert_eq!(
+            cb.set_options(vec![SelectOption::new("", "Missing ID")]),
+            Err(ComboBoxDatasetError::EmptyOptionId)
+        );
+
+        cb.set_options(vec![
+            SelectOption::new("u7", "Lee"),
+            SelectOption::disabled("u8", "Archived Owner"),
+            SelectOption::new("u9", "Lee"),
+        ])
+        .expect("valid unique dataset");
+        assert!(cb.set_selected_id("u7"));
+        assert_eq!(cb.selected_id(), Some("u7"));
+        assert_eq!(cb.query_text(), "Lee");
+
+        let _ = cb.open_popup();
+        assert_eq!(cb.highlighted_id(), Some("u7"));
+        // Step down skips disabled u8 -> highlights u9 ("Lee") WITHOUT changing selected_id ("u7")!
+        assert_eq!(cb.step_highlight(1), Some("u9"));
+        assert_eq!(cb.highlighted_id(), Some("u9"));
+        assert_eq!(
+            cb.selected_id(),
+            Some("u7"),
+            "moving highlight to u9 must keep selected_id on u7"
+        );
+
+        // --- Sequence 2: Out-of-order async responses (A issued, then B issued; B arrives first,
+        //     A arrives late & A fails late — neither clobbers B, highlight re-resolves by ID!) ---
+        cb.set_async_mode(true, true);
+        let ticket_a = cb.on_query_edit("l", false).expect("ticket A");
+        let ticket_b = cb.on_query_edit("le", false).expect("ticket B");
+        assert!(ticket_b.query_seq > ticket_a.query_seq);
+        assert!(matches!(
+            cb.load_state(),
+            ComboBoxLoadState::Loading {
+                retain_stale_options: true
+            }
+        ));
+
+        // B arrives first (reordered: u9 is now row 0, u12 row 1, u7 row 2):
+        cb.apply_async_results(
+            &ticket_b,
+            vec![
+                SelectOption::new("u9", "Lee"),
+                SelectOption::new("u12", "陈默"),
+                SelectOption::new("u7", "Lee"),
+            ],
+        )
+        .expect("B applies cleanly");
+        assert_eq!(cb.load_state(), &ComboBoxLoadState::Idle);
+        // Highlighted ID was "u9" before B arrived -> re-resolved to "u9" (now index 0)!
+        assert_eq!(cb.highlighted_id(), Some("u9"));
+        assert_eq!(cb.highlighted_index(), Some(0));
+
+        // Late A results arrive -> rejected as StaleSequence!
+        assert_eq!(
+            cb.apply_async_results(&ticket_a, vec![SelectOption::new("u1", "Stale A")]),
+            Err(ComboBoxAsyncReject::StaleSequence {
+                latest: ticket_b.query_seq,
+                got: ticket_a.query_seq,
+            })
+        );
+        // Late A error arrives -> rejected as StaleSequence (never overwrites B's Idle list)!
+        assert_eq!(
+            cb.apply_async_error(&ticket_a, "Stale timeout", true),
+            Err(ComboBoxAsyncReject::StaleSequence {
+                latest: ticket_b.query_seq,
+                got: ticket_a.query_seq,
+            })
+        );
+        assert_eq!(cb.load_state(), &ComboBoxLoadState::Idle);
+        assert_eq!(cb.visible_options().len(), 3);
+
+        // --- Sequence 3: Row swap between pointer press (`u9` at row 1) and release (`u2` now at row 1)! ---
+        let ticket_c = cb.on_query_edit("lee", false).expect("ticket C");
+        cb.apply_async_results(
+            &ticket_c,
+            vec![
+                SelectOption::new("u7", "Lee"),
+                SelectOption::new("u9", "Lee"),
+            ],
+        )
+        .expect("C results");
+        // User presses down on row 1 (`u9`):
+        assert_eq!(cb.begin_pointer_press(1), Some("u9"));
+        // Before MouseUp, a new async update swaps row 1 to `u2` (and `u9` disappears):
+        let ticket_d = cb.retry_active_query().expect("ticket D");
+        cb.apply_async_results(
+            &ticket_d,
+            vec![
+                SelectOption::new("u7", "Lee"),
+                SelectOption::new("u2", "Replaced Row"),
+            ],
+        )
+        .expect("D results");
+        // Releasing at row 1 MUST cancel (`CancelledRowChanged`), NEVER committing `u2`!
+        assert_eq!(
+            cb.complete_pointer_release(Some(1), false),
+            ComboBoxReleaseOutcome::CancelledRowChanged
+        );
+        assert_eq!(cb.selected_id(), Some("u7"));
+
+        // --- Sequence 4: Controlled host rejection & grandfathered disabled rollback (zero echo)! ---
+        assert!(cb.set_highlighted_index(1)); // highlight `u2`
+        assert_eq!(
+            cb.commit_highlighted(true),
+            Some(ComboBoxCommitOutcome::ControlledIntent {
+                id: "u2".to_owned(),
+                label: "Replaced Row".to_owned(),
+            })
+        );
+        // Controlled rejection kept `selected_id == "u7"` and restored `query_text == "Lee"`!
+        assert_eq!(cb.selected_id(), Some("u7"));
+        assert_eq!(cb.query_text(), "Lee");
+        assert!(!cb.is_open());
+
+        // Host can also roll back to a grandfathered disabled ID (`u8`) via `restore_selected_id`,
+        // whereas `set_selected_id` rejects disabled options:
+        cb.set_options(vec![
+            SelectOption::new("u7", "Lee"),
+            SelectOption::disabled("u8", "Archived Owner"),
+        ])
+        .expect("options with disabled u8");
+        assert!(!cb.set_selected_id("u8"));
+        assert!(cb.restore_selected_id("u8", None));
+        assert_eq!(cb.selected_id(), Some("u8"));
+        assert_eq!(cb.query_text(), "Archived Owner");
+        assert!(cb.set_selected_id("u7"));
+
+        // --- Sequence 5: Start request -> clear/close -> reopen with SAME query text ("lee") + unmount! ---
+        let _ = cb.open_popup();
+        let old_same_text_ticket = cb.on_query_edit("lee", false).expect("old lee ticket");
+        let _ = cb.clear_by_user(false).expect("cleared");
+        assert!(!cb.is_open());
+        assert_eq!(cb.selected_id(), None);
+        // Late response while closed does NOT reopen popup or mutate options:
+        assert!(matches!(
+            cb.apply_async_results(
+                &old_same_text_ticket,
+                vec![SelectOption::new("ghost", "Ghost")]
+            ),
+            Err(ComboBoxAsyncReject::StaleEpoch { .. })
+        ));
+        assert!(!cb.is_open());
+
+        // Reopen and issue the EXACT SAME query text "lee" -> fresh `instance_epoch`, old ticket still rejected!
+        let _ = cb.open_popup();
+        let new_same_text_ticket = cb.on_query_edit("lee", false).expect("new lee ticket");
+        assert_ne!(
+            old_same_text_ticket.instance_epoch,
+            new_same_text_ticket.instance_epoch
+        );
+        assert!(matches!(
+            cb.apply_async_results(
+                &old_same_text_ticket,
+                vec![SelectOption::new("ghost", "Ghost")]
+            ),
+            Err(ComboBoxAsyncReject::StaleEpoch { .. })
+        ));
+        cb.apply_async_results(
+            &new_same_text_ticket,
+            vec![SelectOption::new("u9", "Lee (Security)")],
+        )
+        .expect("fresh session applies");
+        assert_eq!(cb.visible_options()[0].id, "u9");
+
+        // Unmount invalidates all active & future callbacks until remounted:
+        let before_unmount = cb.retry_active_query().expect("pre-unmount retry");
+        cb.invalidate_on_unmount();
+        assert!(!cb.is_open());
+        assert_eq!(
+            cb.apply_async_results(&before_unmount, vec![SelectOption::new("u7", "Lee")]),
+            Err(ComboBoxAsyncReject::Unmounted)
+        );
+        cb.remount();
+
+        // --- Sequence 6: Inside Dialog with IME preedit -> IME commit doesn't select,
+        //     3-step Escape (`YieldToIme` -> `ClosePopup` -> `PropagateToParent`)! ---
+        cb.set_async_mode(false, false);
+        cb.set_options(vec![
+            SelectOption::new("u7", "Lee"),
+            SelectOption::new("u12", "陈默"),
+        ])
+        .expect("cjk dataset");
+        assert!(cb.set_selected_id("u7"));
+        let _ = cb.open_popup();
+
+        // Composing pinyin "chen" updates draft without emitting a query ticket:
+        assert_eq!(cb.on_query_edit("chen", true), None);
+        assert_eq!(cb.query_text(), "chen");
+        assert!(cb.is_open());
+
+        // 1st Escape while composing -> yields to IME, popup stays open!
+        assert_eq!(cb.on_escape(true), ComboBoxEscapeDecision::YieldToIme);
+        assert!(cb.is_open());
+
+        // IME commits "陈" -> emits 1 query ticket, filters to "陈默", still does NOT commit selection!
+        let ime_ticket = cb.on_query_edit("陈", false).expect("post-IME ticket");
+        assert_eq!(ime_ticket.query_text, "陈");
+        assert_eq!(cb.selected_id(), Some("u7"));
+        assert_eq!(cb.visible_options().len(), 1);
+        assert_eq!(cb.visible_options()[0].id, "u12");
+
+        // 2nd Escape (composition finished, popup open) -> closes popup & restores "Lee", keeps dialog open!
+        assert_eq!(cb.on_escape(false), ComboBoxEscapeDecision::ClosePopup);
+        assert!(!cb.is_open());
+        assert_eq!(cb.query_text(), "Lee");
+        assert_eq!(cb.selected_id(), Some("u7"));
+
+        // 3rd Escape (popup already closed) -> propagates to parent `KitDialog`!
+        assert_eq!(
+            cb.on_escape(false),
+            ComboBoxEscapeDecision::PropagateToParent
+        );
     }
 }

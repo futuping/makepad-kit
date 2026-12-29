@@ -158,6 +158,7 @@ script_mod! {
                             View{ height: 4 width: Fill }
                             nav_button := SidebarItem{ text: "Button" active: true }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
+                            nav_combobox := SidebarItem{ text: "Combobox" }
                             nav_context_menu := SidebarItem{ text: "Context Menu" }
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
@@ -251,6 +252,7 @@ script_mod! {
                             page_settings := SettingsPage{ visible: false }
                             page_button := ButtonPage{ visible: true }
                             page_checkbox := CheckboxPage{ visible: false }
+                            page_combobox := ComboboxPage{ visible: false }
                             page_context_menu := ContextMenuPage{ visible: false }
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
@@ -554,6 +556,14 @@ pub struct PortalState {
     sl_tx_commits: usize,
     #[cfg(feature = "forms")]
     sl_tx_canceled: usize,
+    #[cfg(feature = "forms")]
+    cb_hero_echoes: usize,
+    #[cfg(feature = "forms")]
+    applying_cb_programmatic: bool,
+    #[cfg(feature = "forms")]
+    cb_async_ignored_stale: usize,
+    #[cfg(feature = "forms")]
+    cb_async_retries: usize,
     #[cfg(feature = "overlays")]
     pop_trap_clicks: usize,
     #[cfg(feature = "overlays")]
@@ -603,6 +613,25 @@ impl PortalState {
             .set_text_reset(cx, "ws_01J9MAKEPADKIT");
         self.last_settings_note =
             "Ready. Enroll SSO & hardware key before enabling 2FA.".to_owned();
+        #[cfg(feature = "forms")]
+        {
+            self.applying_cb_programmatic = true;
+            let cb_hero = ui.kit_combo_box(cx, ids!(cb_hero));
+            let _ = cb_hero.set_options(
+                cx,
+                vec![
+                    SelectOption::new("u7", "Lee"),
+                    SelectOption::new("u9", "Lee"),
+                    SelectOption::disabled("u-legacy", "Legacy Owner (Disabled)"),
+                    SelectOption::new("u12", "陈默 (Chen Mo)"),
+                    SelectOption::new("u15", "Priya Nair"),
+                ],
+            );
+            let _ = cb_hero.set_selected_id(cx, "u7");
+            let cb_async = ui.kit_combo_box(cx, ids!(cb_async));
+            let _ = cb_async.set_options(cx, Self::sample_async_combo_members(""));
+            self.applying_cb_programmatic = false;
+        }
         #[cfg(feature = "overlays")]
         {
             self.pop_trigger_mounted = true;
@@ -657,6 +686,7 @@ impl PortalState {
         #[cfg(not(feature = "forms"))]
         {
             for (nav_id, page_id) in [
+                (ids!(nav_combobox), ids!(page_combobox)),
                 (ids!(nav_number_input), ids!(page_number_input)),
                 (ids!(nav_password_input), ids!(page_password_input)),
                 (ids!(nav_radio_group), ids!(page_radio_group)),
@@ -806,6 +836,8 @@ impl PortalState {
                 .set_revealed(cx, false);
             ui.kit_password_input(cx, ids!(pw_reveal_sel))
                 .set_revealed(cx, false);
+            ui.kit_combo_box(cx, ids!(cb_hero)).close(cx);
+            ui.kit_combo_box(cx, ids!(cb_async)).close(cx);
         }
         #[cfg(feature = "overlays")]
         {
@@ -2007,6 +2039,135 @@ impl PortalState {
             );
             return true;
         }
+
+        // K-019 Combobox demos
+        let cb_hero = ui.kit_combo_box(cx, ids!(cb_hero));
+        if let Some(ctrl_on) = ui.kit_switch(cx, ids!(cb_ctrl_sw)).changed(actions) {
+            cb_hero.set_controlled(ctrl_on);
+            self.update_cb_hero_status(cx, ui, None);
+            return true;
+        }
+        if ui.button(cx, ids!(cb_legacy_btn)).clicked(actions) {
+            self.applying_cb_programmatic = true;
+            let _ = cb_hero.restore_selected_id(cx, "u-legacy", None);
+            self.applying_cb_programmatic = false;
+            self.update_cb_hero_status(cx, ui, Some("Rolled back u-legacy"));
+            self.record_event(cx, ui, "Rolled back disabled u-legacy (Echoes: 0)");
+            return true;
+        }
+        if let Some(id) = cb_hero.changed(actions) {
+            if self.applying_cb_programmatic {
+                self.cb_hero_echoes += 1;
+            } else if cb_hero.controlled() {
+                if id == "u9" {
+                    self.update_cb_hero_status(cx, ui, Some("Host rejected u9"));
+                    self.record_event(cx, ui, "Rejected u9 (kept current owner)");
+                    return true;
+                }
+                self.applying_cb_programmatic = true;
+                if id.is_empty() {
+                    let _ = cb_hero.restore_selected_id(cx, "", None);
+                } else {
+                    let _ = cb_hero.set_selected_id(cx, &id);
+                }
+                self.applying_cb_programmatic = false;
+            }
+            self.update_cb_hero_status(cx, ui, None);
+            self.record_event(cx, ui, format!("Combobox -> {id:?}"));
+            return true;
+        }
+        if cb_hero.cleared(actions).is_some() {
+            self.update_cb_hero_status(cx, ui, None);
+            return true;
+        }
+
+        let cb_async = ui.kit_combo_box(cx, ids!(cb_async));
+        if ui.button(cx, ids!(cb_sim_ba_btn)).clicked(actions) {
+            cb_async.close(cx);
+            let mut ticket_a_opt = None;
+            let mut ticket_b_opt = None;
+            let _ = cx.capture_actions(|cx| {
+                ticket_a_opt = cb_async.query_by_user(cx, "al");
+                ticket_b_opt = cb_async.query_by_user(cx, "Lee");
+            });
+            if let (Some(ticket_a), Some(ticket_b)) = (ticket_a_opt, ticket_b_opt) {
+                let _ = cb_async.apply_async_results(
+                    cx,
+                    &ticket_b,
+                    Self::sample_async_combo_members("lee"),
+                );
+                if cb_async
+                    .apply_async_results(
+                        cx,
+                        &ticket_a,
+                        vec![SelectOption::new("stale-a", "Stale Alpha")],
+                    )
+                    .is_err()
+                {
+                    self.cb_async_ignored_stale += 1;
+                }
+                if cb_async
+                    .apply_async_error(cx, &ticket_a, "Stale A timeout", true)
+                    .is_err()
+                {
+                    self.cb_async_ignored_stale += 1;
+                }
+            }
+            self.update_cb_async_status(cx, ui);
+            self.record_event(cx, ui, "Resolved B first; rejected late A result & error");
+            return true;
+        }
+        if ui.button(cx, ids!(cb_sim_err_btn)).clicked(actions) {
+            cb_async.close(cx);
+            let mut ticket_opt = None;
+            let _ = cx.capture_actions(|cx| {
+                ticket_opt = cb_async.open(cx);
+            });
+            if let Some(ticket) = ticket_opt {
+                let _ =
+                    cb_async.apply_async_error(cx, &ticket, "Directory lookup timed out.", true);
+            }
+            self.update_cb_async_status(cx, ui);
+            self.record_event(cx, ui, "Injected retryable Combobox error");
+            return true;
+        }
+        if ui.button(cx, ids!(cb_sim_empty_btn)).clicked(actions) {
+            cb_async.close(cx);
+            let mut ticket_opt = None;
+            let _ = cx.capture_actions(|cx| {
+                ticket_opt = cb_async.open(cx);
+            });
+            if let Some(ticket) = ticket_opt {
+                let _ = cb_async.apply_async_results(cx, &ticket, Vec::new());
+            }
+            self.update_cb_async_status(cx, ui);
+            self.record_event(cx, ui, "Applied empty Combobox dataset");
+            return true;
+        }
+        if let Some(retry_ticket) = cb_async.retry_requested(actions) {
+            self.cb_async_retries += 1;
+            let _ = cb_async.apply_async_results(
+                cx,
+                &retry_ticket,
+                Self::sample_async_combo_members(&retry_ticket.query_text),
+            );
+            self.update_cb_async_status(cx, ui);
+            self.record_event(cx, ui, format!("Combobox Retry #{}", self.cb_async_retries));
+            return true;
+        }
+        if let Some(ticket) = cb_async.queried(actions) {
+            let _ = cb_async.apply_async_results(
+                cx,
+                &ticket,
+                Self::sample_async_combo_members(&ticket.query_text),
+            );
+            self.update_cb_async_status(cx, ui);
+            return true;
+        }
+        if cb_async.changed(actions).is_some() || cb_async.cleared(actions).is_some() {
+            self.update_cb_async_status(cx, ui);
+            return true;
+        }
         false
     }
 
@@ -2072,6 +2233,58 @@ impl PortalState {
             &format!(
                 "search-input/default · Epoch: {epoch} · ActiveQuery: {:?}",
                 query.trim()
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn sample_async_combo_members(query: &str) -> Vec<SelectOption> {
+        let all = [
+            SelectOption::new("dir-u7", "Lee (Core Platform)"),
+            SelectOption::new("dir-u9", "Lee (Security Ops)"),
+            SelectOption::new("dir-u12", "陈默 · Chen Mo"),
+            SelectOption::new("dir-u15", "Priya Nair"),
+            SelectOption::disabled("dir-archived", "Archived Bot (Disabled)"),
+        ];
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return all.to_vec();
+        }
+        all.into_iter()
+            .filter(|o| o.label.to_lowercase().contains(&needle))
+            .collect()
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_cb_hero_status(&self, cx: &mut Cx, ui: &WidgetRef, note: Option<&str>) {
+        let cb = ui.kit_combo_box(cx, ids!(cb_hero));
+        let suffix = note.map_or_else(String::new, |n| format!(" · {n}"));
+        ui.label(cx, ids!(cb_hero_status)).set_text(
+            cx,
+            &format!(
+                "combo-box/default · Selected: {:?} ({:?}) · Echoes: {}{suffix}",
+                cb.selected_id(),
+                cb.selected_label(),
+                self.cb_hero_echoes
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_cb_async_status(&self, cx: &mut Cx, ui: &WidgetRef) {
+        let cb = ui.kit_combo_box(cx, ids!(cb_async));
+        let st = match cb.load_state() {
+            ComboBoxLoadState::Idle => "Idle".to_owned(),
+            ComboBoxLoadState::Loading { .. } => "Loading".to_owned(),
+            ComboBoxLoadState::Error { message, .. } => format!("Error({message})"),
+        };
+        ui.label(cx, ids!(cb_async_status)).set_text(
+            cx,
+            &format!(
+                "combo-box/stale-results · Epoch: {} · State: {st} · IgnoredStale: {} · Retries: {}",
+                cb.instance_epoch(),
+                self.cb_async_ignored_stale,
+                self.cb_async_retries
             ),
         );
     }
@@ -2339,7 +2552,11 @@ mod tests {
             assert_eq!(PageId::from_slug("number-input"), Some(PageId::NumberInput));
             assert_eq!(PageId::from_slug("radio-group"), Some(PageId::RadioGroup));
             assert_eq!(PageId::from_slug("slider"), Some(PageId::Slider));
-            assert!(PageId::component_count() >= 18);
+            assert_eq!(PageId::from_slug("combobox"), Some(PageId::Combobox));
+            assert_eq!(PageId::from_slug("combo-box"), Some(PageId::Combobox));
+            assert_eq!(PageId::Combobox.meta().default_case_id, "combo-box/default");
+            assert_eq!(PageId::Combobox.meta().feature, Some("forms"));
+            assert!(PageId::component_count() >= 19);
         }
         #[cfg(feature = "overlays")]
         {

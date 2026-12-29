@@ -1,6 +1,6 @@
 # Makepad Kit · 平台与上游兼容矩阵
 
-本文档记录 `makepad-kit` 常驻组件（`K-001`..`K-012`、每窗浮层宿主 `KitHost`、端到端 `settings` 样例）及可选组件特性（`forms`：`K-013 KitTextArea`、`K-014 KitPasswordInput`、`K-015 KitNumberInput`、`K-016 KitRadioGroup`、`K-017 KitSlider`、`K-018 KitSearchInput`；`overlays`：`K-021 KitPopover`、`K-022 KitContextMenu` 等）的上游版本锁定、资源许可、默认/边界案例覆盖以及**分平台实测与待验证边界**。
+本文档记录 `makepad-kit` 常驻组件（`K-001`..`K-012`、每窗浮层宿主 `KitHost`、端到端 `settings` 样例）及可选组件特性（`forms`：`K-013 KitTextArea`、`K-014 KitPasswordInput`、`K-015 KitNumberInput`、`K-016 KitRadioGroup`、`K-017 KitSlider`、`K-018 KitSearchInput`、`K-019 KitComboBox`；`overlays`：`K-021 KitPopover`、`K-022 KitContextMenu` 等）的上游版本锁定、资源许可、默认/边界案例覆盖以及**分平台实测与待验证边界**。
 
 > **证据原则**：仅将已在本机实际执行并取得日志、语义树或像素证据的项目标为**通过**；未在对应操作系统图形会话或辅助技术硬件上实测的项目一律如实标为**待验证**，绝不将跨平台配置声明或上游理论支持混报为已通过。技术验证结论不等同于用户最终验收。
 
@@ -58,6 +58,7 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 | **K-016** | **RadioGroup** (`forms`) | `KitRadioGroup`、`KitRadioGroupHorizontal` | `radio-group/default` | 单一游走 `Tab` 停靠点、方向键循环跳过禁用项、全禁用零停靠无死循环、同名不同稳定 ID、删除当前选中项零回声回退 | `radio_group_roving_tab_stop_wraps_skipping_disabled_and_halts_when_all_disabled`、`number_input_radio_group_and_slider_*` | `advanced_forms.py` + Web `#radio-group` |
 | **K-017** | **Slider** (`forms`) | `KitSlider` | `slider/default` | 轨道/滑块/`Role::Slider` 共享定点量化、连续 100 次移动仅释放时单笔提交、越界夹紧、`Esc`/失捕/模态内按层取消恢复原值、零宽与相等上下界无 `NaN` | `slider_quantization_hundred_moves_single_commit_escape_cancel_and_degenerate_bounds`、`number_input_radio_group_and_slider_*` | `advanced_forms.py` + Web `#slider` |
 | **K-018** | **SearchInput** (`forms`) | `KitSearchInput` | `search-input/default` | `Role::SearchField` + 装饰前导搜索图标隐藏、IME 预编辑抑制 `Query`、确认落词单次触发、清空按钮与独立 `Esc` 保持焦点并递增 `epoch` 使旧异步响应失效、模态框内 `Esc` 按层退回、空态无重复动作 | `password_and_search_metrics_and_ime_tracker_invariants`、`password_input_preserves_selection_and_focus_without_leaking_and_search_input_gates_ime` | `advanced_forms.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#search-input` 真实交互） |
+| **K-019** | **ComboBox** (`forms`) | `KitComboBox` | `combo-box/default` | 与常驻 `KitHost` 协作且不依赖 `overlays`，严格分离 `selected_id`/`highlighted_id`/查询草稿/`(instance_epoch, query_seq)` 结果代次，同名项（`u7`/`u9` `"Lee"`）稳定 ID 与 `SELECTED`/`FOCUSED` 语义区分，重复 ID 拒收，乱序 `B` 先于 `A` 丢弃迟到结果与错误，按下与释放间行重排防误选，受控拒绝与存量禁用项零回声回退，加载/空/错误+`"Retry"` 按钮，清空/重开会话隔离，模态内 IME 三步 `Esc` | `combobox_six_mandatory_async_race_duplicate_id_row_swap_reject_and_ime_escape_sequences`、`combobox_async_race_duplicate_names_row_swap_reject_retry_and_modal_ime_escape` | `advanced_forms.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#combobox` 真实交互） |
 | **K-021** | **Popover** (`overlays`) | `KitPopover`（12 项 `KitPopoverPlacement`） | `popover/default` | 共享 `KitHost` 锚点翻转与视口夹紧、实时缩窗与滚轮滚动跟随（浮层移入静止光标下不截断外层滚动）、滚出裁剪视口自动 `AnchorScrolledOut`、祖先隐藏/卸载自动 `AnchorUnmounted` 并释放 `sweep_lock`、首个可用 `NavStop` 进入与 `Escape` 焦点返回、外点关闭零穿透且下一击正常命中 | `popover_four_corners_scroll_resize_unmount_focus_restore_and_click_away_non_penetration` | `advanced_overlays.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#popover` 真实交互） |
 | **K-022** | **ContextMenu** (`overlays`) | `KitContextMenu` | `context-menu/default` | 右键指针、`Shift+F10`/`Ctrl+Enter`、触控长按 `480ms` 与无障碍 `SHOW_MENU` 触发，稳定 `(target_id, command_id)` 载荷且零 `workbench` 反向依赖，禁用项/分隔符跳过，多级子菜单 `ArrowRight`/`ArrowLeft` 与逐层 `Escape` 退回，跨目标直接右键切换零旧目标复用，单次会话防重复执行 | `switching_targets_never_reuses_previous_target_and_blocks_double_fire`、`submenu_arrows_and_escape_unwind_strictly_one_level_per_press`、`context_menu_submenu_arrows_escape_stack_target_switch_and_single_invoke` | `advanced_overlays.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#context-menu` 真实交互） |
 | **宿主** | **KitHost** | `KitHost` | 挂载于各 `Window.body` 末尾 | 每窗按 `DrawPassId` 自动去重单菜单层 + 单提示层 + 锚定浮层栈与卸载看门狗，弹层超长裁剪滚动与无障碍 `ListBox`/`Option`/`Menu`/`MenuItem`/`Tooltip` 暴露 | `tooltip_flips_at_edges_*`、`tall_select_menu_clips_and_scrolls_*`、`dialog_traps_focus_*`、`popover_four_corners_*`、`context_menu_submenu_*` | `foundation.py`、`forms.py`、`advanced_forms.py`、`overlays.py`、`advanced_overlays.py`、`settings.py` |
@@ -69,7 +70,7 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 1. **Button 零容差模式（`--strict`）与非 Button 像素参考图**：
    - `tests/visual/compare.py` 默认回归门禁（`>= 99%` 严格一致、`MAE <= 0.1/255`）持续通过；`--strict` 零容差模式仍如实报告 M0 既有的 `409` / `623` 个边缘单色阶为主残差（源自 CoreText / Slug 亚像素光栅化与 translucent outline 四采样内裁剪差异）。
    - `K-001`..`K-003` 与 `K-005`..`K-012` 通过 `shadcn/ui Base` 计算样式令牌、几何尺寸断言、无障碍语义树与多倍率实测截图目检把关，暂未单列浏览器逐像素 PNG 对比套件。
-2. **下拉弹层滚动指示与虚拟化**：
-   - `KitHost` 已支持超视口下拉列表的高度夹紧、`Event::Scroll` 滚轮滚动与键盘上下键/`Home`/`End` 自动滚入可视区，但尚未绘制可视滚动条滑块或接入万项级虚拟列表（将在 `v0.2 K-019 ComboBox` / `v0.3 K-034 VirtualList` 演进）。
+2. **下拉弹层虚拟化**：
+   - `KitHost` 已支持超视口下拉列表（`KitSelect` / `KitComboBox`）的高度夹紧、可视圆角滚动条滑块、`Event::Scroll` 滚轮滚动与键盘上下键/`Home`/`End` 自动滚入可视区；万项级虚拟列表适配将在 `v0.3 B3/B6`（`K-034 VirtualList`）以可选适配接入，防止 `forms` 独开时引入大表格依赖。
 3. **跨平台与辅助技术实机签收**：
    - Linux（X11/Wayland）、Windows（Win32/D3D11）图形会话自动化，Safari / Firefox / 移动端浏览器触控软键盘，以及 macOS/Windows 系统输入法候选窗、VoiceOver/NVDA 读屏实机走查保持 `待验证` 状态，待具备对应宿主机环境时按第 2 节命令逐项补齐实测记录。

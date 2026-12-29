@@ -677,9 +677,7 @@ impl Widget for KitDialog {
                     .button(cx, ids!(confirm_destructive_btn))
                     .clicked(&inner_actions));
 
-        for act in inner_actions {
-            cx.action(act);
-        }
+        cx.extend_actions(inner_actions);
 
         if close_clicked {
             self.restore_lock(cx, lifted);

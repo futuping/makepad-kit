@@ -661,6 +661,124 @@ script_mod! {
             }
         }
     }
+
+    // K-019 Combobox (`combo-box/default`, `combo-box/stale-results`)
+    mod.web_pages.ComboboxPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 440 height: Fit flow: Down spacing: 10
+                    cb_hero := KitComboBox{
+                        width: 320
+                        a11y_name: "Project owner"
+                        placeholder: "Search members..."
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 10
+                        cb_ctrl_sw := KitSwitchSm{
+                            text: "Controlled (reject u9)"
+                            checked: false
+                        }
+                        cb_legacy_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Rollback u-legacy"
+                        }
+                    }
+                    cb_hero_status := KitLabelCaption{
+                        text: "combo-box/default · Selected: Some(\"u7\") (\"Lee\") · Echoes: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8\n 9" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nowner := KitComboBox{\n    width: 280\n    a11y_name: \"Project owner\"\n    option_ids: [\"u7\", \"u9\", \"u12\"]\n    options: [\"Lee\", \"Lee\", \"陈默 (Chen Mo)\"]\n}"
+                }
+            }
+        }
+
+        H2{ text: "Async Race & Error Retry" }
+        BodyCopy{
+            text: "Every async query mints a `(instance_epoch, query_seq, query_text)` ticket (`combo-box/stale-results`). Out-of-order responses (`B` before `A`), stale errors, and stragglers arriving after clear or close are discarded without mutating options or reopening dismissed popups."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 440 height: Fit flow: Down spacing: 10
+                    cb_async := KitComboBox{
+                        width: 320
+                        a11y_name: "Async member directory"
+                        placeholder: "Type or simulate async queue..."
+                        async_mode: true
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        cb_sim_ba_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Simulate B before A"
+                        }
+                        cb_sim_err_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Error + Retry"
+                        }
+                        cb_sim_empty_btn := KitButtonOutline{
+                            height: 28
+                            draw_bg.border_radius: 8.0
+                            text: "Empty result"
+                        }
+                    }
+                    cb_async_status := KitLabelCaption{
+                        text: "combo-box/stale-results · Epoch: 1 · State: Idle · IgnoredStale: 0 · Retries: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7" }
+                CodeBody{
+                    text: "let dir = self.ui.kit_combo_box(cx, ids!(cb_async));\nif let Some(ticket) = dir.queried(actions) {\n    // Late responses with older `query_seq` or `instance_epoch` return `Err(Stale...)`\n    let _ = dir.apply_async_results(cx, &ticket, results);\n}\nif let Some(retry_ticket) = dir.retry_requested(actions) {\n    let _ = dir.apply_async_results(cx, &retry_ticket, recovered_results);\n}"
+                }
+            }
+        }
+
+        H2{ text: "Invalid & Disabled" }
+        BodyCopy{
+            text: "Invalid comboboxes display the destructive border and 3px ring. Disabled comboboxes suppress popup expansion, hide the clear action, and are skipped by Tab/Shift+Tab."
+        }
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 420 height: Fit flow: Down spacing: 12
+                    cb_invalid := KitComboBox{
+                        width: 320
+                        a11y_name: "Missing project owner"
+                        option_ids: ["unassigned"]
+                        options: ["Unassigned (Required)"]
+                        selected_id: "unassigned"
+                        invalid: true
+                    }
+                    cb_disabled := KitComboBox{
+                        width: 320
+                        a11y_name: "Locked organization owner"
+                        option_ids: ["org-root"]
+                        options: ["Organization Root (Locked)"]
+                        selected_id: "org-root"
+                        enabled: false
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2" }
+                CodeBody{
+                    text: "KitComboBox{ a11y_name: \"Missing project owner\" invalid: true ... }\nKitComboBox{ a11y_name: \"Locked organization owner\" enabled: false ... }"
+                }
+            }
+        }
+    }
 }
 
 #[cfg(not(feature = "forms"))]
@@ -668,6 +786,7 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    mod.web_pages.ComboboxPage = View{ visible: false }
     mod.web_pages.NumberInputPage = View{ visible: false }
     mod.web_pages.PasswordInputPage = View{ visible: false }
     mod.web_pages.RadioGroupPage = View{ visible: false }

@@ -1039,9 +1039,7 @@ impl Widget for KitPopover {
                 }
             }
         }
-        for act in inner_actions {
-            cx.action(act);
-        }
+        cx.extend_actions(inner_actions);
 
         if button_clicked && !locked_out {
             let opener = self.capture_opener_from_trigger(cx);

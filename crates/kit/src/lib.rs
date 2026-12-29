@@ -91,22 +91,14 @@ pub mod prelude {
             TooltipMetrics, TooltipPlacement,
         },
     };
-    #[cfg(feature = "overlays")]
-    pub use crate::components::{
-        context_menu::{
-            ContextMenuActivateOutcome, ContextMenuEntry, ContextMenuEscapeOutcome,
-            ContextMenuLevel, ContextMenuMetrics, ContextMenuSession, KitContextMenu,
-            KitContextMenuAction, KitContextMenuRef, KitContextMenuWidgetExt,
-            KitContextMenuWidgetRefExt,
-        },
-        popover::{
-            KitPopover, KitPopoverAction, KitPopoverPlacement, KitPopoverRef, KitPopoverWidgetExt,
-            KitPopoverWidgetRefExt, OverlayAlign, OverlayCloseReason, OverlayPlacement,
-            OverlaySide, PopoverMetrics,
-        },
-    };
     #[cfg(feature = "forms")]
     pub use crate::components::{
+        combo_box::{
+            validate_unique_combo_options, ComboBoxAsyncReject, ComboBoxCommitOutcome,
+            ComboBoxDatasetError, ComboBoxEscapeDecision, ComboBoxLoadState, ComboBoxMetrics,
+            ComboBoxQueryTicket, ComboBoxReleaseOutcome, ComboBoxState, KitComboBox,
+            KitComboBoxAction, KitComboBoxRef, KitComboBoxWidgetExt, KitComboBoxWidgetRefExt,
+        },
         number_input::{
             KitNumberInput, KitNumberInputAction, KitNumberInputRef, KitNumberInputWidgetExt,
             KitNumberInputWidgetRefExt, NumberCommitOutcome, NumberDraftStatus, NumberInputError,
@@ -134,6 +126,20 @@ pub mod prelude {
             KitTextAreaWidgetRefExt, TextAreaEnterContext, TextAreaEnterDecision, TextAreaMetrics,
         },
     };
+    #[cfg(feature = "overlays")]
+    pub use crate::components::{
+        context_menu::{
+            ContextMenuActivateOutcome, ContextMenuEntry, ContextMenuEscapeOutcome,
+            ContextMenuLevel, ContextMenuMetrics, ContextMenuSession, KitContextMenu,
+            KitContextMenuAction, KitContextMenuRef, KitContextMenuWidgetExt,
+            KitContextMenuWidgetRefExt,
+        },
+        popover::{
+            KitPopover, KitPopoverAction, KitPopoverPlacement, KitPopoverRef, KitPopoverWidgetExt,
+            KitPopoverWidgetRefExt, OverlayAlign, OverlayCloseReason, OverlayPlacement,
+            OverlaySide, PopoverMetrics,
+        },
+    };
     pub use crate::makepad_widgets::*;
     pub use crate::{kit_app_main, KIT_FONT_ASSETS};
 }
@@ -155,6 +161,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::number_input::script_mod(vm);
         components::radio_group::script_mod(vm);
         components::slider::script_mod(vm);
+        components::combo_box::script_mod(vm);
     }
     components::field::script_mod(vm);
     components::check_box::script_mod(vm);
@@ -4130,6 +4137,497 @@ mod tests {
             cx.redraw_id += 1;
             win.draw(&mut cx, &mut root, 2.0);
             assert!(!outer_dialog.is_open());
+        });
+    }
+
+    #[cfg(feature = "forms")]
+    #[test]
+    fn combobox_async_race_duplicate_names_row_swap_reject_retry_and_modal_ime_escape() {
+        fn build_combo_script(vm: &mut ScriptVm) -> ScriptValue {
+            script_eval!(vm, {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+                View{
+                    width: 680 height: 460 flow: Down padding: 16 spacing: 12
+                    before_btn := KitButtonOutline{ text: "Before" }
+                    combo := KitComboBox{
+                        width: 260
+                        a11y_name: "Project owner"
+                        controlled: true
+                    }
+                    async_combo := KitComboBox{
+                        width: 260
+                        a11y_name: "Async directory"
+                        async_mode: true
+                    }
+                    after_btn := KitButtonOutline{ text: "After" }
+                    dlg := KitDialog{
+                        title: "Assign reviewer"
+                        confirm_text: "Assign"
+                        cancel_text: "Cancel"
+                        card +: {
+                            body +: {
+                                dlg_combo := KitComboBox{
+                                    width: Fill
+                                    a11y_name: "Reviewer"
+                                    async_mode: true
+                                }
+                            }
+                        }
+                    }
+                    host := KitHost{}
+                }
+            })
+        }
+
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(680.0, 460.0));
+            let mut root = cx.with_vm(|vm| {
+                let val = build_combo_script(vm);
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            let combo = root.kit_combo_box(&cx, ids!(combo));
+            let async_combo = root.kit_combo_box(&cx, ids!(async_combo));
+            let dlg = root.kit_dialog(&cx, ids!(dlg));
+            let dlg_combo = root.kit_combo_box(&cx, ids!(dlg_combo));
+            let host = root.kit_host(&cx, ids!(host));
+
+            // Duplicate IDs dataset must be rejected without corrupting options!
+            assert_eq!(
+                combo.set_options(
+                    &mut cx,
+                    vec![
+                        SelectOption::new("u7", "Lee"),
+                        SelectOption::new("u7", "Duplicate Lee"),
+                    ],
+                ),
+                Err(ComboBoxDatasetError::DuplicateOptionId("u7".to_owned()))
+            );
+
+            // Seed duplicate-label options (`u7`: "Lee", `u9`: "Lee") + disabled legacy option.
+            assert!(combo
+                .set_options(
+                    &mut cx,
+                    vec![
+                        SelectOption::new("u7", "Lee"),
+                        SelectOption::new("u9", "Lee"),
+                        SelectOption::disabled("u-legacy", "Legacy Owner (Disabled)"),
+                        SelectOption::new("u12", "Chen"),
+                    ],
+                )
+                .is_ok());
+            let seed_acts = cx.capture_actions(|cx| {
+                assert!(combo.set_selected_id(cx, "u7"));
+            });
+            assert_eq!(
+                combo.changed(&seed_acts),
+                None,
+                "set_selected_id must be echo-free"
+            );
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // 1. Single Tab-stop contract: `before_btn` -> `combo.input` -> `async_combo.input` -> `after_btn`
+            //    (skipping `clear_btn` and `toggle_btn` even when `clear_btn` is visible!).
+            assert!(root.widget(&cx, ids!(combo.clear_btn)).visible());
+            let before_area = root.widget(&cx, ids!(before_btn)).area();
+            let after_area = root.widget(&cx, ids!(after_btn)).area();
+            let tab_event = key_down(KeyCode::Tab, 0.1);
+            for idx in 0..cx.event_hooks.len() {
+                let hook = cx.event_hooks[idx];
+                hook(&mut cx, &tab_event);
+            }
+            let stops = CxDraw::nav_scope_stops(&mut cx, win.draw_list.id());
+            assert_eq!(
+                stops,
+                vec![
+                    before_area,
+                    combo.input().area(),
+                    async_combo.input().area(),
+                    after_area,
+                ],
+                "Tab stops must include strictly one stop per KitComboBox (skipping clear_btn & toggle_btn)"
+            );
+            let noop = mouse_move(dvec2(0.0, 0.0), 0.12);
+            for idx in 0..cx.event_hooks.len() {
+                let hook = cx.event_hooks[idx];
+                hook(&mut cx, &noop);
+            }
+
+            // 2. Duplicate "Lee" (`u7` selected vs `u9` highlighted): semantics distinguish SELECTED vs FOCUSED!
+            combo.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let combo_in_w = root.widget(&cx, ids!(combo.input));
+            let closed_node = inspect_node::<KitTextInput>(&cx, &combo_in_w);
+            assert_eq!(closed_node.role, a11y_tree::Role::ComboBox);
+            assert!(closed_node.states.contains(a11y_tree::States::HAS_POPUP));
+            assert!(!closed_node.states.contains(a11y_tree::States::EXPANDED));
+
+            // ArrowDown while closed opens popup; next ArrowDown highlights `u9` ("Lee").
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowDown, 0.4),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(combo.is_open(&cx));
+            let open_node = inspect_node::<KitTextInput>(&cx, &combo_in_w);
+            assert!(open_node.states.contains(a11y_tree::States::EXPANDED));
+
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::ArrowDown, 0.5),
+                &mut Scope::empty(),
+            );
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(combo.selected_id().as_deref(), Some("u7"));
+            assert_eq!(combo.highlighted_id().as_deref(), Some("u9"));
+
+            let mut host_children = Vec::new();
+            if let Some(h) = host.borrow() {
+                Widget::semantics_parts(&*h, &cx, &mut host_children);
+            }
+            let opt_u7 = host_children
+                .iter()
+                .find(|(_, _, n)| n.role == a11y_tree::Role::Option && n.value == "u7")
+                .map(|(_, _, n)| n)
+                .expect("u7 option a11y node");
+            let opt_u9 = host_children
+                .iter()
+                .find(|(_, _, n)| n.role == a11y_tree::Role::Option && n.value == "u9")
+                .map(|(_, _, n)| n)
+                .expect("u9 option a11y node");
+            assert_eq!(opt_u7.name, "Lee");
+            assert_eq!(opt_u9.name, "Lee");
+            assert!(opt_u7.states.contains(a11y_tree::States::SELECTED));
+            assert!(!opt_u7.states.contains(a11y_tree::States::FOCUSED));
+            assert!(!opt_u9.states.contains(a11y_tree::States::SELECTED));
+            assert!(opt_u9.states.contains(a11y_tree::States::FOCUSED));
+
+            // 3. Controlled host rejection + grandfathered disabled rollback (`Echoes: 0`)!
+            let reject_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.6), &mut Scope::empty());
+            });
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let changed_vec: Vec<_> = reject_acts
+                .iter()
+                .filter_map(|a| a.as_widget_action())
+                .filter_map(|wa| match wa.cast::<KitComboBoxAction>() {
+                    KitComboBoxAction::Changed(id) => Some(id),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                changed_vec,
+                vec!["u9".to_owned()],
+                "must emit single Changed intent"
+            );
+            assert_eq!(
+                combo.selected_id().as_deref(),
+                Some("u7"),
+                "controlled combobox must keep u7 when host rejects u9"
+            );
+            assert!(!combo.set_selected_id(&mut cx, "u-legacy"));
+            let restore_acts = cx.capture_actions(|cx| {
+                assert!(combo.restore_selected_id(cx, "u-legacy", None));
+            });
+            assert_eq!(
+                combo.changed(&restore_acts),
+                None,
+                "restore_selected_id rollback to grandfathered disabled option must emit zero echoes"
+            );
+            assert_eq!(combo.selected_id().as_deref(), Some("u-legacy"));
+            assert_eq!(combo.selected_label(), "Legacy Owner (Disabled)");
+
+            // 4. Async out-of-order `B` before `A` + stale error rejection + mid-click row swap!
+            async_combo.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            let q_a_acts = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::TextInput(TextInputEvent {
+                        input: "al".to_owned(),
+                        replace_last: false,
+                        was_paste: false,
+                        composition: None,
+                        full_state_sync: None,
+                        replace_range: None,
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            let ticket_a = async_combo.queried(&q_a_acts).expect("ticket A");
+            let q_b_acts = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::TextInput(TextInputEvent {
+                        input: "pha".to_owned(),
+                        replace_last: false,
+                        was_paste: false,
+                        composition: None,
+                        full_state_sync: None,
+                        replace_range: None,
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            let ticket_b = async_combo.queried(&q_b_acts).expect("ticket B");
+            assert!(ticket_b.query_seq > ticket_a.query_seq);
+
+            // B arrives first!
+            assert!(async_combo
+                .apply_async_results(
+                    &mut cx,
+                    &ticket_b,
+                    vec![
+                        SelectOption::new("u1", "Alpha Core"),
+                        SelectOption::new("u9", "Alpha Ops"),
+                    ],
+                )
+                .is_ok());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // Late A result AND late A error must both be rejected without overwriting B!
+            assert!(matches!(
+                async_combo.apply_async_results(
+                    &mut cx,
+                    &ticket_a,
+                    vec![SelectOption::new("stale", "Stale Result")],
+                ),
+                Err(ComboBoxAsyncReject::StaleSequence { .. })
+            ));
+            assert!(matches!(
+                async_combo.apply_async_error(&mut cx, &ticket_a, "Stale timeout", true),
+                Err(ComboBoxAsyncReject::StaleSequence { .. })
+            ));
+            assert_eq!(async_combo.load_state(), ComboBoxLoadState::Idle);
+            assert_eq!(async_combo.visible_options().len(), 2);
+
+            // Press MouseDown on row 1 (`u9`), then async refresh swaps row 1 -> `u2` BEFORE MouseUp!
+            let row1_rect = host.open_combo_row_rect(1).expect("combo row 1");
+            let row1_pt = row1_rect.pos + row1_rect.size * 0.5;
+            root.handle_event(&mut cx, &mouse_down(row1_pt, 1.0), &mut Scope::empty());
+
+            // Simulate newer dataset replacing row 1 (`u9` -> `u2`) while finger is held down.
+            assert!(async_combo
+                .set_options(
+                    &mut cx,
+                    vec![
+                        SelectOption::new("u1", "Alpha Core"),
+                        SelectOption::new("u2", "Swapped Stranger"),
+                    ],
+                )
+                .is_ok());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let swap_up_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_up(row1_pt, 1.04), &mut Scope::empty());
+            });
+            assert_eq!(
+                async_combo.changed(&swap_up_acts),
+                None,
+                "row swap between MouseDown (u9) and MouseUp (u2) must NEVER commit u2"
+            );
+            assert_eq!(async_combo.selected_id(), None);
+
+            // 5. Close + Reopen with identical query text issues fresh epoch/ticket,
+            //    Async Error + "Retry" click + Clear session isolation + theme reload!
+            assert!(async_combo.set_selected_id(&mut cx, "u1"));
+            let epoch_before_close = async_combo.instance_epoch();
+            async_combo.close(&mut cx);
+            async_combo.set_async_mode(&mut cx, true, false);
+            let ticket_c = async_combo.open(&mut cx).expect("ticket C");
+            assert!(
+                ticket_c.instance_epoch > epoch_before_close,
+                "closing and reopening with identical query must not reuse prior session epoch"
+            );
+            assert!(async_combo
+                .apply_async_error(&mut cx, &ticket_c, "Directory service unavailable", true)
+                .is_ok());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            let retry_rect = host.open_combo_retry_rect().expect("retry button rect");
+            let retry_pt = retry_rect.pos + retry_rect.size * 0.5;
+            let retry_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(retry_pt, 1.2), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(retry_pt, 1.24), &mut Scope::empty());
+            });
+            let ticket_d = async_combo
+                .retry_requested(&retry_acts)
+                .expect("RetryRequested ticket");
+            assert_eq!(async_combo.queried(&retry_acts), Some(ticket_d.clone()));
+            assert!(ticket_d.query_seq > ticket_c.query_seq);
+
+            // User clears via clear button -> bumps epoch, closes popup, invalidates `ticket_d`!
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let clear_rect = root
+                .widget(&cx, ids!(async_combo.clear_btn))
+                .area()
+                .rect(&cx);
+            let clear_pt = clear_rect.pos + clear_rect.size * 0.5;
+            let clear_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(clear_pt, 1.4), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(clear_pt, 1.44), &mut Scope::empty());
+            });
+            let bumped_epoch = async_combo.cleared(&clear_acts).expect("cleared epoch");
+            assert!(bumped_epoch > ticket_d.instance_epoch);
+            assert!(!async_combo.is_open(&cx));
+
+            // Late `ticket_d` response after clear must be rejected (`StaleEpoch`) and NEVER reopen popup!
+            assert!(matches!(
+                async_combo.apply_async_results(
+                    &mut cx,
+                    &ticket_d,
+                    vec![SelectOption::new("ghost", "Ghost Option")],
+                ),
+                Err(ComboBoxAsyncReject::StaleEpoch { .. })
+            ));
+            assert!(!async_combo.is_open(&cx));
+
+            // Theme reload (`Light -> Dark -> Light`) preserves runtime state!
+            combo.set_invalid(&mut cx, true);
+            for theme in [BaseTheme::Dark, BaseTheme::Light] {
+                set_base_theme(&mut cx, theme);
+                cx.with_vm(|vm| {
+                    vm.with_reload(|vm| {
+                        makepad_widgets::script_mod(vm);
+                        super::script_mod(vm);
+                        let reloaded_val = build_combo_script(vm);
+                        root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                    });
+                });
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+            }
+            assert_eq!(combo.selected_id().as_deref(), Some("u-legacy"));
+            assert!(combo.invalid());
+            assert!(combo.controlled());
+
+            // 6. Modal `KitDialog` + open `KitComboBox` + Chinese IME composition:
+            //    - IME `Enter` confirms candidate without committing option or submitting dialog
+            //    - 3-step `Escape`: #1 exits IME -> #2 closes combo popup -> #3 closes dialog!
+            dlg.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            settle_focus(&mut cx, &root);
+            assert!(dlg.is_open());
+            assert!(dlg_combo.focused(&cx));
+
+            let dlg_ticket = dlg_combo.open(&mut cx).expect("dlg combo open ticket");
+            assert!(dlg_combo
+                .apply_async_results(
+                    &mut cx,
+                    &dlg_ticket,
+                    vec![
+                        SelectOption::new("r1", "李明 (Li Ming)"),
+                        SelectOption::new("r2", "王芳 (Wang Fang)"),
+                    ],
+                )
+                .is_ok());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(dlg_combo.is_open(&cx));
+
+            // Start IME preedit "李": Queried is suppressed during preedit!
+            let ime_pre1 = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::TextInput(TextInputEvent {
+                        input: "李".to_owned(),
+                        replace_last: true,
+                        was_paste: false,
+                        composition: None,
+                        full_state_sync: None,
+                        replace_range: None,
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            assert!(dlg_combo.is_composing());
+            assert_eq!(dlg_combo.queried(&ime_pre1), None);
+
+            // Press ReturnKey to finalize IME candidate: must NOT commit r1 or close popup or close dialog!
+            let ime_enter = cx.capture_actions(|cx| {
+                root.handle_event(cx, &key_down(KeyCode::ReturnKey, 2.0), &mut Scope::empty());
+            });
+            assert!(!dlg_combo.is_composing());
+            assert_eq!(dlg_combo.changed(&ime_enter), None);
+            assert!(dlg_combo.queried(&ime_enter).is_some());
+            assert!(dlg_combo.is_open(&cx));
+            assert!(dlg.is_open());
+
+            // Start second IME preedit "明" (`is_composing() == true`) and run 3-step Escape!
+            root.handle_event(
+                &mut cx,
+                &Event::TextInput(TextInputEvent {
+                    input: "明".to_owned(),
+                    replace_last: true,
+                    was_paste: false,
+                    composition: None,
+                    full_state_sync: None,
+                    replace_range: None,
+                }),
+                &mut Scope::empty(),
+            );
+            assert!(dlg_combo.is_composing());
+
+            // Escape #1: cancels IME composition ONLY (popup stays open, dialog stays open!).
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 2.2),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 2.22), &mut Scope::empty());
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!dlg_combo.is_composing());
+            assert!(
+                dlg_combo.is_open(&cx),
+                "1st Escape during IME must leave KitComboBox popup open"
+            );
+            assert!(dlg.is_open());
+
+            // Escape #2: closes KitComboBox popup ONLY, keeps focus in editor, dialog stays open!
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 2.4),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 2.42), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                !dlg_combo.is_open(&cx),
+                "2nd Escape must close KitComboBox popup"
+            );
+            assert!(dlg_combo.focused(&cx));
+            assert!(
+                dlg.is_open(),
+                "2nd Escape must NOT dismiss the enclosing KitDialog"
+            );
+
+            // Escape #3: closes enclosing KitDialog!
+            root.handle_event(
+                &mut cx,
+                &key_down(KeyCode::Escape, 2.6),
+                &mut Scope::empty(),
+            );
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 2.62), &mut Scope::empty());
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!dlg.is_open(), "3rd Escape must close enclosing KitDialog");
         });
     }
 }

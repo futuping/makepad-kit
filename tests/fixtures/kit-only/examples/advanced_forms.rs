@@ -1,7 +1,7 @@
 //! Standalone external consumer exercising v0.2 `forms` controls (`K-013 KitTextArea`,
 //! `K-014 KitPasswordInput`, `K-015 KitNumberInput`, `K-016 KitRadioGroup`,
-//! `K-017 KitSlider`, `K-018 KitSearchInput`) using only `makepad-kit` with
-//! `features = ["forms"]`.
+//! `K-017 KitSlider`, `K-018 KitSearchInput`, `K-019 KitComboBox`) using only `makepad-kit`
+//! with `features = ["forms"]` (no `overlays` dependency required).
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::makepad_widgets::makepad_draw::text::selection::{Cursor, Selection};
 use makepad_kit::prelude::*;
@@ -17,18 +17,18 @@ script_mod! {
         ui: Root{
             main_window := Window{
                 window.title: "Kit v0.2 advanced forms fixture"
-                window.inner_size: vec2(900, 860)
+                window.inner_size: vec2(960, 960)
                 pass.clear_color: mod.kit.palette.surface
                 body +: {
                     flow: Down
-                    padding: Inset{top: 16 left: 24 right: 24 bottom: 16}
-                    spacing: 10
+                    padding: Inset{top: 14 left: 24 right: 24 bottom: 14}
+                    spacing: 8
 
                     View{
                         width: Fill height: 32 flow: Right align: Align{y: 0.5} spacing: 12
                         KitLabelTitle{text: "Advanced Forms"}
                         KitDividerVertical{}
-                        KitLabelCaption{text: "v0.2 K-013 .. K-018"}
+                        KitLabelCaption{text: "v0.2 K-013 .. K-019"}
                         View{width: Fill height: 1}
                         reset_btn := KitButtonGhost{text: "Reset"}
                         toggle_theme := KitButtonOutline{text: "Toggle theme"}
@@ -253,6 +253,81 @@ script_mod! {
 
                     KitDivider{}
 
+                    // K-019 ComboBox: duplicate labels by stable ID, async B-before-A race, error+retry, modal 3-step Escape
+                    View{
+                        width: Fill height: Fit flow: Right spacing: 16 align: Align{y: 0.0}
+                        clip_x: false clip_y: false
+
+                        View{
+                            width: 270 height: Fit flow: Down spacing: 6
+                            clip_x: false clip_y: false
+                            KitLabel{text: "Owner (combo-box/default)"}
+                            cb_default := KitComboBox{
+                                width: Fill
+                                a11y_name: "Project owner"
+                                option_ids: ["u7", "u9", "u-legacy", "u12"]
+                                options: ["Lee", "Lee", "Legacy (Disabled)", "陈默"]
+                                disabled_ids: ["u-legacy"]
+                                selected_id: "u7"
+                            }
+                        }
+
+                        View{
+                            width: 310 height: Fit flow: Down spacing: 6
+                            clip_x: false clip_y: false
+                            KitLabel{text: "Async directory (combo-box/stale-results)"}
+                            cb_async := KitComboBox{
+                                width: Fill
+                                a11y_name: "Async directory"
+                                placeholder: "Search async members..."
+                                async_mode: true
+                            }
+                            View{
+                                width: Fill height: 28 flow: Right spacing: 6
+                                clip_x: false clip_y: false
+                                cb_race_btn := KitButtonOutline{
+                                    height: 28
+                                    draw_bg.border_radius: 8.0
+                                    text: "Combo B<A"
+                                }
+                                cb_err_btn := KitButtonOutline{
+                                    height: 28
+                                    draw_bg.border_radius: 8.0
+                                    text: "Combo Err"
+                                }
+                                cb_modal_btn := KitButtonOutline{
+                                    height: 28
+                                    draw_bg.border_radius: 8.0
+                                    text: "Combo Modal"
+                                }
+                            }
+                        }
+
+                        View{
+                            width: Fill height: Fit flow: Down spacing: 6
+                            clip_x: false clip_y: false
+                            KitLabel{text: "Invalid & Disabled"}
+                            cb_invalid := KitComboBox{
+                                width: Fill
+                                a11y_name: "Invalid owner"
+                                option_ids: ["missing"]
+                                options: ["Unassigned"]
+                                selected_id: "missing"
+                                invalid: true
+                            }
+                            cb_disabled := KitComboBox{
+                                width: Fill
+                                a11y_name: "Disabled owner"
+                                option_ids: ["locked"]
+                                options: ["Locked root"]
+                                selected_id: "locked"
+                                enabled: false
+                            }
+                        }
+                    }
+
+                    KitDivider{}
+
                     // Non-sensitive observable telemetry for automated scenarios (zero plaintext)
                     View{
                         width: Fill height: 20 flow: Right align: Align{y: 0.5} spacing: 14
@@ -284,6 +359,30 @@ script_mod! {
                         sl_preview_status := KitLabelCaption{text: "SlPreviews: 0"}
                         sl_commit_status := KitLabelCaption{text: "SlCommits: 0"}
                         sl_cancel_status := KitLabelCaption{text: "SlCanceled: 0"}
+                    }
+                    View{
+                        width: Fill height: 20 flow: Right align: Align{y: 0.5} spacing: 14
+                        cb_id_status := KitLabelCaption{text: "CbId: u7"}
+                        cb_async_status := KitLabelCaption{text: "CbAsyncState: Idle"}
+                        cb_stale_status := KitLabelCaption{text: "CbStale: 0"}
+                        cb_retry_status := KitLabelCaption{text: "CbRetries: 0"}
+                        cb_clear_status := KitLabelCaption{text: "CbClears: 0"}
+                    }
+
+                    cb_dialog := KitDialog{
+                        title: "Assign modal reviewer"
+                        confirm_text: "Assign"
+                        cancel_text: "Cancel"
+                        card +: {
+                            body +: {
+                                dlg_combo := KitComboBox{
+                                    width: Fill
+                                    a11y_name: "Modal reviewer"
+                                    option_ids: ["r1", "r2"]
+                                    options: ["李明 (Li Ming)", "王芳 (Wang Fang)"]
+                                }
+                            }
+                        }
                     }
 
                     host := KitHost{}
@@ -323,6 +422,14 @@ pub struct App {
     sl_commits: usize,
     #[rust]
     sl_canceled: usize,
+    #[rust]
+    cb_stale: usize,
+    #[rust]
+    cb_retries: usize,
+    #[rust]
+    cb_clears: usize,
+    #[rust]
+    pending_dlg_combo_ime: bool,
 }
 
 impl App {
@@ -431,6 +538,33 @@ impl App {
         self.ui
             .label(cx, ids!(sl_cancel_status))
             .set_text(cx, &format!("SlCanceled: {}", self.sl_canceled));
+
+        let cb_id = self
+            .ui
+            .kit_combo_box(cx, ids!(cb_default))
+            .selected_id()
+            .unwrap_or_else(|| "none".to_owned());
+        let cb_async = self.ui.kit_combo_box(cx, ids!(cb_async));
+        let async_st = match cb_async.load_state() {
+            ComboBoxLoadState::Idle => "Idle",
+            ComboBoxLoadState::Loading { .. } => "Loading",
+            ComboBoxLoadState::Error { .. } => "Error",
+        };
+        self.ui
+            .label(cx, ids!(cb_id_status))
+            .set_text(cx, &format!("CbId: {cb_id}"));
+        self.ui
+            .label(cx, ids!(cb_async_status))
+            .set_text(cx, &format!("CbAsyncState: {async_st}"));
+        self.ui
+            .label(cx, ids!(cb_stale_status))
+            .set_text(cx, &format!("CbStale: {}", self.cb_stale));
+        self.ui
+            .label(cx, ids!(cb_retry_status))
+            .set_text(cx, &format!("CbRetries: {}", self.cb_retries));
+        self.ui
+            .label(cx, ids!(cb_clear_status))
+            .set_text(cx, &format!("CbClears: {}", self.cb_clears));
     }
 
     fn normalize_notes(&mut self, cx: &mut Cx) {
@@ -487,6 +621,13 @@ impl App {
             .kit_radio_group(cx, ids!(rg_default))
             .set_selected_id(cx, "tier-a");
         self.ui.kit_slider(cx, ids!(sl_default)).set_value(cx, 20.0);
+        let cb_def = self.ui.kit_combo_box(cx, ids!(cb_default));
+        cb_def.close(cx);
+        let _ = cb_def.set_selected_id(cx, "u7");
+        let cb_as = self.ui.kit_combo_box(cx, ids!(cb_async));
+        cb_as.close(cx);
+        let _ = cb_as.restore_selected_id(cx, "", None);
+        self.ui.kit_dialog(cx, ids!(cb_dialog)).close(cx);
         self.applying_programmatic = false;
         self.changes = 0;
         self.submits = 0;
@@ -498,6 +639,9 @@ impl App {
         self.sl_previews = 0;
         self.sl_commits = 0;
         self.sl_canceled = 0;
+        self.cb_stale = 0;
+        self.cb_retries = 0;
+        self.cb_clears = 0;
         self.refresh_status(cx);
     }
 
@@ -665,6 +809,103 @@ impl MatchEvent for App {
         if sl_updated {
             self.refresh_status(cx);
         }
+
+        let cb_def = self.ui.kit_combo_box(cx, ids!(cb_default));
+        if cb_def.changed(actions).is_some() || cb_def.cleared(actions).is_some() {
+            if cb_def.cleared(actions).is_some() {
+                self.cb_clears += 1;
+            }
+            self.refresh_status(cx);
+        }
+
+        let cb_async = self.ui.kit_combo_box(cx, ids!(cb_async));
+        if self.ui.button(cx, ids!(cb_race_btn)).clicked(actions) {
+            cb_async.close(cx);
+            let mut ticket_a_opt = None;
+            let mut ticket_b_opt = None;
+            let _ = cx.capture_actions(|cx| {
+                ticket_a_opt = cb_async.query_by_user(cx, "al");
+                ticket_b_opt = cb_async.query_by_user(cx, "Lee");
+            });
+            if let (Some(ticket_a), Some(ticket_b)) = (ticket_a_opt, ticket_b_opt) {
+                let _ = cb_async.apply_async_results(
+                    cx,
+                    &ticket_b,
+                    vec![
+                        SelectOption::new("dir-u7", "Lee (Core)"),
+                        SelectOption::new("dir-u9", "Lee (Ops)"),
+                    ],
+                );
+                if cb_async
+                    .apply_async_results(
+                        cx,
+                        &ticket_a,
+                        vec![SelectOption::new("stale", "Stale Alpha")],
+                    )
+                    .is_err()
+                {
+                    self.cb_stale += 1;
+                }
+                if cb_async
+                    .apply_async_error(cx, &ticket_a, "Stale timeout", true)
+                    .is_err()
+                {
+                    self.cb_stale += 1;
+                }
+            }
+            cb_async.close(cx);
+            self.refresh_status(cx);
+            return;
+        }
+        if self.ui.button(cx, ids!(cb_err_btn)).clicked(actions) {
+            cb_async.close(cx);
+            let mut ticket_opt = None;
+            let _ = cx.capture_actions(|cx| {
+                ticket_opt = cb_async.open(cx);
+            });
+            if let Some(ticket) = ticket_opt {
+                let _ = cb_async.apply_async_error(cx, &ticket, "Directory timeout", true);
+            }
+            self.refresh_status(cx);
+            return;
+        }
+        if self.ui.button(cx, ids!(cb_modal_btn)).clicked(actions) {
+            self.ui.kit_dialog(cx, ids!(cb_dialog)).open(cx);
+            let _ = self.ui.kit_combo_box(cx, ids!(dlg_combo)).open(cx);
+            self.refresh_status(cx);
+            return;
+        }
+        if let Some(retry_ticket) = cb_async.retry_requested(actions) {
+            self.cb_retries += 1;
+            let _ = cb_async.apply_async_results(
+                cx,
+                &retry_ticket,
+                vec![
+                    SelectOption::new("dir-u7", "Lee (Recovered)"),
+                    SelectOption::new("dir-u12", "陈默 (Recovered)"),
+                ],
+            );
+            self.refresh_status(cx);
+            return;
+        }
+        if let Some(ticket) = cb_async.queried(actions) {
+            let _ = cb_async.apply_async_results(
+                cx,
+                &ticket,
+                vec![
+                    SelectOption::new("dir-u7", "Lee (Core)"),
+                    SelectOption::new("dir-u9", "Lee (Ops)"),
+                ],
+            );
+            self.refresh_status(cx);
+            return;
+        }
+        if cb_async.changed(actions).is_some() || cb_async.cleared(actions).is_some() {
+            if cb_async.cleared(actions).is_some() {
+                self.cb_clears += 1;
+            }
+            self.refresh_status(cx);
+        }
     }
 }
 
@@ -697,6 +938,11 @@ impl AppMain for App {
                     self.start_srch_ime_preedit(cx);
                     return;
                 }
+                KeyCode::F6 => {
+                    self.ui.kit_combo_box(cx, ids!(dlg_combo)).focus(cx);
+                    self.pending_dlg_combo_ime = true;
+                    return;
+                }
                 _ => {}
             }
         }
@@ -711,6 +957,22 @@ impl AppMain for App {
         {
             self.pending_srch_ime_preedit = false;
             self.inject_srch_ime_preedit(cx);
+        }
+        if self.pending_dlg_combo_ime && self.ui.kit_combo_box(cx, ids!(dlg_combo)).focused(cx) {
+            self.pending_dlg_combo_ime = false;
+            let preedit = Event::TextInput(TextInputEvent {
+                input: "李".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let acts = cx.capture_actions(|cx| {
+                self.ui.handle_event(cx, &preedit, &mut Scope::empty());
+            });
+            self.handle_actions(cx, &acts);
+            self.refresh_status(cx);
         }
         if matches!(
             event,

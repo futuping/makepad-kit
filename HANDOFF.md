@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | K-001 至 K-012 常驻 + `forms` 特性（K-013 `KitTextArea`、K-014 `KitPasswordInput`、K-015 `KitNumberInput`、K-016 `KitRadioGroup`、K-017 `KitSlider`、K-018 `KitSearchInput`）+ `overlays` 特性（K-021 `KitPopover`、K-022 `KitContextMenu`），每窗一个 `KitHost`，23 个 Web 页面含 20 个组件页（支持 `#slug` 哈希路由与动态 `H2` 目录定位），独立设置样例、`advanced_forms` 与 `advanced_overlays` 消费者，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A4 已验收 → 进入 A5（`forms` 特性协作常驻 `KitHost`：`K-019 KitComboBox`） |
-| 下一次可见成果 | A5 交付分离 `selected_id`、`highlighted_id`、查询文本与 `(instance_epoch, query_seq, query_text)` 结果代次的可编辑下拉框 `KitComboBox`，覆盖同名项稳定键区分、乱序 B 先于 A、按下与释放间行重排防误选、受控拒绝回滚（含禁用历史值）、清空重开会话隔离与模态内 IME 三步 `Esc` |
+| 已有交付 | K-001 至 K-012 常驻 + `forms` 特性（K-013 `KitTextArea`、K-014 `KitPasswordInput`、K-015 `KitNumberInput`、K-016 `KitRadioGroup`、K-017 `KitSlider`、K-018 `KitSearchInput`、K-019 `KitComboBox`）+ `overlays` 特性（K-021 `KitPopover`、K-022 `KitContextMenu`），每窗一个 `KitHost`（含超视口下拉列表可视滚动条滑块），24 个 Web 页面含 21 个组件页（支持 `#slug` 哈希路由与动态 `H2` 目录定位），独立设置样例、`advanced_forms` 与 `advanced_overlays` 消费者，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A5 已验收 → 进入 A6（`forms` 特性：`K-020 KitForm`） |
+| 下一次可见成果 | A6 交付协调字段注册、`dirty`/`touched`、可见错误、按焦点顺序滚入视口并聚焦首个无效字段、单次在途提交防重入锁、失败保留草稿与迟到响应隔离、含禁用历史值的零回声取消回退的 `KitForm` |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 A5 → R2 |
 
@@ -59,9 +59,9 @@
 | A1 | A0 | K-013，首个可选组件，连通门户目录、独立消费和基准 | 已验收（`1423434`，`forms` 特性、`KitTextArea`、`#textarea`、`advanced_forms.py`） |
 | A2 | A1 | K-014、018，密码安全与组合输入检索 | 已验收（`952c5bb`，`KitPasswordInput`、`KitSearchInput`、`#password-input`、`#search-input`、`advanced_forms.py`） |
 | A3 | A1 | K-015、016、017，数值校验、组焦点、连续操作事务 | 已验收（`9b33946`，`KitNumberInput`、`KitRadioGroup`、`KitSlider`、`#number-input`、`#radio-group`、`#slider`、`advanced_forms.py`） |
-| A4 | A1 | K-021、022，通用锚定面板、分层菜单和关窗清理 | 已验收（`overlays` 特性、`KitPopover`、`KitContextMenu`、`#popover`、`#context-menu`、`advanced_overlays.py`） |
-| A5 | A2、A4 | K-019，按稳定键异步选择，测试乱序和失效 | 进行中 |
-| A6 | A3、A5 | K-020，表单草稿、错误定位、单次提交及失败回退 | 待做 |
+| A4 | A1 | K-021、022，通用锚定面板、分层菜单和关窗清理 | 已验收（`15b59e6`，`overlays` 特性、`KitPopover`、`KitContextMenu`、`#popover`、`#context-menu`、`advanced_overlays.py`） |
+| A5 | A2、A4 | K-019，按稳定键异步选择，测试乱序和失效 | 已验收（`forms` 特性、`KitComboBox`、`#combobox`、`advanced_forms.py`） |
+| A6 | A3、A5 | K-020，表单草稿、错误定位、单次提交及失败回退 | 进行中 |
 | A7 | A1 | K-023–026，通知队列、状态展示与减少动效 | 待做 |
 | A8 | A1–A7 | 创建项目样例、Settings 回归、三个开关组合、v0.2 报告 | 待做 |
 | B1 | A8 | K-031、032，统一命令与快捷键录制 | 待做 |
@@ -736,10 +736,10 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · A4（K-021 KitPopover、K-022 KitContextMenu）
+### 最近一批 · A5（K-019 KitComboBox）
 
-- 基于 `9b33946`（A3 `K-015`..`K-017`），新增独立可选特性 `overlays = []`，在 `crates/model/src/overlays.rs` 实现 12 向 `OverlayPlacement`、`OverlayCloseReason`、`PopoverMetrics` / `ContextMenuMetrics`、`ContextMenuEntry` 与支持无限层级子菜单栈、单会话防双击提交及跨目标零串味的 `ContextMenuSession` 纯状态机。
-- 在 `KitHost`（[host.rs](crates/kit/src/components/host.rs)）抽取 `CapturedOpener`、`AnchorTrackState` / `resolve_tracked_anchor_rect`、`place_anchored_overlay`、带 `host_uid` 边界防 `RefCell` 重入的 `ancestors_visible_in_tree`、`lift_sweep_lock_for_area` / `restore_sweep_lock_for_area` 及浮层看门狗 `reconcile_open_popovers`，重构精简 `KitDialog`（`-187` 行重复底层逻辑），并交付 [popover.rs](crates/kit/src/components/popover.rs)（`K-021 KitPopover`）与 [context_menu.rs](crates/kit/src/components/context_menu.rs)（`K-022 KitContextMenu`）。
-- 实测修复两处跨端边界缺陷：① 非模态 `KitPopover` 随外层滚轮滚动移入静止光标下方时，结合 `ScrollLatch` 预置标记与内层 `body` 真实溢出判定放行外层 `Event::Scroll`，直至锚点完全滚出视口触发 `AnchorScrolledOut`；② `KitHost::open_context_menu` 开启时暂存 `opener` 并将 `key_focus` 停泊至 `Area::Empty`（Web `a11y.js` 同步将清空焦点停泊至 `canvas` 并将打开菜单/列表的导航与确认键路由至 `rawKey`），杜绝外部伴随按钮打开菜单后按 `Enter`/`Space` 确认时触发底层按钮二次点击重开。
-- 完成 `--no-default-features`、`forms`、`overlays`、`forms,overlays` 四种特性组合的 Clippy 零警告与 36 项工作区单测、故障注入反向验证、`advanced_overlays.py`（`2×` / `1.25×` 明暗双主题）、全量 `scripts/check-ui`（M0 Button 精确保持 `99.693%` = `132,967 / 133,376` 与 `99.738%` = `237,281 / 237,904`）及 `ego-browser` Web 实测与截图目检。
-- 本地提交于 `main`（未推送远端）。**下一步（A5）**：在 `forms` 特性下（与常驻 `KitHost` 协作，不强依赖 `overlays`）实现 `K-019 KitComboBox`，首先在 `crates/model/src/forms.rs` 编写覆盖第 06 节全部 6 条异步竞态与三步 `Esc` 序列的状态机单测。
+- 基于 `15b59e6`（A4 `K-021`、`K-022`），在 `forms` 特性下（与常驻 `KitHost` 协作且不强依赖 `overlays`）交付可编辑异步单选下拉框 [combo_box.rs](crates/kit/src/components/combo_box.rs)（`K-019 KitComboBox`）及纯状态机 `ComboBoxState`（[forms.rs](crates/model/src/forms.rs)），严格分离 `selected_id`、`highlighted_id`、实时查询草稿与 `(instance_epoch, query_seq, query_text)` 请求代次，并为 `KitHost` 下拉列表补齐超视口可视圆角滚动条滑块。
+- 完整覆盖第 06 节全部 6 条异步与输入法序列：同名 `"Lee"`（`u7`/`u9`）稳定 ID 提交及 `States::SELECTED` vs `States::FOCUSED` 无障碍区分、重复/空 ID 数据集拒收、乱序 `B` 先于 `A` 丢弃迟到结果与错误、按下 `u9` 与释放间异步重排为 `u2` 防误选、受控拒绝与存量禁用项 `restore_selected_id` 零回声回退、错误弹层内可点击 `"Retry"` 重试、清空与关闭重开递增 `instance_epoch` 会话隔离，以及模态框内中文 IME 三步 `Esc`（退组词 → 关列表回编辑器 → 关对话框）。
+- 实测捕获并修复三项关键跨组件边界：① `KitDialog` 与 `KitPopover` 转发子组件动作时改用 `cx.extend_actions(inner_actions)` 替代逐项 `cx.action(act)`，消除模态内子控件 `WidgetAction` 二次装箱丢失；② `KitHost` 仅在真正关闭 `ComboBox` 弹层时调用 `claim_escape`，使首轮 `Esc` 能被内部编辑器用于退出 IME 预编辑；③ Web `a11y.js` 为收起态 `combo_box`/`spin_button` 放行 `ArrowUp`/`ArrowDown` 至 `rawKey`，同时保持非编辑 `KitSelect` 为 `<div role="combobox">`（仅 `editable || Boolean(node.text)` 生成 `<input>`）。
+- 完成四种特性组合（`--no-default-features`、`forms`、`overlays`、`forms,overlays`）Clippy 零警告与 38 项工作区单测、故障注入反向验证、`advanced_forms.py`（`2×` / `1.25×` 明暗双主题）、全量 `scripts/check-ui`（M0 Button 精确保持 `99.693%` = `132,967 / 133,376` 与 `99.738%` = `237,281 / 237,904`）及 `ego-browser` Web `#combobox` + `/settings.html` 实测（`makepadA11ySelfCheck` `PASS`）与截图目检。
+- 本地提交于 `main`（未推送远端）。**下一步（A6）**：在 `forms` 特性下实现 `K-020 KitForm`，首先在 `crates/model/src/forms.rs` 编写字段注册、`dirty`/`touched`、焦点顺序首错定位、单次在途提交锁、失败保留草稿与迟到响应隔离的状态机单测。

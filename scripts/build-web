@@ -715,9 +715,9 @@ def main() -> None:
     a11y_js = a11y_js_path.read_text(encoding="utf-8")
     a11y_js = replace_exact(
         a11y_js,
-        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\"]",
-        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\",\"spin_button\"]",
-        "a11y.js spin_button text input recognition",
+        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\"].includes(this.codec.roleNames[node.role])||this.has(node,\"editable\")",
+        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\",\"spin_button\"].includes(this.codec.roleNames[node.role])||this.has(node,\"editable\")||Boolean(node.text)",
+        "a11y.js spin_button and combobox text input recognition",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -762,7 +762,7 @@ def main() -> None:
         "if(event.key===\"Tab\"||event.isComposing)return;\n"
         "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey;",
         "if(event.key===\"Tab\"||event.isComposing)return;\n"
-        "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey;\n"
+        "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey,roleName=node?this.codec.roleNames[node.role]:\"\";\n"
         "let hasMenu=false,hasListbox=false;\n"
         "for(const[,n]of this.nodes){\n"
         "if(this.has(n,\"hidden\"))continue;\n"
@@ -770,7 +770,7 @@ def main() -> None:
         "if(r===\"menu\")hasMenu=true;\n"
         "else if(r===\"listbox\")hasListbox=true;\n"
         "}\n"
-        "if(hasMenu||(hasListbox&&(!text||[\"ArrowUp\",\"ArrowDown\",\"Enter\",\"Escape\"].includes(event.key)))){\n"
+        "if(hasMenu||(hasListbox&&(!text||[\"ArrowUp\",\"ArrowDown\",\"Enter\",\"Escape\"].includes(event.key)))||((roleName===\"combo_box\"||roleName===\"spin_button\")&&!modifier&&[\"ArrowUp\",\"ArrowDown\"].includes(event.key))){\n"
         "this.rawKey(event,down);\n"
         "return;\n"
         "}",
@@ -837,11 +837,12 @@ def main() -> None:
         "if(!this.enabled)return;\n"
         "const cr=this.app.canvas.getBoundingClientRect();\n"
         "const px=clientX-cr.left,py=clientY-cr.top;\n"
-        "let modalRoot=null,dialogRoot=null;\n"
+        "let modalRoot=null,dialogRoot=null,hasListbox=false;\n"
         "for(const[id,node]of this.nodes){\n"
         "if(this.has(node,\"hidden\"))continue;\n"
         "const role=this.codec.roles[node.role];\n"
-        "if(role===\"listbox\"||role===\"menu\")return;\n"
+        "if(role===\"menu\")return;\n"
+        "if(role===\"listbox\")hasListbox=true;\n"
         "if(this.has(node,\"modal\"))modalRoot=id;\n"
         "else if(role===\"dialog\"&&node.bounds.w>0&&node.bounds.h>0)dialogRoot=id;\n"
         "}\n"
@@ -854,6 +855,7 @@ def main() -> None:
         "let hitId=null;\n"
         "for(const[id,node]of this.nodes){\n"
         "if(!this.isText(node)||this.has(node,\"disabled\")||this.has(node,\"hidden\")||!inModal(id))continue;\n"
+        "if(hasListbox&&!this.has(node,\"expanded\"))continue;\n"
         "const b=node.bounds;\n"
         "if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)hitId=id;\n"
         "}\n"
