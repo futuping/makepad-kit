@@ -59,11 +59,18 @@ def ensure_cargo_makepad() -> None:
 
 
 def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
+    favicon = (
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
+        "%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E"
+        "%3Cpath d='M13.5 9L8.5 23M22.5 9L17.5 23' stroke='%23fafafa' stroke-width='3' stroke-linecap='round'/%3E"
+        "%3C/svg%3E"
+    )
     html = re.sub(
         r"<title>.*?</title>",
         (
             f"<title>{title}</title>\n"
-            f"        <meta name='description' content='{description}'>"
+            f"        <meta name='description' content='{description}'>\n"
+            f"        <link rel='icon' type='image/svg+xml' href=\"{favicon}\">"
         ),
         raw_html,
         count=1,

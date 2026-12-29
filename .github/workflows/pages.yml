@@ -28,6 +28,9 @@ jobs:
 
       - name: Enable Nix store cache
         uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: disabled
+          use-gha-cache: enabled
 
       - name: Cache Cargo sources and pinned cargo-makepad tool
         uses: actions/cache@v6
