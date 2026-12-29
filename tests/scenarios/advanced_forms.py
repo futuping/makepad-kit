@@ -1,5 +1,6 @@
-"""Verify v0.2 `forms` controls (`K-013 KitTextArea`) in the standalone `kit-only`
-consumer across Light/Dark themes and 200% / 125% DPI scales.
+"""Verify v0.2 `forms` controls (`K-013 KitTextArea`, `K-014 KitPasswordInput`,
+`K-018 KitSearchInput`) in the standalone `kit-only` consumer across Light/Dark themes
+and 200% / 125% DPI scales.
 """
 
 from io import BytesIO
@@ -22,15 +23,24 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
 APP = TARGET / "debug/examples/advanced_forms"
 REMOTE = Path(os.environ.get("MAKEPAD_REMOTE_BIN", TARGET / "tools/bin/makepad-remote"))
 
-EXPECTED_TAB_STOPS = {
-    "Reset",
-    "Toggle theme",
-    "Release notes",
-    "Normalize",
-    "IME preedit",
-    "Shortcut submit",
-    "Invalid mitigation",
-    "Read-only policy",
+EXPECTED_TAB_STOP_PATHS = {
+    "reset_btn",
+    "toggle_theme",
+    "ta_default",
+    "normalize_btn",
+    "ime_btn",
+    "shortcut_sw",
+    "ta_invalid",
+    "ta_readonly",
+    "pw_default.input",
+    "pw_default.show_btn",
+    "pw_emoji_sel_btn",
+    "pw_invalid.input",
+    "pw_invalid.show_btn",
+    "srch_default.input",
+    "srch_ime_btn",
+    "srch_invalid.input",
+    "srch_invalid.clear_btn",
 }
 
 
@@ -66,8 +76,8 @@ def has_state(node, state):
 
 def check_pixels_and_semantics(image_path, nodes, scale, theme):
     img = srgb(image_path)
-    expected_w = round(780 * scale)
-    expected_h = round(640 * scale)
+    expected_w = round(840 * scale)
+    expected_h = round(720 * scale)
     if img.size != (expected_w, expected_h):
         raise AssertionError(f"{theme}@{scale}: expected {expected_w}x{expected_h}, got {img.size}")
     pixels = img.load()
@@ -134,6 +144,62 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
     if not has_state(ta_dis, "disabled") or has_state(ta_dis, "editable"):
         raise AssertionError(f"ta_disabled expected disabled & !editable: {ta_dis}")
 
+    def union_bounds(*boxes):
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        x1 = max(b[0] + b[2] for b in boxes)
+        y1 = max(b[1] + b[3] for b in boxes)
+        return [x0, y0, x1 - x0, y1 - y0]
+
+    # K-014 PasswordInput semantics, bullets-only privacy, and invalid ring
+    pw_def = by_suffix("pw_default.input")
+    if pw_def["role"] != "password_field" or not has_state(pw_def, "protected"):
+        raise AssertionError(f"pw_default.input expected password_field+protected: {pw_def}")
+    pw_show = by_suffix("pw_default.show_btn")
+    if pw_show["role"] != "button" or pw_show["name"] != "Show password":
+        raise AssertionError(f"pw_default.show_btn expected 'Show password': {pw_show}")
+    pw_def_outer = union_bounds(pw_def["bounds"], pw_show["bounds"])
+    if has_ink(pw_def_outer, min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: pw_default chrome/icon not visible")
+
+    pw_inv = by_suffix("pw_invalid.input")
+    pw_inv_show = by_suffix("pw_invalid.show_btn")
+    pw_inv_outer = union_bounds(pw_inv["bounds"], pw_inv_show["bounds"])
+    if not has_state(pw_inv, "invalid") or not has_state(pw_inv, "protected"):
+        raise AssertionError(f"pw_invalid.input missing invalid+protected: {pw_inv}")
+    if "sample_err" in pw_inv.get("value", "") or not all(
+        c == "•" for c in pw_inv.get("value", "")
+    ):
+        raise AssertionError(f"pw_invalid leaked plaintext in semantics: {pw_inv}")
+    if has_red_dominant_ink(pw_inv_outer) < 18:
+        raise AssertionError(f"{theme}@{scale}: pw_invalid destructive border/ring not visible")
+
+    pw_dis = by_suffix("pw_disabled.input")
+    if not has_state(pw_dis, "disabled") or "revoked_01" in pw_dis.get("value", ""):
+        raise AssertionError(f"pw_disabled leaked plaintext or missing disabled: {pw_dis}")
+
+    # K-018 SearchInput semantics, decorative leading icon, and invalid ring
+    srch_def = by_suffix("srch_default.input")
+    if srch_def["role"] != "search_field" or srch_def["name"] != "Member search":
+        raise AssertionError(f"srch_default.input expected search_field: {srch_def}")
+    sx, sy, sw, sh = srch_def["bounds"]
+    srch_def_outer = [sx - 28.0, sy, sw + 34.0, sh]
+    if has_ink(srch_def_outer, min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: srch_default chrome/search icon not visible")
+
+    srch_inv = by_suffix("srch_invalid.input")
+    srch_inv_clear = by_suffix("srch_invalid.clear_btn")
+    ix, iy, iw, ih = union_bounds(srch_inv["bounds"], srch_inv_clear["bounds"])
+    srch_inv_outer = [ix - 28.0, iy, iw + 32.0, ih]
+    if srch_inv["role"] != "search_field" or not has_state(srch_inv, "invalid"):
+        raise AssertionError(f"srch_invalid.input missing search_field/invalid: {srch_inv}")
+    if has_red_dominant_ink(srch_inv_outer) < 18:
+        raise AssertionError(f"{theme}@{scale}: srch_invalid destructive border/ring not visible")
+
+    srch_dis = by_suffix("srch_disabled.input")
+    if not has_state(srch_dis, "disabled"):
+        raise AssertionError(f"srch_disabled.input missing disabled: {srch_dis}")
+
 
 def run_scale(scale):
     for binary in (APP, REMOTE):
@@ -148,7 +214,7 @@ def run_scale(scale):
 
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [APP, "--remote", "--virtual-clock", "--window", f"780x640@{scale}", "--seed", "1"],
+            [APP, "--remote", "--virtual-clock", "--window", f"840x720@{scale}", "--seed", "1"],
             env=dict(
                 os.environ,
                 MAKEPAD_HIDE_WINDOWS="1",
@@ -221,11 +287,25 @@ def run_scale(scale):
                 remote("step", "frames=8", "wait_loads=1")
                 settle()
 
-            def focused_name():
+            def focused_node():
                 focused = [n for n in nodes() if has_state(n, "focused")]
                 if len(focused) > 1 or any(has_state(n, "disabled") for n in focused):
                     raise AssertionError(f"Invalid focus state: {focused}")
-                return focused[0]["name"] if focused else None
+                return focused[0] if focused else None
+
+            def focused_name():
+                fn = focused_node()
+                return fn["name"] if fn else None
+
+            def focused_suffix():
+                fn = focused_node()
+                if not fn:
+                    return None
+                path = fn.get("path", "")
+                for cand in EXPECTED_TAB_STOP_PATHS:
+                    if path == cand or path.endswith(f".{cand}"):
+                        return cand
+                return path
 
             deadline = time.monotonic() + 30
             while True:
@@ -315,28 +395,115 @@ def run_scale(scale):
             if focused_name() == "Disabled notes":
                 raise AssertionError("Clicking disabled KitTextArea must not grant focus")
 
+            # 6. K-014 KitPasswordInput: CJK + space + ZWJ Emoji masked privacy, reveal toggle
+            #    preserving exact UTF-8 selection & focus, and automatic re-mask on blur.
+            click_node(by_suffix("pw_default.input"))
+            type_text("示 例👩‍💻01")
+            pw_val = by_suffix("pw_default.input").get("value", "")
+            if "示" in pw_val or "01" in pw_val or pw_val != "••••••":
+                raise AssertionError(f"Masked password leaked or wrong bullet count: {pw_val!r}")
+            if by_suffix("pw_summary_status")["name"] != "PwSummary: ••••••••":
+                raise AssertionError(f"Unexpected PwSummary: {by_suffix('pw_summary_status')}")
+
+            press("F4")
+            if by_suffix("pw_sel_status")["name"] != "PwSelLen: 3":
+                raise AssertionError(f"Expected ZWJ Emoji PwSelLen: 3, got {by_suffix('pw_sel_status')}")
+
+            click_node(by_suffix("pw_default.show_btn"))
+            if by_suffix("pw_mode_status")["name"] != "PwMode: Revealed":
+                raise AssertionError(f"Show password did not reveal: {by_suffix('pw_mode_status')}")
+            if by_suffix("pw_sel_status")["name"] != "PwSelLen: 3":
+                raise AssertionError(f"Revealing password lost Emoji selection: {by_suffix('pw_sel_status')}")
+            if focused_name() != "API secret":
+                raise AssertionError(f"Pointer reveal toggle lost input focus: {focused_name()}")
+            if by_suffix("pw_default.hide_btn")["name"] != "Hide password":
+                raise AssertionError("Expected Hide password button while revealed")
+
+            # Moving focus to Member search automatically re-masks (`mask_on_blur: true`)!
+            click_node(by_suffix("srch_default.input"))
+            if by_suffix("pw_mode_status")["name"] != "PwMode: Masked":
+                raise AssertionError(f"Blur did not re-mask password: {by_suffix('pw_mode_status')}")
+            if by_suffix("pw_default.input").get("value") != "••••••":
+                raise AssertionError("Password input failed to re-mask semantic value on blur")
+
+            # 7. K-018 KitSearchInput: IME preedit suppresses Query, candidate Enter emits 1 Query
+            #    without submitting, Clear bumps epoch & keeps focus, empty Escape emits 0 extras.
+            click_button("Search IME")
+            if focused_name() != "Member search":
+                raise AssertionError(f"Search IME did not focus srch_default: {focused_name()}")
+            if by_suffix("srch_draft_status")["name"] != "SrchDrafts: 1":
+                raise AssertionError(f"Expected SrchDrafts: 1, got {by_suffix('srch_draft_status')}")
+            if by_suffix("srch_query_status")["name"] != "SrchQueries: 0":
+                raise AssertionError(
+                    f"IME preedit must suppress Query: {by_suffix('srch_query_status')}"
+                )
+
+            press("ReturnKey")
+            if by_suffix("srch_query_status")["name"] != "SrchQueries: 1":
+                raise AssertionError(
+                    f"IME ReturnKey must emit 1 Query: {by_suffix('srch_query_status')}"
+                )
+            if by_suffix("srch_epoch_status")["name"] != "SrchEpoch: 1":
+                raise AssertionError(f"Expected SrchEpoch: 1, got {by_suffix('srch_epoch_status')}")
+            if by_suffix("srch_submit_status")["name"] != "SrchSubmits: 0":
+                raise AssertionError(
+                    f"IME ReturnKey must not submit SearchInput: {by_suffix('srch_submit_status')}"
+                )
+
+            click_node(by_suffix("srch_default.clear_btn"))
+            if by_suffix("srch_default.input").get("value", "") != "":
+                raise AssertionError(f"Clear button did not empty search: {by_suffix('srch_default.input')}")
+            if by_suffix("srch_clear_status")["name"] != "SrchClears: 1":
+                raise AssertionError(f"Expected SrchClears: 1, got {by_suffix('srch_clear_status')}")
+            if by_suffix("srch_epoch_status")["name"] != "SrchEpoch: 2":
+                raise AssertionError(f"Clear must bump SrchEpoch to 2: {by_suffix('srch_epoch_status')}")
+            if focused_name() != "Member search":
+                raise AssertionError(f"Clear button lost search focus: {focused_name()}")
+
+            # Immediate typing without re-clicking works and bumps epoch to 3.
+            type_text("Lee")
+            if by_suffix("srch_default.input").get("value") != "Lee":
+                raise AssertionError(f"Immediate typing after clear failed: {by_suffix('srch_default.input')}")
+            if by_suffix("srch_epoch_status")["name"] != "SrchEpoch: 3":
+                raise AssertionError(f"Expected SrchEpoch: 3, got {by_suffix('srch_epoch_status')}")
+
+            # Standalone Escape clears once (epoch -> 4), second Escape while empty is a no-op.
+            press("Escape")
+            if (
+                by_suffix("srch_default.input").get("value", "") != ""
+                or by_suffix("srch_clear_status")["name"] != "SrchClears: 2"
+                or by_suffix("srch_epoch_status")["name"] != "SrchEpoch: 4"
+            ):
+                raise AssertionError("Standalone Escape failed to clear search once")
+            press("Escape")
+            if (
+                by_suffix("srch_clear_status")["name"] != "SrchClears: 2"
+                or by_suffix("srch_epoch_status")["name"] != "SrchEpoch: 4"
+            ):
+                raise AssertionError("Empty Escape emitted duplicate Clear action")
+
             click_button("Reset")
             for reverse in (False, True):
                 seen = set()
                 order = []
-                for _ in range(len(EXPECTED_TAB_STOPS) + 2):
+                for _ in range(len(EXPECTED_TAB_STOP_PATHS) + 3):
                     press("Tab", shift=reverse)
-                    cur = focused_name()
+                    cur = focused_suffix()
                     if cur is None:
                         raise AssertionError(f"Tab lost focus after {order}")
                     if cur in seen:
                         raise AssertionError(f"Tab repeated {cur}: {order}")
                     seen.add(cur)
                     order.append(cur)
-                    if cur == "Reset":
+                    if cur == "reset_btn":
                         break
-                if seen != EXPECTED_TAB_STOPS:
+                if seen != EXPECTED_TAB_STOP_PATHS:
                     raise AssertionError(
-                        f"Unexpected Tab stops (diff={seen ^ EXPECTED_TAB_STOPS}): {order}"
+                        f"Unexpected Tab stops (diff={seen ^ EXPECTED_TAB_STOP_PATHS}): {order}"
                     )
                 if not reverse:
                     forward = order
-                elif order != list(reversed(forward[:-1])) + ["Reset"]:
+                elif order != list(reversed(forward[:-1])) + ["reset_btn"]:
                     raise AssertionError(f"Shift+Tab did not reverse forward order: {order}")
         finally:
             try:
@@ -353,9 +520,17 @@ def run_scale(scale):
         for line in log.read_text(errors="replace").splitlines()
     ):
         raise AssertionError(f"Makepad logged a runtime or shader error in {log}")
+    for artifact_file in (output / "light.json", output / "dark.json", log):
+        txt = artifact_file.read_text(errors="replace")
+        for forbidden in ("示 例", "sample_err", "revoked_01"):
+            if forbidden in txt:
+                raise AssertionError(
+                    f"Plaintext password sample {forbidden!r} leaked into {artifact_file}"
+                )
+
     print(
-        f"PASS ({scale}x): KitTextArea (IME Enter guard, plain newline, Cmd/Ctrl+Enter submit, "
-        "echo-free sync+undo, read-only, disabled Tab skip)"
+        f"PASS ({scale}x): KitTextArea + KitPasswordInput + KitSearchInput (IME guards, "
+        "privacy redaction, selection-preserving reveal + blur re-mask, epoch invalidation, Tab ring)"
     )
     return output
 

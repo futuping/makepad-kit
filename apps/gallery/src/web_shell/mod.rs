@@ -163,6 +163,8 @@ script_mod! {
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
+                            nav_password_input := SidebarItem{ text: "Password Input" }
+                            nav_search_input := SidebarItem{ text: "Search Input" }
                             nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
                             nav_select := SidebarItem{ text: "Select" }
@@ -249,6 +251,8 @@ script_mod! {
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
+                            page_password_input := PasswordInputPage{ visible: false }
+                            page_search_input := SearchInputPage{ visible: false }
                             page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
                             page_select := SelectPage{ visible: false }
@@ -503,11 +507,28 @@ pub struct PortalState {
     last_event: String,
     select_reversed: bool,
     search_matches: Vec<PageId>,
+    #[cfg(feature = "forms")]
     ta_hero_submits: usize,
+    #[cfg(feature = "forms")]
     ta_ime_changes: usize,
+    #[cfg(feature = "forms")]
     ta_ime_submits: usize,
+    #[cfg(feature = "forms")]
     ta_ime_echoes: usize,
+    #[cfg(feature = "forms")]
     applying_ta_programmatic: bool,
+    #[cfg(feature = "forms")]
+    pw_hero_toggles: usize,
+    #[cfg(feature = "forms")]
+    srch_ime_drafts: usize,
+    #[cfg(feature = "forms")]
+    srch_ime_queries: usize,
+    #[cfg(feature = "forms")]
+    srch_ime_clears: usize,
+    #[cfg(feature = "forms")]
+    srch_ime_ignored_stale: usize,
+    #[cfg(feature = "forms")]
+    pending_srch_ime_sim: Option<bool>,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -592,9 +613,14 @@ impl PortalState {
         }
         #[cfg(not(feature = "forms"))]
         {
-            ui.web_nav_button(cx, ids!(nav_textarea))
-                .set_visible(cx, false);
-            ui.view(cx, ids!(page_textarea)).set_visible(cx, false);
+            for (nav_id, page_id) in [
+                (ids!(nav_password_input), ids!(page_password_input)),
+                (ids!(nav_search_input), ids!(page_search_input)),
+                (ids!(nav_textarea), ids!(page_textarea)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
         }
 
         let comp_count = PageId::component_count();
@@ -718,6 +744,13 @@ impl PortalState {
         target: PageId,
         push_browser_url: bool,
     ) {
+        #[cfg(feature = "forms")]
+        {
+            ui.kit_password_input(cx, ids!(pw_hero))
+                .set_revealed(cx, false);
+            ui.kit_password_input(cx, ids!(pw_reveal_sel))
+                .set_revealed(cx, false);
+        }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
         self.active_toc = 0;
@@ -969,6 +1002,45 @@ impl PortalState {
                 && !ke.is_repeat
             {
                 self.open_command_search(cx, ui);
+            }
+        }
+        #[cfg(feature = "forms")]
+        if let Some(is_preedit) = self.pending_srch_ime_sim {
+            let srch_ime = ui.kit_search_input(cx, ids!(srch_ime));
+            if srch_ime.focused(cx) {
+                self.pending_srch_ime_sim = None;
+                let ev = Event::TextInput(TextInputEvent {
+                    input: if is_preedit {
+                        "项目".to_owned()
+                    } else {
+                        "项目组".to_owned()
+                    },
+                    replace_last: is_preedit,
+                    was_paste: false,
+                    composition: None,
+                    full_state_sync: None,
+                    replace_range: None,
+                });
+                let sim_actions = cx.capture_actions(|cx| {
+                    ui.widget(cx, ids!(srch_ime))
+                        .handle_event(cx, &ev, &mut Scope::empty());
+                });
+                if srch_ime.draft_changed(&sim_actions).is_some() {
+                    self.srch_ime_drafts += 1;
+                }
+                if srch_ime.queried(&sim_actions).is_some() {
+                    self.srch_ime_queries += 1;
+                }
+                self.update_srch_ime_status(cx, ui);
+                if is_preedit {
+                    self.record_event(cx, ui, "Simulated IME preedit (Query suppressed)");
+                } else {
+                    self.record_event(
+                        cx,
+                        ui,
+                        format!("Committed IME query epoch#{}", srch_ime.query_epoch()),
+                    );
+                }
             }
         }
     }
@@ -1350,7 +1422,203 @@ impl PortalState {
             );
             return true;
         }
+
+        // K-014 PasswordInput demos (strictly redacted summaries; never log plaintext)
+        let pw_hero = ui.kit_password_input(cx, ids!(pw_hero));
+        if ui.button(cx, ids!(pw_seed_btn)).clicked(actions) {
+            pw_hero.set_text_reset(cx, "synthetic_sample_01");
+            self.update_pw_hero_status(cx, ui);
+            self.record_event(cx, ui, "Seeded masked synthetic password sample");
+            return true;
+        }
+        if pw_hero.changed(actions).is_some() {
+            self.update_pw_hero_status(cx, ui);
+            return true;
+        }
+        if let Some(revealed) = pw_hero.visibility_changed(actions) {
+            self.pw_hero_toggles += 1;
+            self.update_pw_hero_status(cx, ui);
+            self.record_event(
+                cx,
+                ui,
+                if revealed {
+                    "Password visibility -> Revealed"
+                } else {
+                    "Password visibility -> Masked"
+                },
+            );
+            return true;
+        }
+
+        let pw_sel = ui.kit_password_input(cx, ids!(pw_reveal_sel));
+        if ui.button(cx, ids!(pw_select_emoji_btn)).clicked(actions) {
+            let txt = ui.widget(cx, ids!(pw_reveal_sel)).text();
+            if let Some(start) = txt.find("👩‍💻") {
+                let end = start + "👩‍💻".len();
+                pw_sel.focus(cx);
+                pw_sel.set_selection(
+                    cx,
+                    makepad_kit::makepad_widgets::makepad_draw::text::selection::Selection {
+                        anchor:
+                            makepad_kit::makepad_widgets::makepad_draw::text::selection::Cursor {
+                                index: start,
+                                prefer_next_row: false,
+                            },
+                        cursor:
+                            makepad_kit::makepad_widgets::makepad_draw::text::selection::Cursor {
+                                index: end,
+                                prefer_next_row: false,
+                            },
+                    },
+                );
+            }
+            self.update_pw_sel_status(cx, ui);
+            self.record_event(cx, ui, "Selected ZWJ Emoji span in PasswordInput");
+            return true;
+        }
+        if ui.button(cx, ids!(pw_reset_btn)).clicked(actions) {
+            pw_sel.set_text_reset(cx, "示例 口令👩‍💻01");
+            self.update_pw_sel_status(cx, ui);
+            self.record_event(cx, ui, "Reset PasswordInput specimen (Masked)");
+            return true;
+        }
+        if pw_sel.changed(actions).is_some() || pw_sel.visibility_changed(actions).is_some() {
+            self.update_pw_sel_status(cx, ui);
+            return true;
+        }
+
+        // K-018 SearchInput demos
+        let srch_hero = ui.kit_search_input(cx, ids!(srch_hero));
+        if let Some((epoch, query)) = srch_hero.queried(actions) {
+            self.update_srch_hero_matches(cx, ui, epoch, &query);
+            self.record_event(cx, ui, format!("SearchInput Query epoch#{epoch}"));
+            return true;
+        }
+        if let Some(epoch) = srch_hero.cleared(actions) {
+            self.update_srch_hero_matches(cx, ui, epoch, "");
+            self.record_event(cx, ui, format!("SearchInput Cleared epoch#{epoch}"));
+            return true;
+        }
+
+        let srch_ime = ui.kit_search_input(cx, ids!(srch_ime));
+        if ui.button(cx, ids!(srch_preedit_btn)).clicked(actions) {
+            srch_ime.focus(cx);
+            self.pending_srch_ime_sim = Some(true);
+            return true;
+        }
+        if ui.button(cx, ids!(srch_commit_btn)).clicked(actions) {
+            srch_ime.focus(cx);
+            self.pending_srch_ime_sim = Some(false);
+            return true;
+        }
+        if ui.button(cx, ids!(srch_stale_btn)).clicked(actions) {
+            let stale_epoch = srch_ime.query_epoch().saturating_sub(1);
+            if stale_epoch < srch_ime.query_epoch() || srch_ime.query_epoch() == 0 {
+                self.srch_ime_ignored_stale += 1;
+            }
+            self.update_srch_ime_status(cx, ui);
+            self.record_event(cx, ui, "Ignored stale async search response");
+            return true;
+        }
+        let mut srch_ime_touched = false;
+        if srch_ime.draft_changed(actions).is_some() {
+            self.srch_ime_drafts += 1;
+            srch_ime_touched = true;
+        }
+        if srch_ime.queried(actions).is_some() {
+            self.srch_ime_queries += 1;
+            srch_ime_touched = true;
+        }
+        if srch_ime.cleared(actions).is_some() {
+            self.srch_ime_clears += 1;
+            srch_ime_touched = true;
+        }
+        if srch_ime_touched {
+            self.update_srch_ime_status(cx, ui);
+            return true;
+        }
         false
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_pw_hero_status(&self, cx: &mut Cx, ui: &WidgetRef) {
+        let pw = ui.kit_password_input(cx, ids!(pw_hero));
+        let mode = if pw.is_revealed() {
+            "Revealed"
+        } else {
+            "Masked"
+        };
+        ui.label(cx, ids!(pw_hero_status)).set_text(
+            cx,
+            &format!(
+                "password-input/default · Summary: {} · {mode} · Toggles: {}",
+                pw.redacted_summary(),
+                self.pw_hero_toggles
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_pw_sel_status(&self, cx: &mut Cx, ui: &WidgetRef) {
+        let pw = ui.kit_password_input(cx, ids!(pw_reveal_sel));
+        let mode = if pw.is_revealed() {
+            "Revealed"
+        } else {
+            "Masked"
+        };
+        let sel_chars = pw.selected_text().chars().count();
+        ui.label(cx, ids!(pw_sel_status)).set_text(
+            cx,
+            &format!(
+                "Summary: {} · {mode} · SelectedChars: {sel_chars}",
+                pw.redacted_summary()
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_srch_hero_matches(&self, cx: &mut Cx, ui: &WidgetRef, epoch: u64, query: &str) {
+        const MEMBERS: &[&str] = &[
+            "Lee (u7 · Core)",
+            "Lee (u9 · Security)",
+            "陈默 (u12 · Infra)",
+            "Priya Nair (u15 · Design)",
+        ];
+        let q = query.trim().to_lowercase();
+        let hits: Vec<&str> = MEMBERS
+            .iter()
+            .copied()
+            .filter(|m| q.is_empty() || m.to_lowercase().contains(&q))
+            .collect();
+        let list_str = if hits.is_empty() {
+            "Matches (0): No members matched.".to_owned()
+        } else {
+            format!("Matches ({}): {}", hits.len(), hits.join(" · "))
+        };
+        ui.label(cx, ids!(srch_hero_matches))
+            .set_text(cx, &list_str);
+        ui.label(cx, ids!(srch_hero_status)).set_text(
+            cx,
+            &format!(
+                "search-input/default · Epoch: {epoch} · ActiveQuery: {:?}",
+                query.trim()
+            ),
+        );
+    }
+
+    #[cfg(feature = "forms")]
+    fn update_srch_ime_status(&self, cx: &mut Cx, ui: &WidgetRef) {
+        let epoch = ui.kit_search_input(cx, ids!(srch_ime)).query_epoch();
+        ui.label(cx, ids!(srch_ime_status)).set_text(
+            cx,
+            &format!(
+                "Drafts: {} · Queries: {} · Clears: {} · Epoch: {epoch} · IgnoredStale: {}",
+                self.srch_ime_drafts,
+                self.srch_ime_queries,
+                self.srch_ime_clears,
+                self.srch_ime_ignored_stale
+            ),
+        );
     }
 
     fn handle_settings_block_actions(&mut self, cx: &mut Cx, ui: &WidgetRef, actions: &Actions) {
@@ -1582,10 +1850,23 @@ mod tests {
         assert_eq!(PageId::from_slug("check-box"), Some(PageId::Checkbox));
         #[cfg(feature = "forms")]
         {
+            assert_eq!(
+                PageId::from_slug("password-input"),
+                Some(PageId::PasswordInput)
+            );
+            assert_eq!(
+                PageId::PasswordInput.meta().default_case_id,
+                "password-input/default"
+            );
+            assert_eq!(PageId::from_slug("search-input"), Some(PageId::SearchInput));
+            assert_eq!(
+                PageId::SearchInput.meta().default_case_id,
+                "search-input/default"
+            );
             assert_eq!(PageId::from_slug("text-area"), Some(PageId::Textarea));
             assert_eq!(PageId::Textarea.meta().default_case_id, "text-area/default");
             assert_eq!(PageId::Textarea.meta().feature, Some("forms"));
-            assert!(PageId::component_count() >= 13);
+            assert!(PageId::component_count() >= 15);
         }
     }
 

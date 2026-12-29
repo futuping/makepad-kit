@@ -866,6 +866,8 @@ def main() -> None:
         "makepad_kit/resources/icons/chevron-down.svg",
         "makepad_kit/resources/icons/chevron-right.svg",
         "makepad_kit/resources/icons/copy.svg",
+        "makepad_kit/resources/icons/eye.svg",
+        "makepad_kit/resources/icons/eye-off.svg",
         "makepad_kit/resources/icons/info.svg",
         "makepad_kit/resources/icons/plus.svg",
         "makepad_kit/resources/icons/search.svg",

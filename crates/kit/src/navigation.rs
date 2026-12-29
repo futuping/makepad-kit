@@ -80,6 +80,12 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
             {
                 item.borrow::<crate::components::text_area::KitTextArea>()
                     .is_some()
+                    || item
+                        .borrow::<crate::components::password_input::KitPasswordInput>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::search_input::KitSearchInput>()
+                        .is_some()
             }
             #[cfg(not(feature = "forms"))]
             {
@@ -142,6 +148,14 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "forms")]
     if let Some(area) = item.borrow::<crate::components::text_area::KitTextArea>() {
         return (!area.enabled()).then(|| area.area());
+    }
+    #[cfg(feature = "forms")]
+    if let Some(pw) = item.borrow::<crate::components::password_input::KitPasswordInput>() {
+        return (!pw.enabled()).then(|| pw.input().area());
+    }
+    #[cfg(feature = "forms")]
+    if let Some(srch) = item.borrow::<crate::components::search_input::KitSearchInput>() {
+        return (!srch.enabled()).then(|| srch.input().area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

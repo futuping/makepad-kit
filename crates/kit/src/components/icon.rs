@@ -24,6 +24,8 @@ script_mod! {
         close: crate_resource("self:resources/icons/x.svg")
         copy: crate_resource("self:resources/icons/copy.svg")
         info: crate_resource("self:resources/icons/info.svg")
+        eye: crate_resource("self:resources/icons/eye.svg")
+        eye_off: crate_resource("self:resources/icons/eye-off.svg")
     }
 
     mod.kit.DrawIconSlotBase = #(DrawIconSlot::script_component(vm))

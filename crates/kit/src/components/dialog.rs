@@ -754,6 +754,12 @@ impl KitDialog {
                 return true;
             }
         }
+        #[cfg(feature = "forms")]
+        if let Some(ta) = subtree.borrow::<crate::components::text_area::KitTextArea>() {
+            if ta.focused(cx) && ta.is_composing() {
+                return true;
+            }
+        }
         let mut found = false;
         subtree.children(&mut |_, child| {
             if !found && Self::has_composing_input_in(cx, &child) {

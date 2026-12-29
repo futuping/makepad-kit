@@ -1,6 +1,6 @@
 # Makepad Kit · 平台与上游兼容矩阵
 
-本文档记录 `makepad-kit` 常驻组件（`K-001`..`K-012`、每窗浮层宿主 `KitHost`、端到端 `settings` 样例）及可选组件特性（`forms`：`K-013 KitTextArea` 等）的上游版本锁定、资源许可、默认/边界案例覆盖以及**分平台实测与待验证边界**。
+本文档记录 `makepad-kit` 常驻组件（`K-001`..`K-012`、每窗浮层宿主 `KitHost`、端到端 `settings` 样例）及可选组件特性（`forms`：`K-013 KitTextArea`、`K-014 KitPasswordInput`、`K-018 KitSearchInput` 等）的上游版本锁定、资源许可、默认/边界案例覆盖以及**分平台实测与待验证边界**。
 
 > **证据原则**：仅将已在本机实际执行并取得日志、语义树或像素证据的项目标为**通过**；未在对应操作系统图形会话或辅助技术硬件上实测的项目一律如实标为**待验证**，绝不将跨平台配置声明或上游理论支持混报为已通过。技术验证结论不等同于用户最终验收。
 
@@ -15,7 +15,7 @@
 | **Rust 与 Wasm 工具链** | `rustc 1.101.0 (4fe83d837 2026-12-22)` · `cargo 1.101.0` · `binaryen 133 (wasm-opt)` | 由仓库 `flake.nix` + `flake.lock`（`oxalica/rust-overlay` + `pkgs.binaryen`）提供，含 `clippy`、`rustfmt`、`rust-src` 与单线程 WebAssembly 体积优化 |
 | **视觉与场景脚本运行时** | `Python 3.14.11` + `Pillow`（含 `ImageCms` ICC→sRGB 色彩转换） | 由仓库 Nix devShell 提供，执行离线视觉基准锁定测试与多倍率原生窗口自动化 |
 | **纯模型层安全边界** | `makepad-kit-model`（`#![forbid(unsafe_code)]`） | 纯 Rust 度量、变体枚举与 `SelectOption` 规则，零 GUI / I/O / 计时器依赖 |
-| **代码与内置资源许可** | 原创代码 `MIT OR Apache-2.0`；`Geist`（`KitText`）`SIL OFL 1.1`；10 个 `Lucide` 图标 `ISC`；`shadcn/ui Base` 视觉参考 `MIT` | 许可证全文随仓保存在 `LICENSE-MIT`、`LICENSE-APACHE`、`crates/kit/resources/fonts/OFL.txt`、`crates/kit/resources/icons/LICENSE-lucide` 与 `tests/visual/LICENSE-shadcn` |
+| **代码与内置资源许可** | 原创代码 `MIT OR Apache-2.0`；`Geist`（`KitText`）`SIL OFL 1.1`；12 个 `Lucide` 图标 `ISC`；`shadcn/ui Base` 视觉参考 `MIT` | 许可证全文随仓保存在 `LICENSE-MIT`、`LICENSE-APACHE`、`crates/kit/resources/fonts/OFL.txt`、`crates/kit/resources/icons/LICENSE-lucide` 与 `tests/visual/LICENSE-shadcn` |
 
 ---
 
@@ -53,6 +53,8 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 | **K-011** | **Tooltip** | `KitTooltip`（`KitTooltipSide.{Top, Bottom, Left, Right}`） | `tooltip/default` | 贴边翻转、延迟居中、焦点触发与卸载 | `tooltip_flips_at_edges_shows_on_hover_or_focus_and_hides_when_anchor_disappears`、`long_tooltip_wraps_within_max_width_and_pointer_click_does_not_stick_focus_tooltip` | `foundation.py`、`overlays.py`、`settings.py` |
 | **K-012** | **Dialog** | `KitDialog` | `dialog/default` | 模态焦点环、危险操作、嵌套菜单、按层取消 | `dialog_traps_focus_unwinds_select_menu_before_dialog_on_escape_and_blocks_click_through`、`dialog_with_field_and_stacked_modals_focuses_real_nav_stop_and_unwinds_one_level_per_escape` | `overlays.py`、`settings.py`（模态内鼠标点选 `KitSelect`、双层 `Esc`、`Keep editing`、`×`、遮罩点击均绝不篡改已提交业务值） |
 | **K-013** | **TextArea** (`forms`) | `KitTextArea` | `text-area/default` | 多行软折行、拼音组词回车不提交/不插换行、普通回车换行、`Cmd/Ctrl+Enter` 单次提交防连发、末尾空行与纵向越界自动滚动、外部差量回写与主题重载保选区/撤销 | `textarea_enter_respects_ime_newline_shortcut_repeat_and_readonly`、`text_area_ime_newline_shortcut_multiline_drag_autoscroll_and_theme_reload` | `advanced_forms.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#textarea` 真实浏览器交互） |
+| **K-014** | **PasswordInput** (`forms`) | `KitPasswordInput` | `password-input/default` | 默认字素簇掩码、具名显隐切换（`Show password` / `Hide password`）保留中英空格与多码点 ZWJ Emoji 选区及输入框焦点、双击遮罩防泄露内部分词、失焦/隐藏自动重掩码、日志/事件/语义/截图零明文泄露 | `password_and_search_metrics_and_ime_tracker_invariants`、`password_input_preserves_selection_and_focus_without_leaking_and_search_input_gates_ime` | `advanced_forms.py`（含产物文件零明文断言 + Web `#password-input` 真实交互） |
+| **K-018** | **SearchInput** (`forms`) | `KitSearchInput` | `search-input/default` | `Role::SearchField` + 装饰前导搜索图标隐藏、IME 预编辑抑制 `Query`、确认落词单次触发、清空按钮与独立 `Esc` 保持焦点并递增 `epoch` 使旧异步响应失效、模态框内 `Esc` 按层退回、空态无重复动作 | `password_and_search_metrics_and_ime_tracker_invariants`、`password_input_preserves_selection_and_focus_without_leaking_and_search_input_gates_ime` | `advanced_forms.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#search-input` 真实交互） |
 | **宿主** | **KitHost** | `KitHost` | 挂载于各 `Window.body` 末尾 | 每窗按 `DrawPassId` 自动去重单菜单层 + 单提示层，弹层超长裁剪滚动与无障碍 `ListBox`/`Option`/`Tooltip` 暴露 | `tooltip_flips_at_edges_*`、`tall_select_menu_clips_and_scrolls_*`、`dialog_traps_focus_*` | `foundation.py`、`forms.py`、`advanced_forms.py`、`overlays.py`、`settings.py` |
 
 ---

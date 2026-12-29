@@ -271,6 +271,8 @@ pub struct KitTextInput {
     #[rust]
     fallback_label: String,
     #[rust]
+    role_override: Option<a11y_tree::Role>,
+    #[rust]
     probe_node: a11y_tree::Node,
     #[rust]
     mouse_selecting: bool,
@@ -469,6 +471,26 @@ impl KitTextInput {
             self.inner.set_is_read_only(cx, read_only);
             self.draw_chrome.redraw(cx);
         }
+    }
+
+    pub fn is_password(&self) -> bool {
+        self.is_password || self.inner.is_password()
+    }
+
+    pub fn set_is_password(&mut self, cx: &mut Cx, is_password: bool) {
+        self.runtime_password = is_password;
+        if self.is_password != is_password || self.inner.is_password() != is_password {
+            let saved_sel = self.inner.selection();
+            self.is_password = is_password;
+            self.inner.set_is_password(cx, is_password);
+            self.inner.set_selection(cx, saved_sel);
+            self.draw_chrome.redraw(cx);
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn set_role_override(&mut self, role: Option<a11y_tree::Role>) {
+        self.role_override = role;
     }
 
     pub fn focused(&self, cx: &Cx) -> bool {
@@ -893,6 +915,9 @@ impl KitTextInput {
 impl Widget for KitTextInput {
     fn semantics(&self, cx: &Cx, node: &mut a11y_tree::Node) {
         self.inner.semantics(cx, node);
+        if let Some(role) = self.role_override {
+            node.role = role;
+        }
         let explicit = self.a11y_name.as_ref();
         if !explicit.is_empty() {
             node.name.clear();
@@ -1399,6 +1424,16 @@ impl KitTextInputRef {
     pub fn set_read_only(&self, cx: &mut Cx, read_only: bool) {
         if let Some(mut inner) = self.borrow_mut() {
             inner.set_read_only(cx, read_only);
+        }
+    }
+
+    pub fn is_password(&self) -> bool {
+        self.borrow().is_some_and(|inner| inner.is_password())
+    }
+
+    pub fn set_is_password(&self, cx: &mut Cx, is_password: bool) {
+        if let Some(mut inner) = self.borrow_mut() {
+            inner.set_is_password(cx, is_password);
         }
     }
 

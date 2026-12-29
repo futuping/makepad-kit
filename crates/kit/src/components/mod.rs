@@ -7,6 +7,10 @@ pub mod host;
 pub mod icon;
 pub mod icon_button;
 pub mod label;
+#[cfg(feature = "forms")]
+pub mod password_input;
+#[cfg(feature = "forms")]
+pub mod search_input;
 pub mod select;
 pub mod switch;
 #[cfg(feature = "forms")]

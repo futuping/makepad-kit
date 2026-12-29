@@ -98,6 +98,148 @@ pub const fn decide_textarea_enter(ctx: TextAreaEnterContext) -> TextAreaEnterDe
     TextAreaEnterDecision::InsertNewline
 }
 
+/// Single-line `InputGroup` metrics for `KitPasswordInput` (`K-014`), aligned with
+/// `shadcn/ui` `base-nova` (`h-8 rounded-lg` + `icon-xs` `24×24` trailing reveal button).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PasswordInputMetrics {
+    pub height_px: u8,
+    pub radius_px: u8,
+    pub padding_left_px: u8,
+    pub padding_right_px: u8,
+    pub toggle_side_px: u8,
+    pub toggle_radius_px: u8,
+    pub toggle_icon_px: u8,
+    pub font_px: f32,
+}
+
+impl PasswordInputMetrics {
+    pub const TEMPLATE: &'static str = "KitPasswordInput";
+    pub const DEFAULT: Self = Self {
+        height_px: 32,
+        radius_px: 10,
+        padding_left_px: 10,
+        padding_right_px: 4,
+        toggle_side_px: 24,
+        toggle_radius_px: 7,
+        toggle_icon_px: 14,
+        font_px: 14.0,
+    };
+}
+
+/// Returns a constant-width, plaintext-free status token for telemetry/UI summaries
+/// so password values (and exact character lengths) never leak into logs or screenshots.
+pub const fn redact_secret_preview(is_empty: bool) -> &'static str {
+    if is_empty {
+        "empty"
+    } else {
+        "••••••••"
+    }
+}
+
+/// Single-line `InputGroup` metrics for `KitSearchInput` (`K-018`), aligned with
+/// `shadcn/ui` `base-nova` (`h-8 rounded-lg` + leading `16×16` search icon + trailing `24×24` clear).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SearchInputMetrics {
+    pub height_px: u8,
+    pub radius_px: u8,
+    pub padding_left_px: u8,
+    pub padding_right_px: u8,
+    pub gap_px: u8,
+    pub lead_icon_px: u8,
+    pub clear_side_px: u8,
+    pub clear_radius_px: u8,
+    pub clear_icon_px: u8,
+    pub font_px: f32,
+}
+
+impl SearchInputMetrics {
+    pub const TEMPLATE: &'static str = "KitSearchInput";
+    pub const DEFAULT: Self = Self {
+        height_px: 32,
+        radius_px: 10,
+        padding_left_px: 10,
+        padding_right_px: 4,
+        gap_px: 4,
+        lead_icon_px: 16,
+        clear_side_px: 24,
+        clear_radius_px: 7,
+        clear_icon_px: 14,
+        font_px: 14.0,
+    };
+}
+
+/// Pure IME-aware query generation tracker for `KitSearchInput` (`K-018`).
+///
+/// - Suppresses search query emissions while an IME preedit session is active.
+/// - Emits `(epoch, committed_query)` once when non-composing text changes or an IME candidate commits.
+/// - Bumps `epoch` on explicit clear to invalidate stale in-flight async requests, while refusing
+///   duplicate clear emissions when the search state is already empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchInputTracker {
+    epoch: u64,
+    last_emitted_query: String,
+    had_uncommitted_preedit: bool,
+}
+
+impl SearchInputTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub fn last_emitted_query(&self) -> &str {
+        &self.last_emitted_query
+    }
+
+    /// Processes a user edit or IME composition transition.
+    /// Returns `Some((new_epoch, query))` only when `!composing` and `text` differs from
+    /// `last_emitted_query`.
+    pub fn on_edit(&mut self, text: &str, composing: bool) -> Option<(u64, String)> {
+        if composing {
+            self.had_uncommitted_preedit = true;
+            return None;
+        }
+        self.had_uncommitted_preedit = false;
+        if text == self.last_emitted_query {
+            return None;
+        }
+        self.epoch += 1;
+        self.last_emitted_query.clear();
+        self.last_emitted_query.push_str(text);
+        Some((self.epoch, self.last_emitted_query.clone()))
+    }
+
+    /// Processes an explicit user clear gesture.
+    /// Returns `Some(new_epoch)` (invalidating older in-flight queries) only when there was
+    /// committed query text, current draft text, or active preedit; returns `None` when already empty.
+    pub fn on_clear(&mut self, current_text: &str) -> Option<u64> {
+        if current_text.is_empty()
+            && self.last_emitted_query.is_empty()
+            && !self.had_uncommitted_preedit
+        {
+            return None;
+        }
+        self.had_uncommitted_preedit = false;
+        self.last_emitted_query.clear();
+        self.epoch += 1;
+        Some(self.epoch)
+    }
+
+    /// Synchronizes programmatic host text silently (bumps `epoch` to invalidate stale responses
+    /// without emitting any user query/clear echo).
+    pub fn on_programmatic_sync(&mut self, text: &str) {
+        self.had_uncommitted_preedit = false;
+        if self.last_emitted_query != text {
+            self.epoch += 1;
+            self.last_emitted_query.clear();
+            self.last_emitted_query.push_str(text);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,5 +362,43 @@ mod tests {
             }),
             TextAreaEnterDecision::Ignore
         );
+    }
+
+    #[test]
+    fn password_and_search_metrics_and_ime_tracker_invariants() {
+        assert_eq!(PasswordInputMetrics::TEMPLATE, "KitPasswordInput");
+        assert_eq!(PasswordInputMetrics::DEFAULT.height_px, 32);
+        assert_eq!(PasswordInputMetrics::DEFAULT.toggle_side_px, 24);
+        assert_eq!(redact_secret_preview(true), "empty");
+        assert_eq!(redact_secret_preview(false), "••••••••");
+
+        assert_eq!(SearchInputMetrics::TEMPLATE, "KitSearchInput");
+        assert_eq!(SearchInputMetrics::DEFAULT.height_px, 32);
+
+        let mut tracker = SearchInputTracker::new();
+        // Clearing an initially empty search input emits zero actions.
+        assert_eq!(tracker.on_clear(""), None);
+        assert_eq!(tracker.epoch(), 0);
+
+        // Multiple IME preedit steps suppress query emissions.
+        assert_eq!(tracker.on_edit("x", true), None);
+        assert_eq!(tracker.on_edit("xiang", true), None);
+        assert_eq!(tracker.on_edit("项目", true), None);
+        assert_eq!(tracker.epoch(), 0);
+
+        // Committing the candidate emits exactly one query with epoch = 1.
+        assert_eq!(tracker.on_edit("项目", false), Some((1, "项目".to_owned())));
+        // Duplicate post-commit notification does not re-emit.
+        assert_eq!(tracker.on_edit("项目", false), None);
+
+        // Clearing bumps epoch to 2 (invalidating epoch 1) and refuses a second empty clear.
+        assert_eq!(tracker.on_clear("项目"), Some(2));
+        assert_eq!(tracker.last_emitted_query(), "");
+        assert_eq!(tracker.on_clear(""), None);
+
+        // Clearing mid-preedit also invalidates and cleans preedit tracking once.
+        assert_eq!(tracker.on_edit("ni", true), None);
+        assert_eq!(tracker.on_clear("ni"), Some(3));
+        assert_eq!(tracker.on_clear(""), None);
     }
 }

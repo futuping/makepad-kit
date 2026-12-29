@@ -23,6 +23,10 @@ pub enum PageId {
     IconButton,
     Input,
     #[cfg(feature = "forms")]
+    PasswordInput,
+    #[cfg(feature = "forms")]
+    SearchInput,
+    #[cfg(feature = "forms")]
     Textarea,
     Label,
     Select,
@@ -59,6 +63,10 @@ impl PageId {
         Self::Icon,
         Self::IconButton,
         Self::Input,
+        #[cfg(feature = "forms")]
+        Self::PasswordInput,
+        #[cfg(feature = "forms")]
+        Self::SearchInput,
         #[cfg(feature = "forms")]
         Self::Textarea,
         Self::Label,
@@ -97,6 +105,10 @@ impl PageId {
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
             "iconbutton" | "kiticonbutton" => Some(Self::IconButton),
             "text-input" | "textinput" | "kittextinput" => Some(Self::Input),
+            #[cfg(feature = "forms")]
+            "passwordinput" | "kitpasswordinput" | "password" => Some(Self::PasswordInput),
+            #[cfg(feature = "forms")]
+            "searchinput" | "kitsearchinput" => Some(Self::SearchInput),
             #[cfg(feature = "forms")]
             "text-area" | "kittextarea" => Some(Self::Textarea),
             _ => None,
@@ -527,6 +539,77 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
         usage_code: r#"let email = self.ui.kit_text_input(cx, ids!(email));
 if let Some(value) = email.changed(actions) {
     // Minimal UTF-8 diff write-back preserves caret & undo stack
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::PasswordInput,
+        slug: "password-input",
+        default_case_id: "password-input/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_password_input),
+        container_id: ids!(page_password_input),
+        title: "Password Input",
+        lead: "Masked secret field (`features = [\"forms\"]`) with an accessible reveal/hide toggle that preserves selection and focus, re-masks on blur, and never leaks plaintext.",
+        toc: [
+            ("Overview", 0.0),
+            ("Reveal & Selection", 420.0),
+            ("Invalid & Read-only", 840.0),
+            ("Installation", 1180.0),
+            ("Usage", 1460.0),
+        ],
+        keywords: "password password-input secret token masked reveal eye hide blur selection emoji forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+api_key := KitPasswordInput{
+    width: 320
+    a11y_name: "API token"
+    empty_text: "Enter synthetic token..."
+}"#,
+        usage_code: r#"let api_key = self.ui.kit_password_input(cx, ids!(api_key));
+if let Some(revealed) = api_key.visibility_changed(actions) {
+    // Selection and input focus stay intact; never log plaintext:
+    let _summary = api_key.redacted_summary();
+    let _ = revealed;
+}"#,
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::SearchInput,
+        slug: "search-input",
+        default_case_id: "search-input/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_search_input),
+        container_id: ids!(page_search_input),
+        title: "Search Input",
+        lead: "IME-safe search field (`features = [\"forms\"]`) with Role::SearchField semantics, clear button, and monotonic query epochs that invalidate stale async results.",
+        toc: [
+            ("Overview", 0.0),
+            ("IME & Epoch Invalidation", 440.0),
+            ("Invalid & Disabled", 860.0),
+            ("Installation", 1200.0),
+            ("Usage", 1480.0),
+        ],
+        keywords: "search search-input filter query clear ime composition epoch debounce forms",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms"] }
+use mod.kit.*
+
+member_search := KitSearchInput{
+    width: 320
+    a11y_name: "Search workspace members"
+    empty_text: "Search members..."
+}"#,
+        usage_code: r#"let search = self.ui.kit_search_input(cx, ids!(member_search));
+if let Some((epoch, query)) = search.queried(actions) {
+    // Fired only after committed edits / finalized IME composition
+    let _ = (epoch, query);
+}
+if let Some(cleared_epoch) = search.cleared(actions) {
+    // Invalidates any in-flight responses with epoch < cleared_epoch
+    let _ = cleared_epoch;
 }"#,
     },
     #[cfg(feature = "forms")]

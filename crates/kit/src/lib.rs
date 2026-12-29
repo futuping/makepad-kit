@@ -58,11 +58,6 @@ macro_rules! kit_app_main {
 }
 
 pub mod prelude {
-    #[cfg(feature = "forms")]
-    pub use crate::components::text_area::{
-        decide_textarea_enter, KitTextArea, KitTextAreaRef, KitTextAreaWidgetExt,
-        KitTextAreaWidgetRefExt, TextAreaEnterContext, TextAreaEnterDecision, TextAreaMetrics,
-    };
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
         check_box::{
@@ -96,6 +91,21 @@ pub mod prelude {
             TooltipMetrics, TooltipPlacement,
         },
     };
+    #[cfg(feature = "forms")]
+    pub use crate::components::{
+        password_input::{
+            redact_secret_preview, KitPasswordInput, KitPasswordInputAction, KitPasswordInputRef,
+            KitPasswordInputWidgetExt, KitPasswordInputWidgetRefExt, PasswordInputMetrics,
+        },
+        search_input::{
+            KitSearchInput, KitSearchInputAction, KitSearchInputRef, KitSearchInputWidgetExt,
+            KitSearchInputWidgetRefExt, SearchInputMetrics, SearchInputTracker,
+        },
+        text_area::{
+            decide_textarea_enter, KitTextArea, KitTextAreaRef, KitTextAreaWidgetExt,
+            KitTextAreaWidgetRefExt, TextAreaEnterContext, TextAreaEnterDecision, TextAreaMetrics,
+        },
+    };
     pub use crate::makepad_widgets::*;
     pub use crate::{kit_app_main, KIT_FONT_ASSETS};
 }
@@ -110,7 +120,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::icon_button::script_mod(vm);
     components::text_input::script_mod(vm);
     #[cfg(feature = "forms")]
-    components::text_area::script_mod(vm);
+    {
+        components::text_area::script_mod(vm);
+        components::password_input::script_mod(vm);
+        components::search_input::script_mod(vm);
+    }
     components::field::script_mod(vm);
     components::check_box::script_mod(vm);
     components::switch::script_mod(vm);
@@ -131,6 +145,16 @@ mod tests {
         set_base_theme(vm.cx_mut(), BaseTheme::Light);
         makepad_widgets::script_mod(vm);
         super::script_mod(vm);
+    }
+
+    /// Creates an isolated `Cx` for tests that execute `vm.with_reload(...)`.
+    /// Upstream `test_cx::checkout_test_cx` explicitly forbids style hot-reloads on the
+    /// shared worker-thread pool because re-running `script_mod` mutates the pooled heap.
+    fn fresh_test_cx() -> Box<Cx> {
+        let mut cx = Box::new(Cx::new(Box::new(|_, _| {})));
+        cx.init_cx_os();
+        cx.with_vm(register_kit);
+        cx
     }
 
     struct HeadlessWindow {
@@ -220,6 +244,15 @@ mod tests {
             is_repeat: false,
             modifiers: KeyModifiers::default(),
             time,
+        })
+    }
+
+    fn next_frame_event(cx: &mut Cx, frame: u64, time: f64) -> Event {
+        let hi = cx.new_next_frame().0;
+        Event::NextFrame(NextFrameEvent {
+            frame,
+            time,
+            set: (hi.saturating_sub(256)..hi).map(NextFrame).collect(),
         })
     }
 
@@ -1474,7 +1507,7 @@ mod tests {
     #[test]
     fn theme_reload_preserves_runtime_flags_and_kit_button_navigation_recognition() {
         makepad_widgets::test_cx::on_test_cx(|| {
-            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut cx = fresh_test_cx();
             let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
             let build_script = |vm: &mut ScriptVm| {
                 script_eval!(vm, {
@@ -1839,11 +1872,7 @@ mod tests {
                     (tip_center_x - btn_center.x).abs() <= 1.5,
                     "frame {step}: tooltip jumped horizontally ({tip_center_x} vs button {btn_center:?}, bubble={bubble:?})"
                 );
-                let nf = Event::NextFrame(NextFrameEvent {
-                    frame: step as u64 + 1,
-                    time: 0.12 + step as f64 * 0.02,
-                    set: (0u64..128).map(NextFrame).collect(),
-                });
+                let nf = next_frame_event(&mut cx, step as u64 + 1, 0.12 + step as f64 * 0.02);
                 root.handle_event(&mut cx, &nf, &mut Scope::empty());
             }
 
@@ -2148,11 +2177,7 @@ mod tests {
             for frame in 0..80 {
                 cx.redraw_id += 1;
                 win.draw(&mut cx, &mut root, 2.0);
-                let nf = Event::NextFrame(NextFrameEvent {
-                    frame: frame + 100,
-                    time: 30.1 + frame as f64 * 0.016,
-                    set: (0u64..256).map(NextFrame).collect(),
-                });
+                let nf = next_frame_event(&mut cx, frame + 100, 30.1 + frame as f64 * 0.016);
                 root.handle_event(&mut cx, &nf, &mut Scope::empty());
                 if narrow.selected_text() == long_sample {
                     break;
@@ -2186,11 +2211,7 @@ mod tests {
             for frame in 0..80 {
                 cx.redraw_id += 1;
                 win.draw(&mut cx, &mut root, 2.0);
-                let nf = Event::NextFrame(NextFrameEvent {
-                    frame: frame + 200,
-                    time: 33.1 + frame as f64 * 0.016,
-                    set: (0u64..256).map(NextFrame).collect(),
-                });
+                let nf = next_frame_event(&mut cx, frame + 200, 33.1 + frame as f64 * 0.016);
                 root.handle_event(&mut cx, &nf, &mut Scope::empty());
                 if narrow.selected_text() == long_sample {
                     break;
@@ -2332,10 +2353,10 @@ mod tests {
     #[test]
     fn text_area_ime_newline_shortcut_multiline_drag_autoscroll_and_theme_reload() {
         makepad_widgets::test_cx::on_test_cx(|| {
-            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut cx = fresh_test_cx();
             let mut win = HeadlessWindow::new(&mut cx, dvec2(520.0, 480.0));
-            let mut root = cx.with_vm(|vm| {
-                let val = script_eval!(vm, {
+            let build_ta_script = |vm: &mut ScriptVm| {
+                script_eval!(vm, {
                     use mod.prelude.widgets.*
                     use mod.widgets.*
                     use mod.kit.*
@@ -2361,7 +2382,10 @@ mod tests {
                         }
                         after_btn := KitButton{ text: "After" }
                     }
-                });
+                })
+            };
+            let mut root = cx.with_vm(|vm| {
+                let val = build_ta_script(vm);
                 WidgetRef::script_from_value(vm, val)
             });
 
@@ -2596,11 +2620,7 @@ mod tests {
             for step in 0..32 {
                 cx.redraw_id += 1;
                 win.draw(&mut cx, &mut root, 2.0);
-                let ev = Event::NextFrame(NextFrameEvent {
-                    frame: step + 1,
-                    time: 10.1 + step as f64 * 0.016,
-                    set: (0u64..256).map(NextFrame).collect(),
-                });
+                let ev = next_frame_event(&mut cx, step + 1, 10.1 + step as f64 * 0.016);
                 root.handle_event(&mut cx, &ev, &mut Scope::empty());
                 if ta.selected_text() == sample {
                     break;
@@ -2630,11 +2650,7 @@ mod tests {
             );
             cx.redraw_id += 1;
             win.draw(&mut cx, &mut root, 2.0);
-            let post_up_nf = Event::NextFrame(NextFrameEvent {
-                frame: 99,
-                time: 11.0,
-                set: (0u64..256).map(NextFrame).collect(),
-            });
+            let post_up_nf = next_frame_event(&mut cx, 99, 11.0);
             root.handle_event(&mut cx, &post_up_nf, &mut Scope::empty());
             root.handle_event(&mut cx, &mouse_move(above_top, 11.05), &mut Scope::empty());
             assert_eq!(
@@ -2685,13 +2701,12 @@ mod tests {
             for theme in [BaseTheme::Dark, BaseTheme::Light] {
                 set_base_theme(&mut cx, theme);
                 cx.with_vm(|vm| {
-                    super::script_mod(vm);
-                    root.script_apply(
-                        vm,
-                        &Apply::Reload,
-                        &mut Scope::empty(),
-                        root.script_source().into(),
-                    );
+                    vm.with_reload(|vm| {
+                        makepad_widgets::script_mod(vm);
+                        super::script_mod(vm);
+                        let reloaded_val = build_ta_script(vm);
+                        root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                    });
                 });
                 cx.redraw_id += 1;
                 win.draw(&mut cx, &mut root, 2.0);
@@ -2701,6 +2716,373 @@ mod tests {
             assert_eq!(ta.selected_text(), "第一段👩‍💻");
             assert!(ta.undo(&mut cx));
             assert_eq!(ta.text(), "第一段👩‍💻\n第二段 draft");
+        });
+    }
+
+    #[cfg(feature = "forms")]
+    #[test]
+    fn password_input_preserves_selection_and_focus_without_leaking_and_search_input_gates_ime() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = fresh_test_cx();
+            let mut win = HeadlessWindow::new(&mut cx, dvec2(560.0, 480.0));
+            let build_pw_srch_script = |vm: &mut ScriptVm| {
+                script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 520 height: 440 flow: Down spacing: 12 padding: 16
+                        pw := KitPasswordInput{
+                            width: 320
+                            a11y_name: "API token"
+                            empty_text: "Enter token"
+                        }
+                        srch := KitSearchInput{
+                            width: 320
+                            a11y_name: "Search members"
+                            empty_text: "Search owners..."
+                        }
+                        outside_btn := KitButton{ text: "Outside" }
+                        dlg := KitDialog{
+                            title: "Quick search"
+                            description: "IME Escape unwinds preedit -> clear -> dialog."
+                            confirm_text: "Done"
+                            cancel_text: "Close"
+                            card +: {
+                                body +: {
+                                    dlg_srch := KitSearchInput{
+                                        width: Fill
+                                        a11y_name: "Modal search"
+                                    }
+                                }
+                            }
+                        }
+                        host := KitHost{}
+                    }
+                })
+            };
+            let mut root = cx.with_vm(|vm| {
+                let val = build_pw_srch_script(vm);
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // --- Part 1: K-014 KitPasswordInput ---
+            let pw = root.kit_password_input(&cx, ids!(pw));
+            let pw_in_w = root.widget(&cx, ids!(pw.input));
+            assert_eq!(pw.redacted_summary(), "empty");
+            assert!(!pw.is_revealed());
+
+            // Seed synthetic sample with CJK + space + multi-codepoint ZWJ Emoji.
+            let sample = "口 令👩‍💻01";
+            let echo = cx.capture_actions(|cx| {
+                pw.set_text_reset(cx, sample);
+            });
+            assert_eq!(pw.changed(&echo), None);
+            assert_eq!(pw.redacted_summary(), "••••••••");
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+
+            // Verify masked semantics expose Role::PasswordField + bullets ONLY (zero plaintext).
+            let masked_node = inspect_node::<KitTextInput>(&cx, &pw_in_w);
+            assert_eq!(masked_node.role, a11y_tree::Role::PasswordField);
+            assert_eq!(masked_node.name, "API token");
+            assert!(masked_node.states.contains(a11y_tree::States::PROTECTED));
+            assert!(!masked_node.value.contains('口') && !masked_node.value.contains("01"));
+            assert!(masked_node.value.chars().all(|c| c == '•'));
+
+            // Double-click on masked bullets selects entire field without leaking space boundaries.
+            pw.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            let masked_node = inspect_node::<KitTextInput>(&cx, &pw_in_w);
+            let gx = &masked_node.text.as_ref().unwrap().glyph_x;
+            let cy = pw_in_w.area().rect(&cx).pos.y + 16.0;
+            let pt = dvec2(gx[1] as f64 + 1.5, cy);
+            root.handle_event(&mut cx, &mouse_down(pt, 1.0), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_up(pt, 1.03), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_down(pt, 1.10), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_up(pt, 1.13), &mut Scope::empty());
+            assert_eq!(pw.selected_text(), sample);
+
+            // Select just the ZWJ Emoji "👩‍💻" while masked, then click Show password button.
+            let emoji_start = "口 令".len();
+            let emoji_end = "口 令👩‍💻".len();
+            pw.set_selection(
+                &mut cx,
+                Selection {
+                    anchor: Cursor {
+                        index: emoji_start,
+                        prefer_next_row: false,
+                    },
+                    cursor: Cursor {
+                        index: emoji_end,
+                        prefer_next_row: false,
+                    },
+                },
+            );
+            assert_eq!(pw.selected_text(), "👩‍💻");
+
+            let pw_rect = root.widget(&cx, ids!(pw)).area().rect(&cx);
+            let show_btn_rect = root.widget(&cx, ids!(pw.show_btn)).area().rect(&cx);
+            assert!(
+                show_btn_rect.pos.x >= pw_rect.pos.x
+                    && show_btn_rect.pos.x + show_btn_rect.size.x
+                        <= pw_rect.pos.x + pw_rect.size.x + 0.5,
+                "show_btn {show_btn_rect:?} overflowed KitPasswordInput chrome {pw_rect:?}"
+            );
+            let show_center = show_btn_rect.pos + show_btn_rect.size * 0.5;
+            let toggle_actions = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(show_center, 2.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(show_center, 2.05), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            assert_eq!(pw.visibility_changed(&toggle_actions), Some(true));
+            assert!(pw.is_revealed());
+            assert!(
+                pw.input().focused(&cx),
+                "pointer toggle must keep focus in password input"
+            );
+            assert_eq!(
+                (pw.selection().anchor.index, pw.selection().cursor.index),
+                (emoji_start, emoji_end),
+                "revealing password must preserve exact UTF-8 selection span"
+            );
+            assert_eq!(pw.selected_text(), "👩‍💻");
+
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!root.widget(&cx, ids!(pw.show_btn)).visible());
+            assert!(root.widget(&cx, ids!(pw.hide_btn)).visible());
+
+            // Blurring focus outside `pw` automatically re-masks (`mask_on_blur: true`) while preserving selection.
+            let out_area = root.button(&cx, ids!(outside_btn)).area();
+            cx.set_key_focus(out_area);
+            let blur_actions = cx.capture_actions(|cx| {
+                settle_focus(cx, &root);
+            });
+            assert_eq!(pw.visibility_changed(&blur_actions), Some(false));
+            assert!(!pw.is_revealed());
+            assert_eq!(pw.selected_text(), "👩‍💻");
+
+            // Also verify ancestor/widget hiding while revealed + unfocused re-masks before redraw.
+            pw.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+            pw.set_revealed(&mut cx, true);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(pw.is_revealed());
+            root.widget(&cx, ids!(pw)).set_visible(&mut cx, false);
+            assert!(!pw.is_revealed());
+            root.widget(&cx, ids!(pw)).set_visible(&mut cx, true);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(!pw.is_revealed());
+
+            // --- Part 2: K-018 KitSearchInput ---
+            let srch = root.kit_search_input(&cx, ids!(srch));
+            let srch_in_w = root.widget(&cx, ids!(srch.input));
+            let icon_node = inspect_node::<KitIcon>(&cx, &root.widget(&cx, ids!(srch.search_icon)));
+            assert!(icon_node.states.contains(a11y_tree::States::HIDDEN));
+            let srch_node = inspect_node::<KitTextInput>(&cx, &srch_in_w);
+            assert_eq!(srch_node.role, a11y_tree::Role::SearchField);
+            assert_eq!(srch_node.name, "Search members");
+            assert!(!root.widget(&cx, ids!(srch.clear_btn)).visible());
+
+            // Clearing when already empty emits zero actions.
+            let empty_clear = cx.capture_actions(|cx| {
+                assert_eq!(srch.clear_by_user(cx), None);
+            });
+            assert_eq!(srch.cleared(&empty_clear), None);
+            assert_eq!(srch.queried(&empty_clear), None);
+
+            // Clicking the leading search icon focuses the inner input.
+            let icon_rect = root.widget(&cx, ids!(srch.search_icon)).area().rect(&cx);
+            root.handle_event(
+                &mut cx,
+                &mouse_down(icon_rect.pos + icon_rect.size * 0.5, 5.0),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &mouse_up(icon_rect.pos + icon_rect.size * 0.5, 5.04),
+                &mut Scope::empty(),
+            );
+            settle_focus(&mut cx, &root);
+            assert!(srch.focused(&cx));
+
+            // Simulate multiple IME preedit updates: DraftChanged fires, Query is suppressed!
+            // Also verify transitioning from empty -> non-empty schedules a redraw so the
+            // newly visible `clear_btn` (`Area::Empty` before first draw) gets laid out!
+            cx.new_draw_event = DrawEvent::default();
+            for (idx, pre) in ["x", "xiang", "项目"].into_iter().enumerate() {
+                let ev = Event::TextInput(TextInputEvent {
+                    input: pre.to_owned(),
+                    replace_last: true,
+                    was_paste: false,
+                    composition: None,
+                    full_state_sync: None,
+                    replace_range: None,
+                });
+                let acts = cx.capture_actions(|cx| {
+                    root.handle_event(cx, &ev, &mut Scope::empty());
+                });
+                if idx == 0 {
+                    assert!(
+                        cx.new_draw_event.will_redraw(),
+                        "showing clear_btn from Area::Empty must schedule draw_chrome redraw"
+                    );
+                }
+                assert_eq!(srch.draft_changed(&acts).as_deref(), Some(pre));
+                assert_eq!(srch.queried(&acts), None, "IME preedit must not emit Query");
+            }
+            assert!(srch.is_composing());
+
+            // Pressing ReturnKey to confirm candidate finalizes preedit, emits Query once (epoch 1), and does NOT submit!
+            let enter = key_down(KeyCode::ReturnKey, 6.0);
+            let commit_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &enter, &mut Scope::empty());
+            });
+            assert!(!srch.is_composing());
+            assert_eq!(srch.queried(&commit_acts), Some((1, "项目".to_owned())));
+            assert_eq!(srch.submitted(&commit_acts), None);
+
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            assert!(root.widget(&cx, ids!(srch.clear_btn)).visible());
+
+            // Clicking Clear button clears text, bumps epoch to 2 (invalidating epoch 1), keeps focus, and allows immediate typing.
+            let srch_rect = root.widget(&cx, ids!(srch)).area().rect(&cx);
+            let clear_rect = root.widget(&cx, ids!(srch.clear_btn)).area().rect(&cx);
+            assert!(
+                clear_rect.pos.x >= srch_rect.pos.x
+                    && clear_rect.pos.x + clear_rect.size.x
+                        <= srch_rect.pos.x + srch_rect.size.x + 0.5,
+                "clear_btn {clear_rect:?} overflowed KitSearchInput chrome {srch_rect:?}"
+            );
+            let clear_pt = clear_rect.pos + clear_rect.size * 0.5;
+            let clear_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(clear_pt, 7.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(clear_pt, 7.04), &mut Scope::empty());
+            });
+            settle_focus(&mut cx, &root);
+            assert_eq!(srch.cleared(&clear_acts), Some(2));
+            assert_eq!(srch.query_epoch(), 2);
+            assert_eq!(root.widget(&cx, ids!(srch)).text(), "");
+            assert!(
+                srch.focused(&cx),
+                "clear button must retain focus on search input"
+            );
+
+            let type_after_clear = Event::TextInput(TextInputEvent {
+                input: "Rust".to_owned(),
+                replace_last: false,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let after_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &type_after_clear, &mut Scope::empty());
+            });
+            assert_eq!(srch.queried(&after_acts), Some((3, "Rust".to_owned())));
+
+            // Standalone Escape priority: 1st Escape exits active IME preedit without clearing;
+            // 2nd Escape clears the search query while retaining focus.
+            let srch_pre = Event::TextInput(TextInputEvent {
+                input: "检索".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &srch_pre, &mut Scope::empty());
+            });
+            assert!(srch.is_composing());
+            let standalone_esc1 = key_down(KeyCode::Escape, 7.5);
+            let s_esc1_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &standalone_esc1, &mut Scope::empty());
+            });
+            assert!(!srch.is_composing());
+            assert_eq!(srch.cleared(&s_esc1_acts), None);
+            assert_eq!(root.widget(&cx, ids!(srch)).text(), "Rust检索");
+
+            let standalone_esc2 = key_down(KeyCode::Escape, 7.6);
+            let s_esc2_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &standalone_esc2, &mut Scope::empty());
+            });
+            assert_eq!(srch.cleared(&s_esc2_acts), Some(5));
+            assert_eq!(root.widget(&cx, ids!(srch)).text(), "");
+            assert!(srch.focused(&cx));
+
+            // --- Part 3: Layered Escape inside KitDialog (IME preedit -> topmost modal Dialog) ---
+            let dlg = root.kit_dialog(&cx, ids!(dlg));
+            dlg.open(&mut cx);
+            cx.redraw_id += 1;
+            win.draw(&mut cx, &mut root, 2.0);
+            settle_focus(&mut cx, &root);
+            let dlg_srch = root.kit_search_input(&cx, ids!(dlg_srch));
+            assert!(dlg.is_open());
+            assert!(dlg_srch.focused(&cx));
+
+            let dlg_pre = Event::TextInput(TextInputEvent {
+                input: "候选".to_owned(),
+                replace_last: true,
+                was_paste: false,
+                composition: None,
+                full_state_sync: None,
+                replace_range: None,
+            });
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &dlg_pre, &mut Scope::empty());
+            });
+            assert!(dlg_srch.is_composing());
+
+            // 1st Escape exits IME composition without closing the dialog.
+            let esc1 = key_down(KeyCode::Escape, 8.0);
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &esc1, &mut Scope::empty());
+            });
+            root.handle_event(&mut cx, &key_up(KeyCode::Escape, 8.02), &mut Scope::empty());
+            assert!(!dlg_srch.is_composing());
+            assert_eq!(root.widget(&cx, ids!(dlg_srch)).text(), "候选");
+            assert!(dlg.is_open());
+
+            // 2nd Escape (with IME finished) closes the topmost modal UI (`KitDialog`).
+            let esc2 = key_down(KeyCode::Escape, 8.2);
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &esc2, &mut Scope::empty());
+            });
+            assert!(!dlg.is_open());
+
+            // --- Part 4: Theme reload (`Light` -> `Dark` -> `Light`) preserves runtime flags & query epoch ---
+            pw.set_invalid(&mut cx, true);
+            srch.set_text_reset(&mut cx, "retained query");
+            srch.set_invalid(&mut cx, true);
+            let epoch_before = srch.query_epoch();
+            for theme in [BaseTheme::Dark, BaseTheme::Light] {
+                set_base_theme(&mut cx, theme);
+                cx.with_vm(|vm| {
+                    vm.with_reload(|vm| {
+                        makepad_widgets::script_mod(vm);
+                        super::script_mod(vm);
+                        let reloaded_val = build_pw_srch_script(vm);
+                        root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+                    });
+                });
+                cx.redraw_id += 1;
+                win.draw(&mut cx, &mut root, 2.0);
+            }
+            assert!(pw.invalid());
+            assert!(!pw.is_revealed());
+            assert_eq!(pw.redacted_summary(), "••••••••");
+            assert!(srch.invalid());
+            assert_eq!(root.widget(&cx, ids!(srch)).text(), "retained query");
+            assert_eq!(srch.query_epoch(), epoch_before);
         });
     }
 }

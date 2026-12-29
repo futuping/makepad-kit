@@ -14,6 +14,8 @@ These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/luc
 | `mod.kit.icons.close` | `x.svg` | `x` |
 | `mod.kit.icons.copy` | `copy.svg` | `copy` |
 | `mod.kit.icons.info` | `info.svg` | `info` |
+| `mod.kit.icons.eye` | `eye.svg` | `eye` |
+| `mod.kit.icons.eye_off` | `eye-off.svg` | `eye-off` |
 
 ## ViewBox framing note
 
