@@ -655,6 +655,7 @@ impl Widget for KitDialog {
         if let Event::KeyDown(key) = event {
             if key.key_code == KeyCode::Escape
                 && !key.is_repeat
+                && crate::navigation::window_receives_keys(cx, self.last_pass_id)
                 && !KitHost::menu_blocks_dialog_escape(cx, self.last_pass_id)
                 && !has_composing_or_dragging_in(cx, &card)
                 && KitHost::is_topmost_dialog(cx, self.last_pass_id, self.widget_uid())

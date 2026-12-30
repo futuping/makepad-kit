@@ -884,7 +884,10 @@ impl Widget for KitDrawer {
 
         // Layered Escape / Back:
         if let Event::KeyDown(key) = event {
-            if key.key_code == KeyCode::Escape && !key.is_repeat {
+            if key.key_code == KeyCode::Escape
+                && !key.is_repeat
+                && crate::navigation::window_receives_keys(cx, pass_id)
+            {
                 if self.state.swipe_active() {
                     let _ = self.state.cancel_swipe();
                     self.swipe_press = None;

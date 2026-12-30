@@ -8,11 +8,13 @@ from compare import HERE, measure, srgb, zone
 
 class ComparisonTests(unittest.TestCase):
     def test_original_reference_and_rects_are_frozen(self):
-        # M0 shipped these before the rendering changes. A change here
-        # requires explicit baseline review, never an automatic re-bless.
+        # M0 and the independent captions suite shipped before post-v0.1 additions.
+        # Any change here requires explicit baseline review, never an automatic re-bless.
         for filename, expected in {
             "shadcn-base.png": "052035c9a818bdbe0d79eb22c7a5581d3d2ce242e1f3193ba872527f19562eba",
             "bounds.json": "5e3c13a83f5bf3692b42dcc30b3f823a106a5da6b6c8c20efec0fedf2a788e15",
+            "shadcn-captions.png": "af2918b0fe2ac2ad44b79d6ee0da5bd99c3bf7135abcb538d486e799015526b7",
+            "captions.json": "bdf5029d6afe89f126f549e6f89a1d5f6e671a9613355499261399266671e2eb",
         }.items():
             self.assertEqual(sha256((HERE / filename).read_bytes()).hexdigest(), expected)
 

@@ -640,8 +640,15 @@ fn try_bus(cx: &Cx) -> Option<&KitOverlayBus> {
 }
 
 pub(crate) fn pass_id_for_area(cx: &Cx, area: Area) -> Option<DrawPassId> {
-    let list_id = area.draw_list_id()?;
-    cx.draw_lists.checked_index(list_id)?.draw_pass_id
+    let mut cur = area.draw_list_id();
+    for _ in 0..16 {
+        let dl = cx.draw_lists.checked_index(cur?)?;
+        if let Some(pid) = dl.draw_pass_id {
+            return Some(pid);
+        }
+        cur = dl.codeflow_parent_id;
+    }
+    None
 }
 
 /// Resolves the live post-layout screen `Rect` of `area` (including any enclosing

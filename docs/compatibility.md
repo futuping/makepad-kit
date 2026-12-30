@@ -184,7 +184,7 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 
 1. **Button 零容差模式（`--strict`）与非 Button 像素参考图**：
    - `tests/visual/compare.py` 默认回归门禁（`>= 99%` 严格一致、`MAE <= 0.1/255`）持续通过；`--strict` 零容差模式仍如实报告 M0 既有的 `409` / `623` 个边缘单色阶为主残差（源自 CoreText / Slug 亚像素光栅化与 translucent outline 四采样内裁剪差异）。
-   - `K-001`..`K-003` 与 `K-005`..`K-012` 通过 `shadcn/ui Base` 计算样式令牌、几何尺寸断言、无障碍语义树与多倍率实测截图目检把关，暂未单列浏览器逐像素 PNG 对比套件。
+   - `K-001`..`K-003` 与 `K-005`..`K-012` 已在 `Q` 批次（详见 [tests/visual/README.md](../tests/visual/README.md) 与 [resident_audit_q.py](../tests/scenarios/resident_audit_q.py)）完成三组 `shadcn/ui Base`（`base-nova`）计算样式令牌、`2.0×`/`1.25×` 分数倍率细线与 `:focus-visible` `3px` 四边外扩光晕像素带、浮层 `shadow-md` 外阴影与双帧 `0.0px` 零跳动、`320px` 多语种长译文折行以及纯常驻双原生系统窗口（`pass_id_for_area` 沿 `codeflow_parent_id` 回溯 Overlay 子 `DrawList` + `KitDialog`/`KitDrawer` `window_receives_keys` 跨窗 `Escape` 隔离）自动化验证；第二对冻结 Button 基准（`shadcn-captions.png` + `captions.json`）亦已纳入 `test_compare.py` 离线 SHA-256 哈希锁定。非 Button 组件暂未单独检入冻结浏览器 PNG 对比图，Windows / Linux 真机桌面像素表现仍保持 `待补证`。
 2. **下拉弹层虚拟化（已在 B6 落地）**：
    - `KitHost` + `ComboBoxVirtualWindow` 已为长列表 `KitComboBox`（`> 32` 项，如 `10,000` 项）启用 `O(1)` 可视区 + `overscan` 虚拟行裁剪（实测 `10,000` 项仅挂载与暴露 `12..16 <= 20` 个 `Role::Option` 节点，支持 `Home`/`End` `O(1)` 首尾跳转），且 `--no-default-features --features forms` 独开零 `data` 依赖。
 3. **跨平台与辅助技术实机签收**：
