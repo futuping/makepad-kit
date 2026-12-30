@@ -13,6 +13,7 @@ overlays = []
 feedback = []
 workbench = []
 data = []
+dock = ["workbench"]
 
 [dependencies]
 makepad-widgets.workspace = true

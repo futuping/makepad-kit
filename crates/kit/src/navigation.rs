@@ -213,6 +213,17 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "dock")]
+            {
+                item.borrow::<crate::components::dock_layout::KitDockLayout>()
+                    .is_some()
+            }
+            #[cfg(not(feature = "dock"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()

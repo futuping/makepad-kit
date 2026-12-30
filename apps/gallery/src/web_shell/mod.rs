@@ -7,6 +7,7 @@ mod pages_a;
 mod pages_b;
 mod pages_blocks;
 mod pages_data;
+mod pages_dock;
 mod pages_feedback;
 mod pages_forms;
 mod pages_overlays;
@@ -176,6 +177,7 @@ script_mod! {
                             nav_data_grid := SidebarItem{ text: "Data Grid" }
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
+                            nav_dock_layout := SidebarItem{ text: "Dock Layout" }
                             nav_empty_state := SidebarItem{ text: "Empty State" }
                             nav_field := SidebarItem{ text: "Field" }
                             nav_form := SidebarItem{ text: "Form" }
@@ -289,6 +291,7 @@ script_mod! {
                             page_data_grid := DataGridPage{ visible: false }
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
+                            page_dock_layout := DockLayoutPage{ visible: false }
                             page_empty_state := EmptyStatePage{ visible: false }
                             page_field := FieldPage{ visible: false }
                             page_form := FormPage{ visible: false }
@@ -651,6 +654,8 @@ pub struct PortalState {
     workbench_pages: pages_workbench::WorkbenchPagesState,
     #[cfg(feature = "data")]
     data_pages: pages_data::DataPagesState,
+    #[cfg(feature = "dock")]
+    dock_pages: pages_dock::DockPagesState,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -678,6 +683,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_overlays::script_mod(vm);
     pages_workbench::script_mod(vm);
     pages_data::script_mod(vm);
+    pages_dock::script_mod(vm);
     self::script_mod(vm);
 }
 
@@ -742,6 +748,8 @@ impl PortalState {
         self.workbench_pages.init(cx, ui);
         #[cfg(feature = "data")]
         self.data_pages.init(cx, ui);
+        #[cfg(feature = "dock")]
+        self.dock_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -855,6 +863,12 @@ impl PortalState {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
             }
+        }
+        #[cfg(not(feature = "dock"))]
+        {
+            ui.web_nav_button(cx, ids!(nav_dock_layout))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_dock_layout)).set_visible(cx, false);
         }
 
         let comp_count = PageId::component_count();
@@ -1612,6 +1626,11 @@ impl PortalState {
         }
         #[cfg(feature = "data")]
         if let Some(note) = self.data_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(feature = "dock")]
+        if let Some(note) = self.dock_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3387,7 +3406,26 @@ mod tests {
             feature = "workbench",
             feature = "data"
         ))]
-        assert_eq!(PageId::component_count(), 39);
+        assert!(PageId::component_count() >= 39);
+        #[cfg(feature = "dock")]
+        {
+            assert_eq!(PageId::from_slug("dock-layout"), Some(PageId::DockLayout));
+            assert_eq!(PageId::from_slug("dock"), Some(PageId::DockLayout));
+            assert_eq!(
+                PageId::DockLayout.meta().default_case_id,
+                "dock-layout/default"
+            );
+            assert_eq!(PageId::DockLayout.meta().feature, Some("dock"));
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        ))]
+        assert_eq!(PageId::component_count(), 40);
     }
 
     #[test]

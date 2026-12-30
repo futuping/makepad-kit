@@ -34,6 +34,8 @@ pub enum PageId {
     DataGrid,
     Dialog,
     Divider,
+    #[cfg(feature = "dock")]
+    DockLayout,
     #[cfg(feature = "feedback")]
     EmptyState,
     Field,
@@ -125,6 +127,8 @@ impl PageId {
         Self::DataGrid,
         Self::Dialog,
         Self::Divider,
+        #[cfg(feature = "dock")]
+        Self::DockLayout,
         #[cfg(feature = "feedback")]
         Self::EmptyState,
         Self::Field,
@@ -265,6 +269,8 @@ impl PageId {
             "treeview" | "kittreeview" | "filetree" | "tree" => Some(Self::TreeView),
             #[cfg(feature = "data")]
             "virtuallist" | "kitvirtuallist" | "portallist" => Some(Self::VirtualList),
+            #[cfg(feature = "dock")]
+            "docklayout" | "kitdocklayout" | "dock" => Some(Self::DockLayout),
             _ => None,
         }
     }
@@ -866,6 +872,35 @@ if let Some(commit) = grid.cell_committed(actions) {
         usage_code: r#"KitDivider{}
 KitDivider{ text: "OR" }
 KitDividerVertical{}"#,
+    },
+    #[cfg(feature = "dock")]
+    PageMeta {
+        id: PageId::DockLayout,
+        slug: "dock-layout",
+        default_case_id: "dock-layout/default",
+        feature: Some("dock"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_dock_layout),
+        container_id: ids!(page_dock_layout),
+        title: "Dock Layout",
+        lead: "Versioned `schema: 1` split-tree & tab-group docking workspace (`features = [\"dock\"]`) with pointer drag-to-dock, keyboard `Dock ▾` menu, 6-stage missing-plugin & bad-ratio degraded recovery, and multi-window isolation.",
+        toc: [
+            ("Overview", 0.0),
+            ("6-Stage Migration & Recovery", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "dock layout docklayout workspace split tabs persistence json schema migration plugin recovery dock",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["dock"] }
+use mod.kit.*
+
+dock := KitDockLayout{ width: Fill height: 360.0 }"#,
+        usage_code: r#"let dock = self.ui.kit_dock_layout(cx, ids!(dock));
+let report = dock.restore_from_json(cx, &saved_json);
+if report.degraded {
+    // Primary workspace stays visible; `report.unrecovered_raw_snapshot` preserved for host!
+}"#,
     },
     #[cfg(feature = "feedback")]
     PageMeta {

@@ -19,12 +19,13 @@ name = "makepad-kit-settings"
 path = "src/bin/makepad-kit-settings.rs"
 
 [features]
-default = ["forms", "overlays", "feedback", "workbench", "data"]
+default = ["forms", "overlays", "feedback", "workbench", "data", "dock"]
 forms = ["makepad-kit/forms"]
 overlays = ["makepad-kit/overlays"]
 feedback = ["makepad-kit/feedback"]
 workbench = ["makepad-kit/workbench"]
 data = ["makepad-kit/data"]
+dock = ["workbench", "makepad-kit/dock"]
 
 [dependencies]
 makepad-kit.workspace = true

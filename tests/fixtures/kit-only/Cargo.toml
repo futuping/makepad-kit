@@ -14,6 +14,11 @@ overlays = ["makepad-kit/overlays"]
 feedback = ["makepad-kit/feedback"]
 workbench = ["makepad-kit/workbench"]
 data = ["makepad-kit/data"]
+dock = ["makepad-kit/dock"]
+
+[[example]]
+name = "dock_controls"
+required-features = ["dock"]
 
 [[example]]
 name = "data_controls"

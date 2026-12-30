@@ -16,6 +16,8 @@ pub mod context_menu;
 pub mod data_grid;
 pub mod dialog;
 pub mod divider;
+#[cfg(feature = "dock")]
+pub mod dock_layout;
 #[cfg(feature = "feedback")]
 pub mod empty_state;
 pub mod field;

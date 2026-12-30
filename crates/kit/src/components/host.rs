@@ -2308,6 +2308,13 @@ impl KitHost {
                 {
                     bc.commit_from_host(cx, &chosen_id);
                 } else {
+                    #[cfg(feature = "dock")]
+                    if let Some(mut dk) =
+                        widget.borrow_mut::<crate::components::dock_layout::KitDockLayout>()
+                    {
+                        dk.commit_from_host(cx, &chosen_id);
+                        return;
+                    }
                     cx.widget_action(owner_uid, KitSelectAction::Changed(chosen_id));
                 }
             }

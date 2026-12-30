@@ -58,6 +58,13 @@ macro_rules! kit_app_main {
 }
 
 pub mod prelude {
+    #[cfg(feature = "dock")]
+    pub use crate::components::dock_layout::{
+        DockAxis, DockDropZone, DockMetrics, DockMoveError, DockNode, DockPanelSpec,
+        DockRecoveryReport, DockState, FlatDockGroup, KitDockLayout, KitDockLayoutAction,
+        KitDockLayoutRef, KitDockLayoutWidgetExt, KitDockLayoutWidgetRefExt, CURRENT_DOCK_SCHEMA,
+        MAX_DOCK_DEPTH, MAX_DOCK_RATIO, MIN_DOCK_RATIO,
+    };
     #[cfg(feature = "feedback")]
     pub use crate::components::{
         alert::{
@@ -300,6 +307,10 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::table::script_mod(vm);
         components::data_grid::script_mod(vm);
         components::pagination::script_mod(vm);
+    }
+    #[cfg(feature = "dock")]
+    {
+        components::dock_layout::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -6366,5 +6377,189 @@ mod tests {
             filter_w.as_kit_text_input().focused(&cx),
             "ClearFilter must restore keyboard focus to registered filter input"
         );
+    }
+
+    #[cfg(feature = "dock")]
+    fn build_dock_b5_script(vm: &mut ScriptVm) -> ScriptValue {
+        vm.eval(script! {
+            use mod.prelude.widgets.*
+            use mod.kit.*
+
+            View{
+                width: Fill
+                height: Fill
+                flow: Down
+                spacing: 12.0
+                dock_a := KitDockLayout{
+                    width: 720.0
+                    height: 320.0
+                    window_id: "win-a"
+                    panel_0_id: "editor"
+                    panel_0: View{
+                        width: Fill height: Fill
+                        ed_input := KitTextInput{ width: 220.0 text: "SELECT * FROM orders;" }
+                    }
+                }
+                dock_b := KitDockLayout{
+                    width: 720.0
+                    height: 220.0
+                    window_id: "win-b"
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "dock")]
+    #[test]
+    fn b5_dock_layout_save_reopen_missing_plugin_keyboard_menu_and_dual_instance_isolation() {
+        let mut cx = fresh_test_cx();
+        let val = cx.with_vm(build_dock_b5_script);
+        let mut root = cx.with_vm(|vm| WidgetRef::script_from_value(vm, val));
+        cx.widget_tree().set_root_widget(root.clone());
+
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(820.0, 720.0));
+        let dock_a = root.widget(&cx, ids!(dock_a)).as_kit_dock_layout();
+        let dock_b = root.widget(&cx, ids!(dock_b)).as_kit_dock_layout();
+
+        let mk_panels = |include_plugin: bool| {
+            let mut v = vec![
+                DockPanelSpec::new("files", "Explorer"),
+                DockPanelSpec::new("editor", "SQL Editor").pinned_primary(),
+                DockPanelSpec::new("table", "Results"),
+            ];
+            if include_plugin {
+                v.push(DockPanelSpec::new("metrics_plugin", "Metrics Plugin"));
+            }
+            v
+        };
+        let default_tree = || {
+            DockNode::split(
+                DockAxis::Horizontal,
+                0.26,
+                DockNode::tabs(vec!["files"], "files"),
+                DockNode::tabs(vec!["editor", "table"], "editor"),
+            )
+        };
+        dock_a.configure(&mut cx, mk_panels(true), "editor", default_tree());
+        dock_b.configure(&mut cx, mk_panels(false), "editor", default_tree());
+        win.draw(&mut cx, &mut root, 2.0);
+
+        // 1. Split `metrics_plugin` + `table` into a bottom pane on `dock_a` and serialize `schema: 1` JSON!
+        dock_a.restore_from_json(
+            &mut cx,
+            r#"{
+              "schema": 1,
+              "root": {
+                "axis": "horizontal",
+                "ratio": 0.25,
+                "first": { "tabs": ["files"], "active": "files" },
+                "second": {
+                  "axis": "vertical",
+                  "ratio": 0.62,
+                  "first": { "tabs": ["editor"], "active": "editor" },
+                  "second": { "tabs": ["metrics_plugin"], "active": "metrics_plugin" }
+                }
+              }
+            }"#,
+        );
+        let saved_with_plugin = dock_a.to_json_pretty();
+        assert!(saved_with_plugin.contains("\"schema\": 1"));
+        assert_eq!(dock_a.groups().len(), 3);
+
+        // 2. Simulate reopening after uninstalling `metrics_plugin`:
+        //    - Degraded recovery collapses empty bottom branch, keeps core `editor` visible,
+        //      preserves `unrecovered_raw_snapshot`, and mounts `"Reset default"` button!
+        dock_a.set_panels(&mut cx, mk_panels(false), "editor");
+        let rec_acts = cx.capture_actions(|cx| {
+            let rep = dock_a.restore_from_json(cx, &saved_with_plugin);
+            assert!(rep.degraded);
+            assert_eq!(rep.missing_panels, vec!["metrics_plugin".to_owned()]);
+            assert_eq!(
+                rep.unrecovered_raw_snapshot.as_deref(),
+                Some(saved_with_plugin.as_str())
+            );
+        });
+        assert!(dock_a.degraded_recovered(&rec_acts).is_some());
+        assert_eq!(dock_a.groups().len(), 2);
+        assert!(dock_a.groups().iter().any(|g| g.active == "editor"));
+
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        // 3. Keyboard alternative (`"Dock ▾"` button -> `KitHost` menu -> `ReturnKey` KeyDown + KeyUp)
+        //    and multi-instance isolation (`dock_b` untouched by `dock_a` reset)!
+        let _ = dock_b.move_panel(&mut cx, "table", "root.0", DockDropZone::Bottom, 0.4);
+        assert_eq!(dock_b.groups().len(), 3);
+
+        let mut dock_menu_btn = None;
+        root.widget(&cx, ids!(dock_a)).children(&mut |id, ch| {
+            if id != live_id!(recovery_reset_btn)
+                && ch.borrow::<Button>().is_some()
+                && dock_menu_btn.is_none()
+            {
+                dock_menu_btn = Some(ch);
+            }
+        });
+        let mbtn = dock_menu_btn.expect("Dock ▾ menu button");
+        cx.set_key_focus(mbtn.area());
+        settle_focus(&mut cx, &root);
+
+        // Open `Dock ▾` via ReturnKey (KeyDown + KeyUp must NOT immediately close or re-open!)
+        let kd = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::ReturnKey,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 0.1,
+        });
+        let ku = Event::KeyUp(KeyEvent {
+            key_code: KeyCode::ReturnKey,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 0.12,
+        });
+        root.handle_event(&mut cx, &kd, &mut Scope::empty());
+        root.handle_event(&mut cx, &ku, &mut Scope::empty());
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(
+            root.widget(&cx, ids!(host))
+                .as_kit_host()
+                .has_open_menu(&cx),
+            "Dock ▾ keyboard trigger must open KitHost menu"
+        );
+
+        // Jump to `End` ("Reset layout to default") and press ReturnKey -> resets `dock_a` ONLY!
+        let end_kd = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::End,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 0.2,
+        });
+        root.handle_event(&mut cx, &end_kd, &mut Scope::empty());
+        let reset_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &kd, &mut Scope::empty());
+            root.handle_event(cx, &ku, &mut Scope::empty());
+        });
+        assert!(dock_a.reset_triggered(&reset_acts).is_some());
+        assert!(dock_a.last_recovery().is_none());
+        // `dock_b` MUST still have its 3-pane custom layout!
+        assert_eq!(dock_b.groups().len(), 3);
+
+        // Theme reload preserves both `dock_a` and `dock_b` split trees!
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                makepad_widgets::script_mod(vm);
+                super::script_mod(vm);
+                let reloaded_val = build_dock_b5_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        set_base_theme(&mut cx, BaseTheme::Light);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(dock_a.groups().len(), 2);
+        assert_eq!(dock_b.groups().len(), 3);
     }
 }
