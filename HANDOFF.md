@@ -20,8 +20,8 @@
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
 | 已有交付 | **v0.1 + v0.2 + v0.3 + v0.4（`7de714c`）+ v0.5 全量收官 `D1`..`D4`（`01aa1b2`、`dcae56d`、`33cb7ac` + `D4`）共全部 56/56 计划组件与 5 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`、K-055 `KitSkeleton`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033、K-045 `KitInlineRename`）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`）+ `graph` 实验特性（`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、K-041..044 + 双空间索引 + 三级 LOD）+ `inspector`（K-046 `KitPropertyGrid`、K-047 `KitInspectorPanel`）+ `rich-text`（K-048 `KitMarkdownView`）+ `adaptive`（K-049 `KitDrawer`、K-050 `KitNavigationStack`）+ `pickers`（K-051 `KitDatePicker`、K-052 `KitTimePicker`、K-053 `KitColorPicker`、K-054 `KitTagInput`）+ `dropzone`（K-056 `KitFileDrop`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），63 个 Web 页面含全部 56 个组件页与 5 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`、`#graph-studio`、`#adaptive-workspace`），窄屏 `390px`/`320px`/`667×375` 响应式导航/检索/代码复制与首错可见性适配，分平台逐组件真实能力矩阵，`10k` 列表/网格与 `1k/3k` & `10k/30k` 图画布五轮 Release Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、B1..B6（`22f0349`）、C1..C4（`7de714c`）、D1..D4（`308d497`）、X1..X3（`d32d076`）、**Q**（常驻 `K-001`..`K-012` 视觉/分数倍率/双窗隔离补证）已验收 → 进入 **发布准备 `R1`**（随后执行 `R2`） |
-| 下一次可见成果 | `R1`（64 项 `K-001`..`K-064` 去向核对表、两个独立持锁外部消费工程、`A -> B` 与 `B -> C` 两轮升级演练、`docs/migration.md`、`CHANGELOG.md`、`CONTRIBUTING.md` 及资源/许可审计）→ `R2` |
+| 当前任务 | A0..A8、B1..B6（`22f0349`）、C1..C4（`7de714c`）、D1..D4（`308d497`）、X1..X3（`d32d076`）、Q（`fec512f`）、**R1**（64 项全清单审查、双独立持锁消费工程、`A -> B -> C` 两轮快照升级回退演练、迁移/变更/贡献文档与许可核查）已验收 → 进入 **收官演练与最终反思 `R2`** |
+| 下一次可见成果 | `R2`（`$TMPDIR` 干净 `git clone` 与精确 Git `rev` 外部消费者验证、全量 21 场景 `scripts/check-ui`、`scripts/build-web` + `ego-browser` `/` 与 `/settings.html` 双入口实测、路径卫生、`nix flake check` 与最终对抗性反思报告） |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -81,8 +81,8 @@
 | X1 | D4 | K-057、060、061，内容与媒体实验 | 已验收（`candidates` 隔离特性、`KitChartExperiment`/`parse_math_expression`/`KitImageViewerExperiment`、`examples/candidates_x1.rs` + `candidates_x1.py`、`docs/candidates.md`） |
 | X2 | D4 | K-058、059，两个编辑器的真实交互原型与引擎决策 | 已验收（`candidates` 隔离特性、`CodeEditorExperiment` 50k 行 + 20k 长行 / `RichTextEditorExperiment` 结构化块与往返、`examples/candidates_x2.rs` + `candidates_x2.py`、`docs/candidates.md`） |
 | X3 | D4 | K-062–064，路径编辑、树选择和看板 | 已验收（`candidates` 隔离特性、`KitEdgeEditorExperiment`/`TreeSelectModel`/`KanbanBoardModel`、`examples/candidates_x3.rs` + `candidates_x3.py`、`docs/candidates.md`） |
-| R1 | A8、B6、C4、D4、Q、X1–X3 | 逐项审查、两个独立消费者、两轮升级、候选结论与迁移文档 | 待做 |
-| R2 | R1 | 干净克隆演练、授权范围内准备交付、逐项列明限制与版本证据 | 待做 |
+| R1 | A8、B6、C4、D4、Q、X1–X3 | 逐项审查、两个独立消费者、两轮升级、候选结论与迁移文档 | 已验收（`docs/release-audit.md` + `release_audit_covers_all_64_*`、`tests/consumers/lite-settings` & `studio-workspace` 独立持锁、`ad5fe82 -> 22f0349 -> HEAD` 两轮升级回退实测、`docs/migration.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`ci.yml` 特性矩阵） |
+| R2 | R1 | 干净克隆演练、授权范围内准备交付、逐项列明限制与版本证据 | 进行中 |
 
 缺少真机时把对应验收标为待补证，不宣告该平台完成。原规划按单人全职估算 v0.2 约 4–6 周、v0.3 约 6–9 周、v0.4 约 6–10 周、v0.5 约 4–7 周。用实际进度重估，时间不作通过条件。
 
@@ -736,7 +736,7 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · Q（常驻 `K-001`..`K-012` 视觉令牌、分数倍率、外扩光晕/浮层阴影像素带与双系统窗口隔离补证）
+### 最近一批 · R1（64 项全清单审查、双独立持锁外部消费者、`A -> B -> C` 两轮升级演练与迁移/维护文档）
 
-- 基于 `d32d076`（X1–X3），完成 **`Q` 常驻组件视觉、分数倍率与双窗补证**：① 在 [test_compare.py](tests/visual/test_compare.py) 为第二组冻结 Button 基准（`shadcn-captions.png` + `captions.json`）补齐离线 SHA-256 哈希锁定（零改动冻结 PNG 与 `compare.py`）；② 新增纯常驻（零可选特性）双原生系统窗口消费样例 [resident_dual_window.rs](tests/fixtures/kit-only/examples/resident_dual_window.rs) 与双倍率自动化场景 [resident_audit_q.py](tests/scenarios/resident_audit_q.py)（已接入 `scripts/check-ui`），在 `2.0×` 与 `1.25×` 分数倍率、明暗双主题与 `320px` 多语种（中/英/德）窄窗下定量断言：鼠标点击 `IconButton` 四边外扩带 **`0` 光晕像素** vs 键盘 `Tab` 聚焦四条直边对称 `3px` 外扩光晕（杜绝四角三角残影）、`1.25×` `Divider` 连续整数设备像素不断裂、`Select` 弹层底缘 `shadow-md` 外阴影像素、`Tooltip` 揭示帧与稳定帧 **`0.0px` 零坐标跳动**及 `≤ 260px` 折行与 `45°` 菱形箭头、`Dialog` 底部 `KitTextInput` 在 `border-t` 底栏托盘上方不截断 `3px` 底边光晕；③ 在真双窗实测中捕获并修复两项跨窗口浮层缺陷：`pass_id_for_area`（[host.rs](crates/kit/src/components/host.rs)）沿 `codeflow_parent_id` 回溯 `Overlay` 子 `DrawList` 所属窗口 `DrawPassId`（确保窗口 A 打开模态 `KitDialog` + `KitSelect` 时绝不阻塞窗口 B 点击），并在 `KitDialog`（[dialog.rs](crates/kit/src/components/dialog.rs)）与 `KitDrawer`（[drawer.rs](crates/kit/src/components/drawer.rs)）处理 `Escape` 前增加 `navigation::window_receives_keys` 聚焦窗口校验；④ 在 [tests/visual/README.md](tests/visual/README.md) 与 [docs/compatibility.md](docs/compatibility.md) 如实分列三组常驻组件实测结果与 Windows/Linux 待补证边界。
-- 本地提交于 `main`（未推送远端）。**下一步（发布准备 `R1` → 干净克隆收官演练与最终反思 `R2`）**：建立 64 项 `K-001`..`K-064` 完整审查表，落地两个独立持锁外部消费工程，执行 `A -> B` 与 `B -> C` 两轮真实快照升级演练并交付 `docs/migration.md`、`CHANGELOG.md`、`CONTRIBUTING.md` 与第三方资源许可核查。
+- 基于 `fec512f`（Q），完成 **`R1` 稳定化与发布准备**：① 在 [docs/release-audit.md](docs/release-audit.md) 建立全部 64 个 `K-001`..`K-064` 编号去向与稳定等级核对表（`26 Stable`、`26 Preview`、`4 Experimental`、`8 Candidate`），并在 `makepad-kit-gallery` 新增 `release_audit_covers_all_64_components_and_matches_catalog_1_to_1` 自动化单测保证 `components.csv`、`catalog.rs`、`release-audit.md` 与 `candidates.md` 严格 1:1 对齐；② 新增两个彼此独立持锁的外部消费工作区：[tests/consumers/lite-settings](tests/consumers/lite-settings)（同时覆盖 `--no-default-features` 纯常驻 `minimal-resident` 与 `forms + feedback` 轻量设置表单、`KIT_FONT_ASSETS` 校验与 `v1 -> v3` 快照迁移）和 [tests/consumers/studio-workspace](tests/consumers/studio-workspace)（独立 `Cargo.lock` 启用全部 12 项生产/实验特性并验证 `v0.3` 缺失插件 Dock 降级恢复与图工作区撤销一致性），同步接入 [.github/workflows/ci.yml](.github/workflows/ci.yml) 全特性切片矩阵；③ 在 `$TMPDIR` 临时 Git 工作树检出真实历史快照 `A`（`ad5fe82` · v0.1）、`B`（`22f0349` · v0.3）与 `C`（当前工作区 · v0.5+Q），实测完成 `A -> B` 与 `B -> C` 两轮状态落盘、升级迁移、重启与双向回退验证，完整记录于 [docs/migration.md](docs/migration.md)；④ 交付 [CHANGELOG.md](CHANGELOG.md)、[CONTRIBUTING.md](CONTRIBUTING.md)（含组件 PR 模板与月度上游 Makepad rev 升级手册）及全量双许可/OFL/ISC/MIT 资源核查。
+- 本地提交于 `main`（未推送远端）。**下一步（干净克隆演练与最终对抗性自省 `R2`）**：在 `$TMPDIR` 执行干净 `git clone` 与精确 Git `rev` 外部消费者演练，复跑全量 `scripts/check-ui`、`scripts/build-web` 与 `ego-browser` `/` & `/settings.html` 双入口实测、路径卫生与 `nix flake check`，最后逐行做对抗性反思（`最后还要反思有没有可能犯错？！`）并交付完整结项报告。

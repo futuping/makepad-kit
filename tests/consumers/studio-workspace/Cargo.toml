@@ -1,0 +1,25 @@
+# Independent external consumer #2: multi-panel data, dock, graph & adaptive studio workspace.
+# Maintains its own standalone workspace and Cargo.lock without workspace feature unification.
+[workspace]
+
+[package]
+name = "studio-workspace"
+version = "0.1.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+makepad-kit = { path = "../../../crates/kit", default-features = false, features = [
+    "forms",
+    "overlays",
+    "feedback",
+    "workbench",
+    "data",
+    "dock",
+    "graph",
+    "inspector",
+    "rich-text",
+    "adaptive",
+    "pickers",
+    "dropzone",
+] }

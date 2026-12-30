@@ -43,7 +43,12 @@ jobs:
             cargo test --locked -p makepad-kit --no-default-features --features feedback
             cargo test --locked -p makepad-kit --no-default-features --features workbench
             cargo test --locked -p makepad-kit --no-default-features --features forms,overlays,feedback
-            cargo test --locked -p makepad-kit --no-default-features --features forms,overlays,feedback,workbench
+            cargo test --locked -p makepad-kit --no-default-features --features data,workbench,dock
+            cargo test --locked -p makepad-kit --no-default-features --features graph
+            cargo test --locked -p makepad-kit --no-default-features --features graph,inspector,rich-text
+            cargo test --locked -p makepad-kit --no-default-features --features adaptive,pickers,dropzone
+            cargo test --locked -p makepad-kit-model --features candidates
+            cargo clippy --locked -p makepad-kit --no-default-features --features candidates --all-targets -- -D warnings
             python3 -m unittest discover -s tests/visual
             cargo build --locked -p makepad-kit-gallery --bins
             cargo check --locked -p makepad-kit-gallery --no-default-features
@@ -52,7 +57,7 @@ jobs:
             cargo check --locked -p makepad-kit-gallery --no-default-features --features feedback
             cargo check --locked -p makepad-kit-gallery --no-default-features --features workbench
 
-            # Separate invocation so workspace feature unification cannot mask missing imports.
+            # Separate invocations so workspace feature unification cannot mask missing imports.
             fixture=tests/fixtures/kit-only/Cargo.toml
             cargo fmt --manifest-path "$fixture" -- --check
             cargo check --locked --no-default-features --all-targets --manifest-path "$fixture"
@@ -61,7 +66,20 @@ jobs:
             cargo check --locked --no-default-features --features feedback --all-targets --manifest-path "$fixture"
             cargo check --locked --no-default-features --features workbench --all-targets --manifest-path "$fixture"
             cargo check --locked --no-default-features --features forms,overlays,feedback --all-targets --manifest-path "$fixture"
-            cargo check --locked --no-default-features --features forms,overlays,feedback,workbench --all-targets --manifest-path "$fixture"
+            cargo check --locked --no-default-features --features data,workbench,dock --all-targets --manifest-path "$fixture"
+            cargo check --locked --no-default-features --features graph --all-targets --manifest-path "$fixture"
+            cargo check --locked --no-default-features --features forms,feedback,workbench,graph,inspector,rich-text --all-targets --manifest-path "$fixture"
+            cargo check --locked --no-default-features --features forms,feedback,adaptive,pickers,dropzone --all-targets --manifest-path "$fixture"
+            cargo check --locked --no-default-features --features candidates,graph --all-targets --manifest-path "$fixture"
             cargo tree --locked --manifest-path "$fixture" -e features
             cargo test --locked --manifest-path "$fixture" --example navigation
+
+            # Two genuinely independent external consumer workspaces with separate Cargo.locks (R1).
+            lite=tests/consumers/lite-settings/Cargo.toml
+            studio=tests/consumers/studio-workspace/Cargo.toml
+            cargo fmt --manifest-path "$lite" -- --check
+            cargo check --locked --no-default-features --manifest-path "$lite" --bin minimal-resident
+            cargo test --locked --manifest-path "$lite"
+            cargo fmt --manifest-path "$studio" -- --check
+            cargo test --locked --manifest-path "$studio"
           VERIFY

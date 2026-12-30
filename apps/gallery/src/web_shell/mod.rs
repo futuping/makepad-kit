@@ -4025,4 +4025,78 @@ mod tests {
             );
         });
     }
+
+    #[cfg(all(
+        feature = "forms",
+        feature = "overlays",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "data",
+        feature = "dock",
+        feature = "graph",
+        feature = "inspector",
+        feature = "rich-text",
+        feature = "adaptive",
+        feature = "pickers",
+        feature = "dropzone"
+    ))]
+    #[test]
+    fn release_audit_covers_all_64_components_and_matches_catalog_1_to_1() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root");
+        let csv = std::fs::read_to_string(root.join("docs/components.csv"))
+            .expect("read docs/components.csv");
+        let audit = std::fs::read_to_string(root.join("docs/release-audit.md"))
+            .expect("read docs/release-audit.md");
+        let candidates = std::fs::read_to_string(root.join("docs/candidates.md"))
+            .expect("read docs/candidates.md");
+
+        let catalog_cases: std::collections::BTreeSet<&str> = PageId::ALL
+            .iter()
+            .filter(|p| p.meta().section == TopSection::Components)
+            .map(|p| p.meta().default_case_id)
+            .collect();
+        assert_eq!(catalog_cases.len(), 56);
+
+        let mut planned_count = 0usize;
+        let mut candidate_count = 0usize;
+        for (idx, line) in csv.lines().skip(1).enumerate() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let cols: Vec<&str> = line.split(',').collect();
+            let k_id = cols[0];
+            let expected_id = format!("K-{:03}", idx + 1);
+            assert_eq!(k_id, expected_id, "components.csv ordering mismatch");
+            assert!(
+                audit.contains(&format!("| {k_id} |")),
+                "docs/release-audit.md missing row for {k_id}"
+            );
+            let milestone = cols[1];
+            // Default story key is second-to-last column unless prerequisite column had quoted comma:
+            let default_key = cols
+                .iter()
+                .find(|c| c.ends_with("/default"))
+                .copied()
+                .unwrap_or_else(|| panic!("missing */default key in {line}"));
+            if milestone == "候选" {
+                candidate_count += 1;
+                assert!(
+                    candidates.contains(k_id) && candidates.contains(default_key),
+                    "docs/candidates.md missing {k_id} ({default_key})"
+                );
+            } else {
+                planned_count += 1;
+                assert!(
+                    catalog_cases.contains(default_key),
+                    "Portal catalog missing planned component default_case_id {default_key} ({k_id})"
+                );
+            }
+        }
+        assert_eq!(planned_count, 56);
+        assert_eq!(candidate_count, 8);
+    }
 }

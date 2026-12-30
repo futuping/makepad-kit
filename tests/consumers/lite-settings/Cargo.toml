@@ -1,0 +1,25 @@
+# Independent external consumer #1: lightweight settings & rollout form app.
+# Maintains its own standalone workspace and Cargo.lock without workspace feature unification.
+[workspace]
+
+[package]
+name = "lite-settings"
+version = "0.1.0"
+publish = false
+edition = "2021"
+
+[features]
+default = ["forms-suite"]
+forms-suite = ["makepad-kit/forms", "makepad-kit/feedback"]
+
+[[bin]]
+name = "lite-settings"
+path = "src/main.rs"
+required-features = ["forms-suite"]
+
+[[bin]]
+name = "minimal-resident"
+path = "src/bin/minimal_resident.rs"
+
+[dependencies]
+makepad-kit = { path = "../../../crates/kit", default-features = false }
