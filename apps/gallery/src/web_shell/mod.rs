@@ -5,6 +5,7 @@ use makepad_kit::prelude::*;
 pub mod catalog;
 mod pages_a;
 mod pages_adaptive;
+mod pages_adaptive_workspace;
 mod pages_b;
 mod pages_blocks;
 mod pages_content_input;
@@ -79,9 +80,12 @@ script_mod! {
                         }
                     }
 
-                    top_nav_docs := TopNavItem{ text: "Docs" }
-                    top_nav_components := TopNavItem{ text: "Components" active: true }
-                    top_nav_blocks := TopNavItem{ text: "Blocks" }
+                    top_nav_cluster := FlowView{
+                        width: Fit height: 32 flow: Right align: Align{y: 0.5} spacing: 4
+                        top_nav_docs := TopNavItem{ text: "Docs" }
+                        top_nav_components := TopNavItem{ text: "Components" active: true }
+                        top_nav_blocks := TopNavItem{ text: "Blocks" }
+                    }
 
                     View{ width: Fill height: 1 }
 
@@ -124,24 +128,30 @@ script_mod! {
                         }
                     }
 
-                    View{ width: 6 height: 1 }
-                    SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
-                    View{ width: 4 height: 1 }
+                    header_extra_a := FlowView{
+                        width: Fit height: 32 flow: Right align: Align{y: 0.5} spacing: 4
+                        View{ width: 6 height: 1 }
+                        SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
+                        View{ width: 4 height: 1 }
 
-                    repo_copy_btn := KitButtonGhost{
-                        height: 30
-                        draw_bg.border_radius: 8.0
-                        text: "GitHub"
+                        repo_copy_btn := KitButtonGhost{
+                            height: 30
+                            draw_bg.border_radius: 8.0
+                            text: "GitHub"
+                        }
+
+                        SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
+                        View{ width: 2 height: 1 }
                     }
-
-                    SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
-                    View{ width: 2 height: 1 }
 
                     theme_toggle_btn := ThemeToggleBtn{}
 
-                    View{ width: 4 height: 1 }
-                    cta_blocks_btn := KitButtonSm{
-                        text: "+ Blocks"
+                    header_extra_b := FlowView{
+                        width: Fit height: 32 flow: Right align: Align{y: 0.5} spacing: 4
+                        View{ width: 4 height: 1 }
+                        cta_blocks_btn := KitButtonSm{
+                            text: "+ Blocks"
+                        }
                     }
                 }
 
@@ -171,6 +181,7 @@ script_mod! {
                             nav_create_project := SidebarItem{ text: "Create Project" }
                             nav_data_workbench := SidebarItem{ text: "Data Workbench" }
                             nav_graph_studio := SidebarItem{ text: "Graph Studio" }
+                            nav_adaptive_workspace := SidebarItem{ text: "Adaptive Workspace" }
 
                             View{ height: 18 width: Fill }
                             SidebarSectionLabel{ text: "Components" }
@@ -244,9 +255,9 @@ script_mod! {
                         center_column := FlowView{
                             width: 704 height: Fit flow: Down
 
-                            // H1 + Copy DSL + Previous / Next Arrows
+                            // H1 + Copy DSL + Previous / Next Arrows (wraps cleanly on 320px/390px)
                             FlowView{
-                                width: Fill height: Fit flow: Right align: Align{y: 0.5}
+                                width: Fill height: Fit flow: Right{ wrap: true } align: Align{y: 0.5}
                                 spacing: 6
                                 page_h1 := H1{ text: "Button" }
                                 View{ width: Fill height: 1 }
@@ -307,6 +318,7 @@ script_mod! {
                             page_create_project := CreateProjectPage{ visible: false }
                             page_data_workbench := DataWorkbenchPage{ visible: false }
                             page_graph_studio := GraphStudioPage{ visible: false }
+                            page_adaptive_workspace := AdaptiveWorkspacePage{ visible: false }
                             page_alert := AlertPage{ visible: false }
                             page_badge := BadgePage{ visible: false }
                             page_breadcrumb := BreadcrumbPage{ visible: false }
@@ -725,6 +737,7 @@ pub struct PortalState {
     #[cfg(feature = "pickers")]
     pickers_pages: pages_pickers::PickersPagesState,
     content_input_pages: pages_content_input::ContentInputPagesState,
+    adaptive_workspace: pages_adaptive_workspace::AdaptiveWorkspaceBlockState,
     inspector_pages: pages_inspector::InspectorPagesState,
 
     // Embedded Workspace Settings Block state
@@ -758,6 +771,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_dock::script_mod(vm);
     pages_graph::script_mod(vm);
     pages_adaptive::script_mod(vm);
+    pages_adaptive_workspace::script_mod(vm);
     pages_pickers::script_mod(vm);
     pages_content_input::script_mod(vm);
     pages_inspector::register_scripts(vm);
@@ -853,6 +867,14 @@ impl PortalState {
         #[cfg(feature = "pickers")]
         self.pickers_pages.init(cx, ui);
         self.content_input_pages.init(cx, ui);
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "adaptive",
+            feature = "pickers",
+            feature = "dropzone"
+        ))]
+        self.adaptive_workspace.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -874,13 +896,35 @@ impl PortalState {
         }
         let show_toc = width >= 1140.0;
         let show_sidebar = width >= 840.0;
+        let show_search_pill = width >= 680.0;
+        let show_full_header = width >= 560.0;
         ui.view(cx, ids!(right_toc_rail)).set_visible(cx, show_toc);
         ui.view(cx, ids!(left_sidebar))
             .set_visible(cx, show_sidebar);
         ui.view(cx, ids!(search_pill))
-            .set_visible(cx, width >= 680.0);
+            .set_visible(cx, show_search_pill);
+        ui.view(cx, ids!(top_nav_cluster))
+            .set_visible(cx, show_full_header);
+        ui.view(cx, ids!(header_extra_a))
+            .set_visible(cx, show_full_header);
+        ui.view(cx, ids!(header_extra_b))
+            .set_visible(cx, show_full_header);
+        ui.widget(cx, ids!(live_event_pill))
+            .set_visible(cx, show_full_header);
         ui.widget(cx, ids!(mobile_menu_btn))
             .set_visible(cx, !show_sidebar);
+
+        let pad = if width < 520.0 { 12.0 } else { 28.0 };
+        let side_w = if show_sidebar { 236.0 } else { 0.0 };
+        let toc_w = if show_toc { 248.0 } else { 0.0 };
+        let col_w = (width - side_w - toc_w - pad * 2.0).clamp(272.0, 704.0);
+        if let Some(mut sc) = ui.widget(cx, ids!(center_scroll)).borrow_mut::<View>() {
+            sc.layout.padding.left = pad;
+            sc.layout.padding.right = pad;
+        }
+        if let Some(mut col) = ui.widget(cx, ids!(center_column)).borrow_mut::<View>() {
+            col.walk.width = Size::Fixed(col_w);
+        }
     }
 
     pub fn sync_page(&mut self, cx: &mut Cx, ui: &WidgetRef, reset_scroll: bool) {
@@ -942,6 +986,19 @@ impl PortalState {
             ui.web_nav_button(cx, ids!(nav_graph_studio))
                 .set_visible(cx, false);
             ui.view(cx, ids!(page_graph_studio)).set_visible(cx, false);
+        }
+        #[cfg(not(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "adaptive",
+            feature = "pickers",
+            feature = "dropzone"
+        )))]
+        {
+            ui.web_nav_button(cx, ids!(nav_adaptive_workspace))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_adaptive_workspace))
+                .set_visible(cx, false);
         }
         #[cfg(not(feature = "overlays"))]
         {
@@ -1209,6 +1266,16 @@ impl PortalState {
         }
         #[cfg(feature = "pickers")]
         self.pickers_pages.close_overlays(cx, ui);
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "adaptive",
+            feature = "pickers",
+            feature = "dropzone"
+        ))]
+        if target != PageId::AdaptiveWorkspace {
+            self.adaptive_workspace.close_overlays(cx, ui);
+        }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
         self.active_toc = 0;
@@ -1449,6 +1516,16 @@ impl PortalState {
         }
         #[cfg(feature = "adaptive")]
         self.adaptive_pages.handle_event(cx, ui, event);
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "adaptive",
+            feature = "pickers",
+            feature = "dropzone"
+        ))]
+        if self.active_page() == PageId::AdaptiveWorkspace {
+            self.adaptive_workspace.handle_event(cx, ui, event);
+        }
         if matches!(event, Event::Signal) {
             if let Some(target) = Self::web_hash_page(cx) {
                 if Some(target) != self.current_page {
@@ -1922,6 +1999,17 @@ impl PortalState {
             return;
         }
         if let Some(note) = self.content_input_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "adaptive",
+            feature = "pickers",
+            feature = "dropzone"
+        ))]
+        if let Some(note) = self.adaptive_workspace.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }

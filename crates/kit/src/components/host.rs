@@ -377,6 +377,39 @@ pub(crate) fn has_composing_or_dragging_in(cx: &Cx, subtree: &WidgetRef) -> bool
             return true;
         }
     }
+    #[cfg(feature = "pickers")]
+    {
+        if let Some(dp) = subtree.borrow::<crate::components::date_picker::KitDatePicker>() {
+            if dp.state().is_popup_open() {
+                return true;
+            }
+        }
+        if let Some(tp) = subtree.borrow::<crate::components::time_picker::KitTimePicker>() {
+            if tp.state().is_popup_open() {
+                return true;
+            }
+        }
+        if let Some(cp) = subtree.borrow::<crate::components::color_picker::KitColorPicker>() {
+            if cp.state().is_popup_open() {
+                return true;
+            }
+        }
+    }
+    #[cfg(feature = "workbench")]
+    {
+        if let Some(ir) = subtree.borrow::<crate::components::inline_rename::KitInlineRename>() {
+            if ir.is_editing() {
+                return true;
+            }
+        }
+        if let Some(sr) =
+            subtree.borrow::<crate::components::shortcut_recorder::KitShortcutRecorder>()
+        {
+            if sr.is_capturing() {
+                return true;
+            }
+        }
+    }
     let mut found = false;
     subtree.children(&mut |_, child| {
         if !found && has_composing_or_dragging_in(cx, &child) {

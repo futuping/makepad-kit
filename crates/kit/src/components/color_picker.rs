@@ -743,6 +743,10 @@ impl Widget for KitColorPicker {
                 if !composing {
                     match ke.key_code {
                         KeyCode::Escape if !ke.is_repeat => {
+                            let _ = crate::components::host::KitHost::claim_dialog_escape(
+                                cx,
+                                self.last_pass_id,
+                            );
                             let _ = claim_escape(cx);
                             self.active_drag = None;
                             let restored = self.state.cancel_preview();

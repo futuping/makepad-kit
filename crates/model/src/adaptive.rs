@@ -611,13 +611,17 @@ impl NavigationStackState {
         if !list.iter().any(|(k, _)| k == &root_k) {
             list.insert(0, (root_k.clone(), root_k.clone()));
         }
+        let prev_root = self.root_route_key.clone();
         self.registered_routes = list;
         self.root_route_key = root_k.clone();
+        let root_title = self.default_title_for(&root_k);
         if self.stack.is_empty() {
-            let title = self.default_title_for(&root_k);
-            let mut root = NavRouteEntry::new(root_k, title);
+            let mut root = NavRouteEntry::new(root_k, root_title);
             root.instance_seq = self.alloc_seq();
             self.stack.push(root);
+        } else if self.stack[0].route_key == prev_root {
+            self.stack[0].route_key = root_k;
+            self.stack[0].title = root_title;
         }
     }
 

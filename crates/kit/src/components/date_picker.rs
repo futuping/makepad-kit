@@ -776,6 +776,10 @@ impl Widget for KitDatePicker {
                 if !composing {
                     match ke.key_code {
                         KeyCode::Escape if !ke.is_repeat => {
+                            let _ = crate::components::host::KitHost::claim_dialog_escape(
+                                cx,
+                                self.last_pass_id,
+                            );
                             let _ = claim_escape(cx);
                             self.state.cancel_and_restore();
                             self.pending_range_start = None;

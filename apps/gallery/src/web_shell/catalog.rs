@@ -34,6 +34,14 @@ pub enum PageId {
         feature = "rich-text"
     ))]
     GraphStudio,
+    #[cfg(all(
+        feature = "forms",
+        feature = "feedback",
+        feature = "adaptive",
+        feature = "pickers",
+        feature = "dropzone"
+    ))]
+    AdaptiveWorkspace,
     #[cfg(feature = "feedback")]
     Alert,
     #[cfg(feature = "feedback")]
@@ -177,6 +185,14 @@ impl PageId {
             feature = "rich-text"
         ))]
         Self::GraphStudio,
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "adaptive",
+            feature = "pickers",
+            feature = "dropzone"
+        ))]
+        Self::AdaptiveWorkspace,
         #[cfg(feature = "feedback")]
         Self::Alert,
         #[cfg(feature = "feedback")]
@@ -326,6 +342,16 @@ impl PageId {
                 feature = "rich-text"
             ))]
             "graphstudio" | "dag-studio" | "node-studio" => Some(Self::GraphStudio),
+            #[cfg(all(
+                feature = "forms",
+                feature = "feedback",
+                feature = "adaptive",
+                feature = "pickers",
+                feature = "dropzone"
+            ))]
+            "adaptiveworkspace" | "mobile-workspace" | "responsive-workspace" => {
+                Some(Self::AdaptiveWorkspace)
+            }
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
             #[cfg(feature = "forms")]
             "combo-box" | "kitcombobox" => Some(Self::Combobox),
@@ -723,6 +749,44 @@ if let Some(commit) = graph.move_commit_requested(actions) {
         graph.accept_move(cx, commit.tx_id, workspace.document().clone());
     }
 }"#,
+    },
+    #[cfg(all(
+        feature = "forms",
+        feature = "feedback",
+        feature = "adaptive",
+        feature = "pickers",
+        feature = "dropzone"
+    ))]
+    PageMeta {
+        id: PageId::AdaptiveWorkspace,
+        slug: "adaptive-workspace",
+        default_case_id: "blocks/adaptive-workspace",
+        feature: Some("forms, feedback, adaptive, pickers, dropzone"),
+        section: TopSection::Blocks,
+        sidebar_id: ids!(nav_adaptive_workspace),
+        container_id: ids!(page_adaptive_workspace),
+        title: "Adaptive Workspace",
+        lead: "End-to-end v0.5 Adaptive Workspace block walking one live record draft (`R812`) bidirectionally across wide desktop (`1380px`), dock-threshold edges (`900px` vs `899px`), tablet (`768px`), narrow mobile (`390px`, `320px`), and landscape + soft-keyboard occlusion (`667×375`) with `KitNavigationStack`, `KitDrawer`, `KitDatePicker`, `KitTimePicker`, `KitColorPicker`, `KitTagInput`, `KitSkeletonRegion`, and `KitFileDrop`.",
+        toc: [
+            ("Workspace Surface", 0.0),
+            ("Bidirectional Breakpoint Continuity", 520.0),
+            ("Layered Back & Focus Preservation", 840.0),
+            ("Installation", 1120.0),
+            ("Usage", 1380.0),
+        ],
+        keywords: "blocks adaptive workspace v0.5 drawer navigation-stack date-picker time-picker color-picker tag-input skeleton file-drop responsive mobile breakpoint",
+        hero_code: r##"// Cargo.toml: makepad-kit = { ..., features = ["forms", "feedback", "adaptive", "pickers", "dropzone"] }
+aw_nav := KitNavigationStack{ width: Fill height: 320.0 }
+aw_drawer := KitDrawer{ dock_breakpoint_px: 900.0 open: true }
+aw_date := KitDatePicker{ value_iso: "2024-02-29" }
+aw_time := KitTimePicker{ value_24h: "23:59" step_minutes: 15 }
+aw_color := KitColorPicker{ value_hex: "#2563EB" }
+aw_tags := KitTagInput{ max_tags: 6 }
+aw_drop := KitFileDrop{ zone_id: "r812-drop" }"##,
+        usage_code: r#"// Host-owned `AdaptiveWorkspaceModel` preserves R812 draft, scroll anchor, selection,
+// cancelled color previews, and single Modal scrim lock across 1380px <-> 320px:
+workspace.resize_viewport(390.0, 844.0, 0.0);
+assert_eq!(workspace.expected_scrim_locks(), 1);"#,
     },
     #[cfg(feature = "feedback")]
     PageMeta {

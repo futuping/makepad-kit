@@ -364,6 +364,10 @@ pub mod prelude {
     pub use makepad_kit_model::{
         generate_benchmark_dag, GraphStudioHistoryEntry, GraphStudioNodeRow, GraphStudioWorkspace,
     };
+    #[cfg(feature = "adaptive")]
+    pub use makepad_kit_model::{
+        AdaptiveBackResolution, AdaptiveBreakpointTier, AdaptiveRecordDraft, AdaptiveWorkspaceModel,
+    };
 }
 
 pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {

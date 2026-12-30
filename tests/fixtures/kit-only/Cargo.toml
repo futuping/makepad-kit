@@ -23,6 +23,10 @@ pickers = ["makepad-kit/pickers"]
 dropzone = ["makepad-kit/dropzone"]
 
 [[example]]
+name = "adaptive_workspace"
+required-features = ["forms", "feedback", "adaptive", "pickers", "dropzone"]
+
+[[example]]
 name = "content_input_controls"
 required-features = ["feedback", "dropzone"]
 

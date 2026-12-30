@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adaptive;
+pub mod adaptive_workspace;
 pub mod content_input;
 pub mod data;
 pub mod data_grid;
@@ -19,6 +20,7 @@ pub mod pickers;
 pub mod workbench;
 pub mod workbench_nav;
 pub use adaptive::*;
+pub use adaptive_workspace::*;
 pub use content_input::*;
 pub use data::*;
 pub use data_grid::*;
