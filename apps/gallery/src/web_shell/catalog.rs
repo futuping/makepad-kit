@@ -25,6 +25,15 @@ pub enum PageId {
         feature = "dock"
     ))]
     DataWorkbench,
+    #[cfg(all(
+        feature = "forms",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "graph",
+        feature = "inspector",
+        feature = "rich-text"
+    ))]
+    GraphStudio,
     #[cfg(feature = "feedback")]
     Alert,
     #[cfg(feature = "feedback")]
@@ -143,6 +152,15 @@ impl PageId {
             feature = "dock"
         ))]
         Self::DataWorkbench,
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "graph",
+            feature = "inspector",
+            feature = "rich-text"
+        ))]
+        Self::GraphStudio,
         #[cfg(feature = "feedback")]
         Self::Alert,
         #[cfg(feature = "feedback")]
@@ -267,6 +285,15 @@ impl PageId {
                 feature = "dock"
             ))]
             "dataworkbench" | "workbench" | "sql-workbench" => Some(Self::DataWorkbench),
+            #[cfg(all(
+                feature = "forms",
+                feature = "feedback",
+                feature = "workbench",
+                feature = "graph",
+                feature = "inspector",
+                feature = "rich-text"
+            ))]
+            "graphstudio" | "dag-studio" | "node-studio" => Some(Self::GraphStudio),
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
             #[cfg(feature = "forms")]
             "combo-box" | "kitcombobox" => Some(Self::Combobox),
@@ -604,6 +631,47 @@ dw_dock := KitDockLayout{ width: Fill height: 220 window_id: "main-win" }"#,
 // `CommandInvoke { command_id, target_id, window_id }` and halt when disabled:
 if let Some(inv) = registry.resolve_shortcut(&shortcut, "main-win", false, false) {
     // Same `(inv.command_id, inv.target_id, inv.window_id)` across all 4 entry points!
+}"#,
+    },
+    #[cfg(all(
+        feature = "forms",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "graph",
+        feature = "inspector",
+        feature = "rich-text"
+    ))]
+    PageMeta {
+        id: PageId::GraphStudio,
+        slug: "graph-studio",
+        default_case_id: "blocks/graph-studio",
+        feature: Some("forms, feedback, workbench, graph, inspector, rich-text"),
+        section: TopSection::Blocks,
+        sidebar_id: ids!(nav_graph_studio),
+        container_id: ids!(page_graph_studio),
+        title: "Graph Studio",
+        lead: "End-to-end v0.4 Graph Studio block (`graph` experimental) composing `KitNodeGraph`, `KitMiniMap`, `KitGraphControls`, searchable node list, `KitInlineRename`, `KitInspectorPanel` (`KitPropertyGrid`), `KitMarkdownView`, hyperedges, cycle rejection, and reversible step-by-step undo.",
+        toc: [
+            ("Studio Surface", 0.0),
+            ("Hyperedges & Cycle Guard", 460.0),
+            ("Installation", 920.0),
+            ("Usage", 1180.0),
+            ("Undo Parity", 1420.0),
+        ],
+        keywords: "blocks graph studio v0.4 dag nodegraph minimap graph-controls inline-rename property-grid inspector-panel markdown-view hyperedge undo",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms", "feedback", "workbench", "graph", "inspector", "rich-text"] }
+gs_controls := KitGraphControls{}
+gs_graph := KitNodeGraph{ width: Fill height: 340 }
+gs_minimap := KitMiniMap{ width: 184 height: 96 }
+gs_rename := KitInlineRename{ width: 320 }
+gs_inspector := KitInspectorPanel{ width: 324 }
+gs_markdown := KitMarkdownView{ width: Fill }"#,
+        usage_code: r#"// Host-owned `GraphStudioWorkspace` records 1 undo entry per accepted move, connect,
+// rename, or batch property edit (`0` on Esc/blur/CycleDetected/host reject):
+if let Some(commit) = graph.move_commit_requested(actions) {
+    if workspace.apply_move_commit(&commit).is_ok() {
+        graph.accept_move(cx, commit.tx_id, workspace.document().clone());
+    }
 }"#,
     },
     #[cfg(feature = "feedback")]

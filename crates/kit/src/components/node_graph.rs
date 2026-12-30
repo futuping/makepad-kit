@@ -379,6 +379,8 @@ pub struct KitNodeGraph {
     #[rust]
     space_held: bool,
     #[rust]
+    additive_mode: bool,
+    #[rust]
     last_stats: VisibleGraphStats,
 
     #[rust]
@@ -472,6 +474,19 @@ impl KitNodeGraph {
 
     pub fn set_default_camera(&mut self, default_camera: CanvasCameraState) {
         self.default_camera = default_camera.sanitized(self.min_zoom, self.max_zoom);
+    }
+
+    pub fn set_zoom_bounds(&mut self, cx: &mut Cx, min_zoom: f64, max_zoom: f64) {
+        self.min_zoom = min_zoom.clamp(
+            makepad_kit_model::MIN_ENGINE_ZOOM,
+            makepad_kit_model::MAX_ENGINE_ZOOM,
+        );
+        self.max_zoom = max_zoom.clamp(self.min_zoom, makepad_kit_model::MAX_ENGINE_ZOOM);
+        self.runtime_min_zoom = self.min_zoom;
+        self.runtime_max_zoom = self.max_zoom;
+        self.camera_state = self.camera_state.sanitized(self.min_zoom, self.max_zoom);
+        self.default_camera = self.default_camera.sanitized(self.min_zoom, self.max_zoom);
+        self.draw_surface.redraw(cx);
     }
 
     /// Programmatic echo-free camera update (`Echoes: 0` — emits zero `ViewportChanged` actions!).
@@ -743,24 +758,58 @@ impl KitNodeGraph {
         change
     }
 
-    fn draw_sampled_curve(
-        &mut self,
+    #[allow(clippy::too_many_arguments)]
+    fn draw_curve_lod(
+        draw_segment: &mut DrawKitCanvasSegment,
         cx: &mut Cx2d,
         cam: &RebasedCanvasCamera,
         points: &[WorldPoint],
         color: Vec4f,
         half_width: f32,
         clip_screen: ScreenRect,
+        chord_only: bool,
     ) {
         if points.len() < 2 {
             return;
         }
-        let mut screen_pts = Vec::with_capacity(points.len());
+        let pad = (half_width as f64) + 3.0;
+        if chord_only {
+            let p0 = points[0];
+            let p1 = points[points.len() - 1];
+            let (ix0, iy0) = cam.world_to_in_view_f32(p0);
+            let (ix1, iy1) = cam.world_to_in_view_f32(p1);
+            let prev = dvec2(clip_screen.x + ix0, clip_screen.y + iy0);
+            let cur = dvec2(clip_screen.x + ix1, clip_screen.y + iy1);
+            let rx0 = prev.x.min(cur.x) - pad;
+            let ry0 = prev.y.min(cur.y) - pad;
+            let rw = (prev.x.max(cur.x) - prev.x.min(cur.x)) + pad * 2.0;
+            let rh = (prev.y.max(cur.y) - prev.y.min(cur.y)) + pad * 2.0;
+            if !ScreenRect::new(rx0, ry0, rw.max(1.0), rh.max(1.0)).intersects(clip_screen) {
+                return;
+            }
+            draw_segment.line_color = color;
+            draw_segment.half_width = half_width;
+            draw_segment.ax = (prev.x - rx0) as f32;
+            draw_segment.ay = (prev.y - ry0) as f32;
+            draw_segment.bx = (cur.x - rx0) as f32;
+            draw_segment.by = (cur.y - ry0) as f32;
+            draw_segment.draw_abs(
+                cx,
+                Rect {
+                    pos: dvec2(rx0, ry0),
+                    size: dvec2(rw, rh),
+                },
+            );
+            return;
+        }
+
+        let mut screen_pts = [Vec2d::default(); 16];
+        let n_pts = points.len().min(screen_pts.len());
         let mut min_x = f64::INFINITY;
         let mut max_x = f64::NEG_INFINITY;
         let mut min_y = f64::INFINITY;
         let mut max_y = f64::NEG_INFINITY;
-        for &wp in points {
+        for (slot, &wp) in screen_pts[..n_pts].iter_mut().zip(points[..n_pts].iter()) {
             let (ix, iy) = cam.world_to_in_view_f32(wp);
             let sx = clip_screen.x + ix;
             let sy = clip_screen.y + iy;
@@ -768,9 +817,8 @@ impl KitNodeGraph {
             max_x = max_x.max(sx);
             min_y = min_y.min(sy);
             max_y = max_y.max(sy);
-            screen_pts.push(dvec2(sx, sy));
+            *slot = dvec2(sx, sy);
         }
-        let pad = (half_width as f64) + 3.0;
         let bbox = ScreenRect::new(
             min_x - pad,
             min_y - pad,
@@ -781,20 +829,20 @@ impl KitNodeGraph {
             return;
         }
 
-        self.draw_segment.line_color = color;
-        self.draw_segment.half_width = half_width;
-        for seg in screen_pts.windows(2) {
+        draw_segment.line_color = color;
+        draw_segment.half_width = half_width;
+        for seg in screen_pts[..n_pts].windows(2) {
             let prev = seg[0];
             let cur = seg[1];
             let rx0 = prev.x.min(cur.x) - pad;
             let ry0 = prev.y.min(cur.y) - pad;
             let rw = (prev.x.max(cur.x) - prev.x.min(cur.x)) + pad * 2.0;
             let rh = (prev.y.max(cur.y) - prev.y.min(cur.y)) + pad * 2.0;
-            self.draw_segment.ax = (prev.x - rx0) as f32;
-            self.draw_segment.ay = (prev.y - ry0) as f32;
-            self.draw_segment.bx = (cur.x - rx0) as f32;
-            self.draw_segment.by = (cur.y - ry0) as f32;
-            self.draw_segment.draw_abs(
+            draw_segment.ax = (prev.x - rx0) as f32;
+            draw_segment.ay = (prev.y - ry0) as f32;
+            draw_segment.bx = (cur.x - rx0) as f32;
+            draw_segment.by = (cur.y - ry0) as f32;
+            draw_segment.draw_abs(
                 cx,
                 Rect {
                     pos: dvec2(rx0, ry0),
@@ -1258,7 +1306,10 @@ impl Widget for KitNodeGraph {
                 cx.set_key_focus(self.draw_surface.area());
 
                 let world_pt = self.world_at_screen(cx, ScreenPoint::new(fe.abs.x, fe.abs.y));
-                let additive = fe.modifiers.shift || fe.modifiers.logo || fe.modifiers.control;
+                let additive = self.additive_mode
+                    || fe.modifiers.shift
+                    || fe.modifiers.logo
+                    || fe.modifiers.control;
                 match self.state.hit_test(world_pt, self.camera_state.zoom) {
                     GraphHitTarget::Port { endpoint, .. } => {
                         if let Some(tx_id) = self.state.begin_connect(endpoint) {
@@ -1373,6 +1424,8 @@ impl Widget for KitNodeGraph {
             drawn_labels: 0,
             total_edges: self.state.document().edges.len(),
             visible_edges: 0,
+            drawn_edges: 0,
+            lod_tier: 0,
         };
 
         if local_view.has_positive_area() && cam.matrix_f32().iter().all(|v| v.is_finite()) {
@@ -1400,13 +1453,14 @@ impl Widget for KitNodeGraph {
             let ink_foreground = self.ink_foreground;
             let ink_muted = self.ink_muted;
 
-            // 1. Groups:
-            let groups = self.state.document().groups.clone();
-            for grp in &groups {
-                let (ix0, iy0) = cam.world_to_in_view_f32(WorldPoint::new(grp.rect.x, grp.rect.y));
+            // 1. Groups (zero heap clones):
+            let group_count = self.state.document().groups.len();
+            for gi in 0..group_count {
+                let grp_rect = self.state.document().groups[gi].rect;
+                let (ix0, iy0) = cam.world_to_in_view_f32(WorldPoint::new(grp_rect.x, grp_rect.y));
                 let (ix1, iy1) = cam.world_to_in_view_f32(WorldPoint::new(
-                    grp.rect.x + grp.rect.w,
-                    grp.rect.y + grp.rect.h,
+                    grp_rect.x + grp_rect.w,
+                    grp_rect.y + grp_rect.h,
                 ));
                 let gr = ScreenRect::new(
                     turtle_rect.pos.x + ix0,
@@ -1434,15 +1488,21 @@ impl Widget for KitNodeGraph {
                         size: dvec2(gr.w, gr.h),
                     },
                 );
-                if scale >= 0.34 && gr.w >= 48.0 && gr.h >= 24.0 && !grp.label.is_empty() {
+                let grp_label = self.state.document().groups[gi].label.as_str();
+                if scale >= 0.34 && gr.w >= 48.0 && gr.h >= 24.0 && !grp_label.is_empty() {
+                    let grp_label_owned = grp_label.to_owned();
                     let fscale = scale.clamp(0.72, 1.35) as f32;
                     self.draw_group_text.font_scale = fscale;
                     self.draw_group_text.color = ink_muted;
                     let pad_x = (10.0 * scale).clamp(6.0, 14.0);
                     let pad_y = (7.0 * scale).clamp(4.0, 10.0);
                     let max_w = (gr.w - pad_x * 2.0).max(8.0);
-                    let disp =
-                        truncate_graph_line(cx.cx.cx, &mut self.draw_group_text, &grp.label, max_w);
+                    let disp = truncate_graph_line(
+                        cx.cx.cx,
+                        &mut self.draw_group_text,
+                        &grp_label_owned,
+                        max_w,
+                    );
                     let laid = self.draw_group_text.layout(
                         cx,
                         0.0,
@@ -1467,18 +1527,44 @@ impl Widget for KitNodeGraph {
                 }
             }
 
-            // 2. Binary Edges & Hyperedge Branches + Hubs:
+            let frustum_tl = cam.world_at(ScreenPoint::new(0.0, 0.0));
+            let frustum_br = cam.world_at(ScreenPoint::new(local_view.w, local_view.h));
+            let frustum = WorldRect::new(
+                frustum_tl.x.min(frustum_br.x) - 32.0,
+                frustum_tl.y.min(frustum_br.y) - 32.0,
+                (frustum_br.x - frustum_tl.x).abs() + 64.0,
+                (frustum_br.y - frustum_tl.y).abs() + 64.0,
+            );
+            let lod_tier: u8 = if scale >= 0.42 {
+                0
+            } else if scale >= 0.14 {
+                1
+            } else {
+                2
+            };
+            stats.lod_tier = lod_tier;
+            let chord_only = lod_tier >= 1;
+
+            // 2. Spatially culled Binary Edges & Hyperedge Branches + Hubs (zero per-edge clones!):
             let base_hw = (0.9 * scale.clamp(0.65, 1.6)) as f32;
-            let edge_count = self.state.document().edges.len();
-            let selected_edge_id = self.state.selected_edge().map(str::to_owned);
-            for ei in 0..edge_count {
-                let edge_id = self.state.document().edges[ei].id.clone();
-                let is_sel = selected_edge_id.as_deref() == Some(edge_id.as_str());
-                let curves = self.state.cached_edge_curves(ei).to_vec();
-                let hub = self.state.cached_hyper_hub(ei).cloned();
+            let visible_edge_indices = self.state.query_visible_edge_indices(frustum);
+            let macro_edge_stride = if lod_tier == 2 && visible_edge_indices.len() > 2048 {
+                visible_edge_indices.len().div_ceil(2048)
+            } else {
+                1
+            };
+            for (ord, &ei) in visible_edge_indices.iter().enumerate() {
+                let edge_id_str = self.state.document().edges[ei].id.as_str();
+                let is_sel = self.state.selected_edge() == Some(edge_id_str);
+                let hub_opt = self.state.cached_hyper_hub(ei);
+                let has_hub = hub_opt.is_some();
+                let hub_center = hub_opt.map(|h| h.center);
+                let curves = self.state.cached_edge_curves(ei);
+                let mut any_visible = false;
+                let should_draw_wire = is_sel || has_hub || ord.is_multiple_of(macro_edge_stride);
                 let col = if is_sel {
                     primary_accent
-                } else if hub.is_some() {
+                } else if has_hub {
                     edge_active
                 } else {
                     Vec4f {
@@ -1489,8 +1575,7 @@ impl Widget for KitNodeGraph {
                     }
                 };
                 let hw = if is_sel { base_hw * 1.5 } else { base_hw };
-                let mut any_visible = false;
-                for curve in &curves {
+                for curve in curves {
                     let (bx0, by0) =
                         cam.world_to_in_view_f32(WorldPoint::new(curve.bounds.x, curve.bounds.y));
                     let (bx1, by1) = cam.world_to_in_view_f32(WorldPoint::new(
@@ -1505,47 +1590,57 @@ impl Widget for KitNodeGraph {
                     );
                     if sr.intersects(clip_screen) {
                         any_visible = true;
-                        self.draw_sampled_curve(cx, &cam, &curve.points, col, hw, clip_screen);
+                        if should_draw_wire {
+                            Self::draw_curve_lod(
+                                &mut self.draw_segment,
+                                cx,
+                                &cam,
+                                &curve.points,
+                                col,
+                                hw,
+                                clip_screen,
+                                chord_only,
+                            );
+                        }
                     }
                 }
                 if any_visible {
                     stats.visible_edges += 1;
+                    if should_draw_wire {
+                        stats.drawn_edges += 1;
+                    }
                 }
-                if let Some(h) = hub {
-                    let (hx, hy) = cam.world_to_in_view_f32(h.center);
-                    let hr = (5.5 * scale).clamp(3.5, 8.0);
-                    let hsx = turtle_rect.pos.x + hx;
-                    let hsy = turtle_rect.pos.y + hy;
-                    self.draw_box.fill_color = card_bg;
-                    self.draw_box.stroke_color = if is_sel { primary_accent } else { edge_active };
-                    self.draw_box.radius = hr as f32;
-                    self.draw_box.border_width = 1.75;
-                    self.draw_box.has_accent = 0.0;
-                    self.draw_box.draw_abs(
-                        cx,
-                        Rect {
-                            pos: dvec2(hsx - hr, hsy - hr),
-                            size: dvec2(hr * 2.0, hr * 2.0),
-                        },
-                    );
+                if let Some(h_center) = hub_center {
+                    if scale >= 0.14 || is_sel {
+                        let (hx, hy) = cam.world_to_in_view_f32(h_center);
+                        let hr = (5.5 * scale).clamp(3.0, 8.0);
+                        let hsx = turtle_rect.pos.x + hx;
+                        let hsy = turtle_rect.pos.y + hy;
+                        self.draw_box.fill_color = card_bg;
+                        self.draw_box.stroke_color =
+                            if is_sel { primary_accent } else { edge_active };
+                        self.draw_box.radius = hr as f32;
+                        self.draw_box.border_width = 1.75;
+                        self.draw_box.has_accent = 0.0;
+                        self.draw_box.draw_abs(
+                            cx,
+                            Rect {
+                                pos: dvec2(hsx - hr, hsy - hr),
+                                size: dvec2(hr * 2.0, hr * 2.0),
+                            },
+                        );
+                    }
                 }
             }
 
-            // 3. Spatially queried visible nodes + ports (near/far LOD):
-            let frustum_tl = cam.world_at(ScreenPoint::new(0.0, 0.0));
-            let frustum_br = cam.world_at(ScreenPoint::new(local_view.w, local_view.h));
-            let frustum = WorldRect::new(
-                frustum_tl.x.min(frustum_br.x) - 32.0,
-                frustum_tl.y.min(frustum_br.y) - 32.0,
-                (frustum_br.x - frustum_tl.x).abs() + 64.0,
-                (frustum_br.y - frustum_tl.y).abs() + 64.0,
-            );
+            // 3. Spatially queried visible nodes + ports (near/mid/macro LOD, zero node clones in far/macro!):
             let visible_indices = self.state.query_visible_node_indices(frustum);
             let active_conn = self.state.active_connect().cloned();
 
             for idx in visible_indices {
-                let node = self.state.document().nodes[idx].clone();
-                let wr = self.state.effective_node_rect(&node);
+                let wr = self
+                    .state
+                    .effective_node_rect(&self.state.document().nodes[idx]);
                 let (ix0, iy0) = cam.world_to_in_view_f32(WorldPoint::new(wr.x, wr.y));
                 let (ix1, iy1) =
                     cam.world_to_in_view_f32(WorldPoint::new(wr.x + wr.w, wr.y + wr.h));
@@ -1555,18 +1650,43 @@ impl Widget for KitNodeGraph {
                     (ix1 - ix0).max(0.0),
                     (iy1 - iy0).max(0.0),
                 );
-                if !nr.intersects(clip_screen) || nr.w < 1.5 || nr.h < 1.5 {
+                if !nr.intersects(clip_screen) || nr.w < 1.0 || nr.h < 1.0 {
                     continue;
                 }
                 stats.visible_nodes += 1;
 
-                let is_sel = self.state.selected_nodes().contains(&node.id);
-                let (has_acc, accent_col) = match node.tone {
+                let is_sel = self
+                    .state
+                    .selected_nodes()
+                    .contains(&self.state.document().nodes[idx].id);
+                let tone = self.state.document().nodes[idx].tone;
+                let (has_acc, accent_col) = match tone {
                     ViewportNodeTone::Default => (0.0, card_stroke),
                     ViewportNodeTone::Primary => (1.0, primary_accent),
                     ViewportNodeTone::Success => (1.0, success_accent),
                     ViewportNodeTone::Warning => (1.0, warning_accent),
                 };
+
+                if lod_tier == 2 && !is_sel {
+                    self.draw_box.fill_color = if has_acc > 0.5 {
+                        accent_col
+                    } else {
+                        card_stroke
+                    };
+                    self.draw_box.stroke_color = card_stroke;
+                    self.draw_box.accent_color = accent_col;
+                    self.draw_box.radius = 1.5;
+                    self.draw_box.border_width = 0.0;
+                    self.draw_box.has_accent = 0.0;
+                    self.draw_box.draw_abs(
+                        cx,
+                        Rect {
+                            pos: dvec2(nr.x, nr.y),
+                            size: dvec2(nr.w.max(1.5), nr.h.max(1.5)),
+                        },
+                    );
+                    continue;
+                }
 
                 self.draw_box.fill_color = card_bg;
                 self.draw_box.stroke_color = if is_sel { selected_stroke } else { card_stroke };
@@ -1581,6 +1701,11 @@ impl Widget for KitNodeGraph {
                         size: dvec2(nr.w, nr.h),
                     },
                 );
+
+                if scale < 0.30 {
+                    continue;
+                }
+                let node = self.state.document().nodes[idx].clone();
 
                 // Near/mid LOD labels (`scale >= 0.42`):
                 if scale >= 0.42 && nr.w >= 48.0 && nr.h >= 24.0 {
@@ -1819,13 +1944,15 @@ impl Widget for KitNodeGraph {
                     Some(Err(_)) => danger_accent,
                     None => primary_accent,
                 };
-                self.draw_sampled_curve(
+                Self::draw_curve_lod(
+                    &mut self.draw_segment,
                     cx,
                     &cam,
                     &preview_curve.points,
                     col,
                     base_hw * 1.35,
                     clip_screen,
+                    false,
                 );
             }
 
@@ -1856,6 +1983,7 @@ impl Widget for KitNodeGraph {
 
         self.last_stats = stats;
         cx.end_turtle_with_area(&mut self.viewport_area);
+        self.draw_surface.end(cx);
         if self.enabled {
             cx.add_nav_stop(
                 self.draw_surface.area(),
@@ -1863,14 +1991,53 @@ impl Widget for KitNodeGraph {
                 Inset::default(),
             );
         }
-        self.draw_surface.end(cx);
         DrawStep::done()
     }
 }
 
 impl KitNodeGraphRef {
+    pub fn focus(&self, cx: &mut Cx) {
+        if let Some(g) = self.borrow() {
+            let area = g.draw_surface.area();
+            if g.enabled && !area.is_empty() {
+                cx.set_key_focus(area);
+            }
+        }
+    }
+
+    pub fn focused(&self, cx: &Cx) -> bool {
+        self.borrow()
+            .is_some_and(|g| cx.has_key_focus(g.draw_surface.area()))
+    }
+
+    pub fn with_state<R>(&self, f: impl FnOnce(&NodeGraphState) -> R) -> Option<R> {
+        self.borrow().map(|g| f(g.state()))
+    }
+
+    pub fn with_state_mut<R>(
+        &self,
+        cx: &mut Cx,
+        f: impl FnOnce(&mut NodeGraphState) -> R,
+    ) -> Option<R> {
+        self.borrow_mut().map(|mut g| {
+            let out = f(&mut g.state);
+            g.draw_surface.redraw(cx);
+            out
+        })
+    }
+
     pub fn enabled(&self) -> bool {
         self.borrow().is_some_and(|g| g.enabled())
+    }
+
+    pub fn additive_mode(&self) -> bool {
+        self.borrow().is_some_and(|g| g.additive_mode)
+    }
+
+    pub fn set_additive_mode(&self, additive: bool) {
+        if let Some(mut g) = self.borrow_mut() {
+            g.additive_mode = additive;
+        }
     }
 
     pub fn set_disabled(&self, cx: &mut Cx, disabled: bool) {
@@ -1886,6 +2053,12 @@ impl KitNodeGraphRef {
     pub fn set_default_camera(&self, default_camera: CanvasCameraState) {
         if let Some(mut g) = self.borrow_mut() {
             g.set_default_camera(default_camera);
+        }
+    }
+
+    pub fn set_zoom_bounds(&self, cx: &mut Cx, min_zoom: f64, max_zoom: f64) {
+        if let Some(mut g) = self.borrow_mut() {
+            g.set_zoom_bounds(cx, min_zoom, max_zoom);
         }
     }
 

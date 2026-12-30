@@ -11,6 +11,7 @@ mod pages_dock;
 mod pages_feedback;
 mod pages_forms;
 mod pages_graph;
+mod pages_graph_studio;
 mod pages_inspector;
 mod pages_overlays;
 mod pages_workbench;
@@ -166,6 +167,7 @@ script_mod! {
                             nav_settings := SidebarItem{ text: "Workspace Settings" }
                             nav_create_project := SidebarItem{ text: "Create Project" }
                             nav_data_workbench := SidebarItem{ text: "Data Workbench" }
+                            nav_graph_studio := SidebarItem{ text: "Graph Studio" }
 
                             View{ height: 18 width: Fill }
                             SidebarSectionLabel{ text: "Components" }
@@ -293,6 +295,7 @@ script_mod! {
                             page_settings := SettingsPage{ visible: false }
                             page_create_project := CreateProjectPage{ visible: false }
                             page_data_workbench := DataWorkbenchPage{ visible: false }
+                            page_graph_studio := GraphStudioPage{ visible: false }
                             page_alert := AlertPage{ visible: false }
                             page_badge := BadgePage{ visible: false }
                             page_breadcrumb := BreadcrumbPage{ visible: false }
@@ -681,6 +684,15 @@ pub struct PortalState {
         feature = "dock"
     ))]
     data_workbench: pages_workbench_block::DataWorkbenchBlockState,
+    #[cfg(all(
+        feature = "forms",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "graph",
+        feature = "inspector",
+        feature = "rich-text"
+    ))]
+    graph_studio: pages_graph_studio::GraphStudioBlockState,
     #[cfg(feature = "workbench")]
     workbench_pages: pages_workbench::WorkbenchPagesState,
     #[cfg(feature = "data")]
@@ -717,6 +729,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_overlays::script_mod(vm);
     pages_workbench::script_mod(vm);
     pages_workbench_block::script_mod(vm);
+    pages_graph_studio::script_mod(vm);
     pages_data::script_mod(vm);
     pages_dock::script_mod(vm);
     pages_graph::script_mod(vm);
@@ -798,6 +811,15 @@ impl PortalState {
         self.dock_pages.init(cx, ui);
         #[cfg(feature = "graph")]
         self.graph_pages.init(cx, ui);
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "graph",
+            feature = "inspector",
+            feature = "rich-text"
+        ))]
+        self.graph_studio.init(cx, ui);
         self.inspector_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
@@ -875,6 +897,19 @@ impl PortalState {
                 .set_visible(cx, false);
             ui.view(cx, ids!(page_data_workbench))
                 .set_visible(cx, false);
+        }
+        #[cfg(not(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "graph",
+            feature = "inspector",
+            feature = "rich-text"
+        )))]
+        {
+            ui.web_nav_button(cx, ids!(nav_graph_studio))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_graph_studio)).set_visible(cx, false);
         }
         #[cfg(not(feature = "overlays"))]
         {
@@ -1371,6 +1406,20 @@ impl PortalState {
                     return;
                 }
             }
+            #[cfg(all(
+                feature = "forms",
+                feature = "feedback",
+                feature = "workbench",
+                feature = "graph",
+                feature = "inspector",
+                feature = "rich-text"
+            ))]
+            if self.active_page() == PageId::GraphStudio {
+                if let Some(note) = self.graph_studio.handle_key_event(cx, ui, event) {
+                    self.record_event(cx, ui, note);
+                    return;
+                }
+            }
             let blocked = {
                 #[cfg(feature = "workbench")]
                 {
@@ -1774,6 +1823,18 @@ impl PortalState {
         }
         #[cfg(feature = "graph")]
         if let Some(note) = self.graph_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "graph",
+            feature = "inspector",
+            feature = "rich-text"
+        ))]
+        if let Some(note) = self.graph_studio.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }

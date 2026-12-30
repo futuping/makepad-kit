@@ -25,7 +25,7 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 
 | 平台与图形后端 | 环境声明状态 | 当前状态 | 已执行实测证据（2026-12-28 至 29 UTC） | 未验证边界与实机复核命令 |
 |---|---|---|---|---|
-| **macOS 桌面**<br>`aarch64-darwin`（Apple Silicon · Cocoa / Metal） | 原生组件库、独立消费者与测试窗口 | **通过**（自动化）<br>**待验证**（真实 IME 与 VoiceOver） | Nix、fmt、Clippy、69 项工作区单测（Kit 31、model 35、门户 3）、独立 `navigation` 1 项、离线比较器 3 项，以及十组特性矩阵（`--no-default-features`、`forms`、`overlays`、`feedback`、`workbench`、`data`、`dock`、`forms,overlays,feedback`、`workbench,data,dock`、`forms,overlays,feedback,workbench,data,dock`）与 `cargo tree -e features` 独立消费校验。`scripts/check-ui` 运行 `navigation` 与 `captions`、双倍率的 `foundation`、`forms`、`advanced_forms`、`overlays`、`advanced_overlays`、`feedback`、`create_project`、`workbench_controls`、`data_controls`、`dock_controls`、`workbench`（双系统窗口数据工作台端到端集成）和 `settings`。两套 Button 一致率为 **99.693%** 与 **99.738%** | 用 `direnv exec . cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example settings` 与 `--features forms,overlays,feedback,workbench,data,dock --example workbench` 检查系统拼音、键盘与 VoiceOver |
+| **macOS 桌面**<br>`aarch64-darwin`（Apple Silicon · Cocoa / Metal） | 原生组件库、独立消费者与测试窗口 | **通过**（自动化）<br>**待验证**（真实 IME 与 VoiceOver） | Nix、fmt、Clippy、84 项工作区单测（Kit 34、model 47、门户 3）、独立 `navigation` 1 项、离线比较器 3 项，以及十五组特性矩阵（`--no-default-features`、`forms`、`overlays`、`feedback`、`workbench`、`data`、`dock`、`graph`、`inspector`、`rich-text`、`inspector,rich-text`、`forms,overlays,feedback`、`workbench,data,dock`、`forms,overlays,feedback,workbench,data,dock`、`forms,feedback,workbench,graph,inspector,rich-text`）与 `cargo tree -e features` + `nm` 最小消费者零图符号校验。`scripts/check-ui` 运行 `navigation` 与 `captions`、双倍率的 `foundation`、`forms`、`advanced_forms`、`overlays`、`advanced_overlays`、`feedback`、`create_project`、`workbench_controls`、`data_controls`、`dock_controls`、`workbench`（双系统窗口数据工作台）、`graph_controls`、`node_graph`、`inspector_controls`、`graph_studio`（键鼠与纯键盘双轮全链路逐次撤销往返证明）和 `settings`。两套 Button 一致率为 **99.693%** 与 **99.738%** | 用 `direnv exec . cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example settings` 与 `--features forms,feedback,workbench,graph,inspector,rich-text --example graph_studio` 检查系统拼音、键盘与 VoiceOver |
 | **Linux 桌面**<br>`x86_64-linux`（X11 / Wayland · OpenGL / EGL / Vulkan） | `flake.nix` 已声明 `x86_64-linux` 工具链、图形/音频动态库（`libx11`、`libxkbcommon`、`wayland`、`libGL`、`vulkan-loader`、`alsa-lib`）与 `-rpath` | **待验证**（尚未在 Linux 实机图形会话编译与运行） | 仅完成跨平台代码级审查（无平台硬编码路径，编辑快捷键按 `cfg!(target_vendor = "apple")` 区分 `Cmd` 与 `Ctrl`）；**未**在本机 macOS 上交叉编译或运行 X11/Wayland 窗口 | 需在具备活动 X11 或 Wayland 桌面会话的 `x86_64-linux` 机器执行：<br>`nix flake check --no-update-lock-file`<br>`nix develop --command cargo test --workspace --locked`<br>`nix develop --command scripts/check-ui` |
 | **Windows 桌面**<br>`x86_64-pc-windows-msvc`（Win32 · Direct3D 11） | 仓库 `flake.nix` 仅面向 macOS 与 Linux；Windows 需使用原生 Rust `1.101.0` MSVC 工具链与 Python 3 + Pillow | **待验证**（尚未在 Windows 实机编译、着色器校验与截图对比） | 仅完成代码级可移植性审查（纯 Rust 模型层、HLSL/Metal/GLSL 共用 Makepad 着色器子集、`Ctrl+Z`/`Ctrl+Shift+Z` 历史快捷键适配）；**未**执行 MSVC 编译、D3D11 着色器编译及 Win32 `125%` DPI 实机窗口测试 | 需在 Windows 10/11 图形桌面会话执行：<br>`cargo test --workspace --locked`<br>`cargo clippy --workspace --all-targets --locked -- -D warnings`<br>`cargo check --manifest-path tests/fixtures/kit-only/Cargo.toml --all-targets --locked`<br>`python scripts/check-ui`（及 NVDA 读屏人工走查） |
 | **macOS Intel**<br>`x86_64-darwin` | 未列入当前 `flake.nix` `forSystems` | **待验证** | 未在 Intel Mac 实机执行 | 如需支持，扩展 `flake.nix` `forSystems` 并在实机运行 `scripts/check-ui` |
@@ -90,6 +90,7 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 | **K-048** | **MarkdownView** (`rich-text`) | `KitMarkdownView` | `markdown-view/default` | 标题、中英回绕段落、列表、引用与代码块键盘可访问渲染，代码复制输出纯 `raw_code`（零行号混入），链接与资源仅发出 `LinkActivated`/`ResourceRequested` 宿主意图，默认拦截 `<script>`/`<iframe>`、`javascript:` 与任意 `file://` 本地路径并局部降级不阻塞同页其余内容，切文档递增 `doc_epoch` 零旧内容闪回 | `markdown_parser_strips_scripts_degrades_bad_links_locally_and_copies_code_without_line_numbers`、`c3_inline_rename_property_grid_inspector_and_markdown_view_contracts` | `inspector_controls.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#markdown-view` 真实交互） |
 | **宿主** | **KitHost** | `KitHost` | 挂载于各 `Window.body` 末尾 | 每窗按 `DrawPassId` 自动去重单菜单层 + 单提示层 + 锚定浮层栈与卸载看门狗，弹层超长裁剪滚动与无障碍 `ListBox`/`Option`/`Menu`/`MenuItem`/`Tooltip` 暴露 | `tooltip_flips_at_edges_*`、`tall_select_menu_clips_and_scrolls_*`、`dialog_traps_focus_*`、`popover_four_corners_*`、`context_menu_submenu_*` | `foundation.py`、`forms.py`、`advanced_forms.py`、`overlays.py`、`advanced_overlays.py`、`feedback.py`、`create_project.py`、`dock_controls.py`、`settings.py` |
 | **端到端 Block** | **Data Workbench** (`forms` + `overlays` + `feedback` + `workbench` + `data` + `dock`) | `DataWorkbenchPage`（门户 `#data-workbench`）+ `examples/workbench.rs` | `blocks/data-workbench` | 串联 v0.3 全量 14 组件与常驻/v0.2 组件（双真实系统窗口 `main_window` + `aux_window`）：`KitTreeView` 树叶点选打开两个同名 `"query.sql"` `KitTabs`（`leaf_east` / `leaf_eu`）→ `10,000 × 12` `KitDataGrid` 编辑 `R42/C3`、列宽调整与明暗切换全程跟随稳定 `(TabId, RowId)`；同一 `cmd.export_row` 跨 `KitToolbar`、`KitContextMenu`、`KitCommandPalette` 与 `⌘E` 快捷键四次触发输出完全一致的 `(command_id, target_id, window_id)` 且禁用后四入口零触发；`KitShortcutRecorder` 冲突取消保留原绑定；`KitDockLayout` 保存重开与卸载 `profiler_plugin` 降级恢复保底显示核心 `editor` 且重置仅改当前窗口；`10,000` 项虚拟化 `KitComboBox` 仅挂载 `<= 16` 行且 `--features forms` 独开零 `data` 依赖；双窗同时打开弹层菜单时 `sweep_lock` 与 `Escape` 严格按窗口隔离 | `combobox_virtual_window_bounds_10k_options_and_preserves_short_lists`、`b6_long_combobox_10k_virtual_window_mounts_bounded_rows_under_forms_only`、`b6_multi_window_menu_sweep_lock_and_escape_isolation` | `workbench.py`（双系统窗口 `2×` 与 `1.25×` 明暗双主题 + Web `#data-workbench` 浏览器实测） |
+| **端到端 Block** | **Graph Studio** (`forms` + `feedback` + `workbench` + `graph` + `inspector` + `rich-text`) | `GraphStudioPage`（门户 `#graph-studio`）+ `examples/graph_studio.rs` | `blocks/graph-studio` | 串联 v0.4 全量 8 组件（`K-041`..`K-048`）与 `KitSearchInput`：宿主持有确定性 `GraphStudioWorkspace`（含普通连线、3 目标超边 `he-events-fanout` 零额外业务节点、重名双分片 `"特征归一化 Normalize"` `n-norm` & `n-norm-b`、长中英标题 `n-audit` 及有向环拒绝 `CycleDetected` 零历史污染）；在单进程连续以**键鼠**和**100% 纯键盘（0 次指针命令）**分别跑通“定位 → 多选 → 拖动 → 连线（含环拒绝） → 改名 → 批量改属性 → 逐次撤销”，断言每步 `sel_valid=true`、`nodes=6`、`Echoes: 0` 且 4 步逐次撤销后 `canonical_serialize()` 与初始快照逐字节相等（`parity=true`）；最小消费者 `kit-only` 默认构建零 `graph` 特性依赖与零图引擎符号 | `graph_studio_full_workflow_and_step_by_step_undo_roundtrips_byte_for_byte`、`benchmark_dag_generator_builds_exact_1k_3k_and_10k_30k_acyclic_topologies` | `graph_studio.py`（`2×` 与 `1.25×` 明暗双主题键鼠+纯键盘双轮往返 + Web `#graph-studio` 浏览器实测） |
 
 ---
 
@@ -122,7 +123,36 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 
 ---
 
-## 5. 已知限制与后续演进边界（面向 v0.4+）
+## 5. v0.4 C4 `1,000 / 3,000` 与 `10,000 / 30,000` 节点画布五轮 Release 性能报告及最小消费者零图隔离
+
+- **实测环境与复现命令**：
+  - 系统与硬件：`macOS 27.0.1 (Build 26A434)` · `Apple M1 Max` · Metal 渲染后端 · 窗口逻辑尺寸 `1220×790` · `2.0×` Retina DPR · 60Hz CVDisplayLink 真实时钟（`std::time::Instant`）
+  - 字体与工具链：`Geist 400/500/600` + `LXGWWenKai` CJK 回退 · `rustc 1.101.0 (4fe83d837)` `--release` · Makepad `15cf31c3a0f67f762acf7c382b8322554b6415d3` · 确定性无环 DAG 生成器 `generate_benchmark_dag`
+  - 复现命令：
+    - 基础档（`1,000 节点 / 3,000 边`）：`KIT_BENCH_GRAPH=1k MAKEPAD_HIDE_WINDOWS=1 MAKEPAD_MUTE=1 /usr/bin/time -l target/release/examples/graph_studio`（20 帧预热后执行 **5 轮 × 60 帧** `0.24× <-> 0.96×` 锚点缩放 + 3 节点连续预览拖动及相邻边增量重算）
+    - 压力档（`10,000 节点 / 30,000 边`）：`KIT_BENCH_GRAPH=10k MAKEPAD_HIDE_WINDOWS=1 MAKEPAD_MUTE=1 /usr/bin/time -l target/release/examples/graph_studio`（20 帧预热后分别执行 **全图总览 `0.018× <-> 0.028×` 5 轮 × 60 帧** 与 **局部近景 `0.68× <-> 1.12×` 5 轮 × 60 帧**）
+- **五轮原始分布（CPU+Metal `DrawPass`、VSync `Frame`、分阶段微耗时与真实可见/绘制量）**：
+
+| 工作负载与轮次 | 帧数 | `DrawPass` P50 | `DrawPass` P95（基础目标 `≤ 16.7ms`） | `DrawPass` P99 | `DrawPass` 最坏帧 | VSync `Frame` P50 / P95 | 可见节点 / 边 · 实绘边 / 标签 · LOD |
+|---|---|---|---|---|---|---|---|
+| `Graph_1k_3k_ZoomDrag` Round 1 | 60 | `1.022 ms` | **`4.010 ms`** | `4.368 ms` | `6.379 ms` | `16.649 / 20.187 ms` | `91 / 296` · `296 / 39` · `Tier 0..1` |
+| `Graph_1k_3k_ZoomDrag` Round 2 | 60 | `2.204 ms` | **`3.559 ms`** | `4.310 ms` | `4.955 ms` | `16.662 / 20.382 ms` | `91 / 296` · `296 / 39` · `Tier 0..1` |
+| `Graph_1k_3k_ZoomDrag` Round 3 | 60 | `2.267 ms` | **`3.493 ms`** | `3.873 ms` | `5.260 ms` | `16.617 / 20.280 ms` | `91 / 296` · `296 / 39` · `Tier 0..1` |
+| `Graph_1k_3k_ZoomDrag` Round 4 | 60 | `2.367 ms` | **`3.278 ms`** | `3.789 ms` | `5.316 ms` | `16.716 / 19.113 ms` | `91 / 296` · `296 / 39` · `Tier 0..1` |
+| `Graph_1k_3k_ZoomDrag` Round 5 | 60 | `1.222 ms` | **`3.351 ms`** | `5.194 ms` | `8.011 ms` | `16.682 / 21.451 ms` | `91 / 296` · `296 / 39` · `Tier 0..1` |
+| `Graph_10k_30k_FullOverview` R1..R5（300 帧） | 300 | `5.668 ms` | **`9.475 ms`**（各轮 `8.914..12.030 ms`） | `13.840 ms` | `26.325 ms`（首轮全图缩出帧） | `16.687 / 40.471 ms`（偶发双 VSync） | **`10,000 / 30,000` 全量入视窗** · `2,039 / 15` · `Tier 2`（宏观抽稀 `<= 2,048` 线） |
+| `Graph_10k_30k_LocalZoom` R1..R5（300 帧） | 300 | `2.247 ms` | **`3.280 ms`**（各轮 `3.175..3.519 ms`） | `3.913 ms` | `4.482 ms` | `16.643 / 20.091 ms` | 局部视口（`<= 19` 标注节点） · `19` 全量卡片/端口/贝塞尔 · `Tier 0` |
+
+- **分阶段微基准与峰值内存**：
+  - `1,000 / 3,000` 缩放拖动：`FrustumQuery` P50/P95 = `98.3 / 238.2 µs`，`HitTest` P50/P95 = `27.6 / 63.1 µs`，`PathRebuild`（3 节点拖动增量更新相邻边）P50/P95 = `53.9 / 70.6 µs`，峰值 RSS `147,013,632` bytes（`140.20 MiB`）。
+  - `10,000 / 30,000` 压力测试：全图总览 `FrustumQuery` P50/P95 = `1,621.3 / 6,997.7 µs`、`HitTest` `29.8 / 72.5 µs`、`PathRebuild` `15.4 / 36.0 µs`；局部近景 `FrustumQuery` P50/P95 = `68.8 / 93.2 µs`（512 单元双空间网格提速 `23.5×`）、`HitTest` `30.0 / 48.3 µs`、`PathRebuild` `55.7 / 83.9 µs`；全程峰值 RSS `185,516,032` bytes（`176.92 MiB`）。
+- **三级 LOD 降级策略与最小消费者零图隔离**：
+  - 三级 LOD：`Tier 0`（`scale >= 0.42`）完整圆角卡片、中英标题/副标题、徽标、端口与 12 段三次贝塞尔；`Tier 1`（`0.14 <= scale < 0.42`）简化卡片与直连弦线（零节点字符串克隆）；`Tier 2`（`scale < 0.14`）扁平色块轮廓 + `<= 2,048` 宏观边骨架抽稀（选中项与超边交汇点恒保真）。`GraphSpatialIndex` 对跨越 `> 64` 网格单元的 `10^9` 超远边启用 `oversized` `O(1)` 旁路桶，杜绝网格单元爆炸。
+  - 最小消费者隔离：`cargo tree --locked --manifest-path tests/fixtures/kit-only/Cargo.toml -e features` 确认默认构建零 `graph` 特性，且 `nm target/debug/kit-only | grep -Ei "NodeGraph|CanvasViewport|RebasedCanvasCamera|MiniMap|GraphControls" | wc -l` 输出 **`0`**。
+
+---
+
+## 6. 已知限制与后续演进边界（面向 v0.5+）
 
 1. **Button 零容差模式（`--strict`）与非 Button 像素参考图**：
    - `tests/visual/compare.py` 默认回归门禁（`>= 99%` 严格一致、`MAE <= 0.1/255`）持续通过；`--strict` 零容差模式仍如实报告 M0 既有的 `409` / `623` 个边缘单色阶为主残差（源自 CoreText / Slug 亚像素光栅化与 translucent outline 四采样内裁剪差异）。

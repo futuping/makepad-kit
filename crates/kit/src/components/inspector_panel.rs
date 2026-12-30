@@ -349,6 +349,35 @@ impl ScriptHook for KitInspectorPanel {
     }
 }
 
+fn truncate_inspector_header(dt: &mut DrawText, cx: &mut Cx, text: &str, max_w: f64) -> String {
+    let full = dt.layout(cx, 0.0, 0.0, None, false, Align::default(), text);
+    if (full.size_in_lpxs.width as f64) <= max_w {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut lo = 0usize;
+    let mut hi = chars.len();
+    let mut best = "…".to_owned();
+    while lo <= hi {
+        let mid = (lo + hi) / 2;
+        let cand: String = chars[..mid].iter().collect::<String>() + "…";
+        let laid = dt.layout(cx, 0.0, 0.0, None, false, Align::default(), &cand);
+        if (laid.size_in_lpxs.width as f64) <= max_w {
+            best = cand;
+            if mid == chars.len() {
+                break;
+            }
+            lo = mid + 1;
+        } else {
+            if mid == 0 {
+                break;
+            }
+            hi = mid - 1;
+        }
+    }
+    best
+}
+
 impl KitInspectorPanel {
     pub fn state(&self) -> &InspectorPanelState {
         &self.state
@@ -678,15 +707,11 @@ impl Widget for KitInspectorPanel {
             );
             let dw = cx.turtle().inner_width().max(60.0);
             self.draw_title.color = self.fg_ink;
-            let hlaid = self.draw_title.layout(
-                cx,
-                0.0,
-                0.0,
-                Some(dw as f32),
-                false,
-                Align::default(),
-                &header_txt,
-            );
+            let disp_hdr =
+                truncate_inspector_header(&mut self.draw_title, cx.cx.cx, &header_txt, dw);
+            let hlaid =
+                self.draw_title
+                    .layout(cx, 0.0, 0.0, None, false, Align::default(), &disp_hdr);
             self.draw_title.draw_walk_laidout(cx, Walk::fit(), &hlaid);
             cx.end_turtle();
         }

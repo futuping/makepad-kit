@@ -498,17 +498,26 @@ impl Widget for KitMiniMap {
                     );
                 }
 
-                for item in &self.snapshot.nodes {
+                let bg_stride = if self.snapshot.nodes.len() > 1024 {
+                    self.snapshot.nodes.len().div_ceil(1024)
+                } else {
+                    1
+                };
+                let bg_col = Vec4f {
+                    x: self.node_fill.x,
+                    y: self.node_fill.y,
+                    z: self.node_fill.z,
+                    w: 0.55,
+                };
+                for (i, item) in self.snapshot.nodes.iter().enumerate() {
+                    if !item.selected && !i.is_multiple_of(bg_stride) {
+                        continue;
+                    }
                     let sr = tf.world_rect_to_minimap(item.rect);
                     let col = if item.selected {
                         self.selected_fill
                     } else {
-                        Vec4f {
-                            x: self.node_fill.x,
-                            y: self.node_fill.y,
-                            z: self.node_fill.z,
-                            w: 0.55,
-                        }
+                        bg_col
                     };
                     self.draw_box.fill_color = col;
                     self.draw_box.stroke_color = col;
@@ -543,6 +552,7 @@ impl Widget for KitMiniMap {
         }
 
         cx.end_turtle_with_area(&mut self.map_area);
+        self.draw_frame.end(cx);
         if self.enabled {
             cx.add_nav_stop(
                 self.draw_frame.area(),
@@ -550,7 +560,6 @@ impl Widget for KitMiniMap {
                 Inset::default(),
             );
         }
-        self.draw_frame.end(cx);
         DrawStep::done()
     }
 }
@@ -585,6 +594,22 @@ impl KitMiniMapRef {
     pub fn set_snapshot(&self, cx: &mut Cx, snapshot: MiniMapSnapshot) {
         if let Some(mut m) = self.borrow_mut() {
             m.set_snapshot(cx, snapshot);
+        }
+    }
+
+    /// Projects ONLY the updated `viewport_world_rect` when only the main camera panned/zoomed
+    /// (`O(1)`, zero `10,000`-node `Vec` allocations during 60/120Hz camera drags!).
+    pub fn sync_viewport_only_from_node_graph(&self, cx: &mut Cx, graph: &KitNodeGraphRef) {
+        let vp_world = graph.borrow().and_then(|g| {
+            let main_view = g.live_screen_rect(cx);
+            main_viewport_world_rect(main_view, g.camera_state())
+        });
+        if let Some(mut m) = self.borrow_mut() {
+            m.sync_count += 1;
+            if m.snapshot.viewport_world_rect != vp_world {
+                m.snapshot.viewport_world_rect = vp_world;
+                m.draw_frame.redraw(cx);
+            }
         }
     }
 
@@ -672,20 +697,21 @@ impl KitMiniMapRef {
     ) -> bool {
         if let Some(world_center) = self.navigate_requested(actions) {
             graph.center_on_world(cx, world_center);
-            self.sync_from_node_graph(cx, graph);
+            self.sync_viewport_only_from_node_graph(cx, graph);
             return true;
         }
         if self.empty_reset_requested(actions) {
             let _ = graph.execute_viewport_command(cx, makepad_kit_model::ViewportCommand::Reset);
-            self.sync_from_node_graph(cx, graph);
+            self.sync_viewport_only_from_node_graph(cx, graph);
             return true;
         }
-        if graph.viewport_changed(actions).is_some()
-            || graph.selection_changed(actions).is_some()
+        if graph.selection_changed(actions).is_some()
             || graph.move_commit_requested(actions).is_some()
             || graph.transaction_aborted(actions).is_some()
         {
             self.sync_from_node_graph(cx, graph);
+        } else if graph.viewport_changed(actions).is_some() {
+            self.sync_viewport_only_from_node_graph(cx, graph);
         }
         false
     }

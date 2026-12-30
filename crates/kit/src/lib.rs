@@ -309,6 +309,10 @@ pub mod prelude {
     };
     pub use crate::makepad_widgets::*;
     pub use crate::{kit_app_main, KIT_FONT_ASSETS};
+    #[cfg(feature = "graph")]
+    pub use makepad_kit_model::{
+        generate_benchmark_dag, GraphStudioHistoryEntry, GraphStudioNodeRow, GraphStudioWorkspace,
+    };
 }
 
 pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {

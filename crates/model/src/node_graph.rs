@@ -509,31 +509,72 @@ pub struct ProjectedHyperHub {
 }
 
 /// Uniform 2D spatial hash grid accelerating frustum visibility and hit-testing on 1k..10k+ graphs.
+/// Items spanning `> 64` grid cells (e.g. an edge connecting `(0, 0)` to `(10^9, -5*10^8)`) are
+/// stored in an `O(1)`-insert `oversized` bucket so `build_rects` never iterates over `10^12` cells!
 #[derive(Clone, Debug, Default)]
 pub struct GraphSpatialIndex {
     cell_size: f64,
+    item_count: usize,
+    min_cell: (i64, i64),
+    max_cell: (i64, i64),
     cells: BTreeMap<(i64, i64), Vec<usize>>,
+    oversized: Vec<(usize, WorldRect)>,
 }
 
 impl GraphSpatialIndex {
     pub fn build(nodes: &[GraphNodeSpec], cell_size: f64) -> Self {
+        Self::build_rects(nodes.iter().map(GraphNodeSpec::rect), cell_size)
+    }
+
+    pub fn build_rects(rects: impl IntoIterator<Item = WorldRect>, cell_size: f64) -> Self {
         let cs = if cell_size.is_finite() && cell_size >= 32.0 {
             cell_size
         } else {
             256.0
         };
         let mut cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
-        for (idx, n) in nodes.iter().enumerate() {
-            let (c0x, c0y, c1x, c1y) = Self::cell_range(n.rect(), cs);
-            for cy in c0y..=c1y {
-                for cx in c0x..=c1x {
-                    cells.entry((cx, cy)).or_default().push(idx);
+        let mut oversized: Vec<(usize, WorldRect)> = Vec::new();
+        let mut item_count = 0usize;
+        let mut min_cx = i64::MAX;
+        let mut min_cy = i64::MAX;
+        let mut max_cx = i64::MIN;
+        let mut max_cy = i64::MIN;
+        for (idx, r) in rects.into_iter().enumerate() {
+            item_count = idx + 1;
+            if !r.is_finite() {
+                continue;
+            }
+            let (c0x, c0y, c1x, c1y) = Self::cell_range(r, cs);
+            min_cx = min_cx.min(c0x);
+            min_cy = min_cy.min(c0y);
+            max_cx = max_cx.max(c1x);
+            max_cy = max_cy.max(c1y);
+            let span = (c1x - c0x + 1).saturating_mul(c1y - c0y + 1);
+            if span > 64 {
+                oversized.push((idx, r));
+            } else {
+                for cy in c0y..=c1y {
+                    for cx in c0x..=c1x {
+                        cells.entry((cx, cy)).or_default().push(idx);
+                    }
                 }
             }
         }
         Self {
             cell_size: cs,
+            item_count,
+            min_cell: if item_count > 0 && min_cx <= max_cx {
+                (min_cx, min_cy)
+            } else {
+                (0, 0)
+            },
+            max_cell: if item_count > 0 && min_cx <= max_cx {
+                (max_cx, max_cy)
+            } else {
+                (0, 0)
+            },
             cells,
+            oversized,
         }
     }
 
@@ -548,13 +589,20 @@ impl GraphSpatialIndex {
         (c0x, c0y, c1x.max(c0x), c1y.max(c0y))
     }
 
-    /// Returns sorted deduplicated node indices whose cells overlap `query_rect`.
+    /// Returns sorted deduplicated indices whose cells or oversized bounds overlap `query_rect`.
     pub fn query_rect(&self, query_rect: WorldRect) -> Vec<usize> {
-        if self.cells.is_empty() || !query_rect.is_finite() {
+        if (self.cells.is_empty() && self.oversized.is_empty()) || !query_rect.is_finite() {
             return Vec::new();
         }
         let (c0x, c0y, c1x, c1y) = Self::cell_range(query_rect, self.cell_size);
-        // Guard extremely zoomed-out world rects (`> 4,096` cells) by scanning occupied cells directly!
+        if self.item_count > 0
+            && c0x <= self.min_cell.0
+            && c1x >= self.max_cell.0
+            && c0y <= self.min_cell.1
+            && c1y >= self.max_cell.1
+        {
+            return (0..self.item_count).collect();
+        }
         let span_cells = (c1x - c0x + 1).saturating_mul(c1y - c0y + 1);
         let mut set = BTreeSet::new();
         if span_cells > 4096 {
@@ -570,6 +618,15 @@ impl GraphSpatialIndex {
                         set.extend(list.iter().copied());
                     }
                 }
+            }
+        }
+        for &(idx, r) in &self.oversized {
+            let overlaps = r.x <= query_rect.x + query_rect.w.max(0.0)
+                && r.x + r.w.max(0.0) >= query_rect.x
+                && r.y <= query_rect.y + query_rect.h.max(0.0)
+                && r.y + r.h.max(0.0) >= query_rect.y;
+            if overlaps {
+                set.insert(idx);
             }
         }
         set.into_iter().collect()
@@ -671,6 +728,8 @@ pub struct VisibleGraphStats {
     pub drawn_labels: usize,
     pub total_edges: usize,
     pub visible_edges: usize,
+    pub drawn_edges: usize,
+    pub lod_tier: u8,
 }
 
 /// Pure controller state for `K-042 KitNodeGraph`.
@@ -681,6 +740,7 @@ pub struct NodeGraphState {
     node_index_by_id: BTreeMap<String, usize>,
     incident_edges_by_node: BTreeMap<String, Vec<usize>>,
     spatial: GraphSpatialIndex,
+    edge_spatial: GraphSpatialIndex,
     cached_curves: Vec<Vec<ProjectedEdgeCurve>>,
     cached_hubs: Vec<Option<ProjectedHyperHub>>,
 
@@ -705,6 +765,7 @@ impl Default for NodeGraphState {
             node_index_by_id: BTreeMap::new(),
             incident_edges_by_node: BTreeMap::new(),
             spatial: GraphSpatialIndex::default(),
+            edge_spatial: GraphSpatialIndex::default(),
             cached_curves: Vec::new(),
             cached_hubs: Vec::new(),
             selected_nodes: BTreeSet::new(),
@@ -947,6 +1008,26 @@ impl NodeGraphState {
         }
     }
 
+    pub fn query_visible_edge_indices(&self, world_frustum: WorldRect) -> Vec<usize> {
+        if self.move_tx.is_some() {
+            let mut set: BTreeSet<usize> = self
+                .edge_spatial
+                .query_rect(world_frustum)
+                .into_iter()
+                .collect();
+            if let Some(tx) = &self.move_tx {
+                for id in &tx.targets {
+                    if let Some(list) = self.incident_edges_by_node.get(id) {
+                        set.extend(list.iter().copied());
+                    }
+                }
+            }
+            set.into_iter().collect()
+        } else {
+            self.edge_spatial.query_rect(world_frustum)
+        }
+    }
+
     fn rebuild_indices_and_routes(&mut self) {
         self.node_index_by_id.clear();
         self.incident_edges_by_node.clear();
@@ -986,6 +1067,14 @@ impl NodeGraphState {
         for ei in 0..self.doc.edges.len() {
             self.recompute_single_edge_route(ei);
         }
+        let edge_rects = self.cached_curves.iter().map(|curves| {
+            let mut acc: Option<WorldRect> = None;
+            for c in curves {
+                acc = Some(acc.map_or(c.bounds, |a| a.union(c.bounds)));
+            }
+            acc.unwrap_or_else(|| WorldRect::new(0.0, 0.0, 1.0, 1.0))
+        });
+        self.edge_spatial = GraphSpatialIndex::build_rects(edge_rects, 512.0);
     }
 
     /// Incrementally recomputes ONLY the edges incident to `moved_nodes` during a drag frame!
@@ -1126,29 +1215,43 @@ impl NodeGraphState {
             }
         }
 
-        // Priority 3: Hyperedge hubs & Edge / Hyperedge curve segments:
-        for hub in self.cached_hubs.iter().rev().flatten() {
-            if world_pt.distance_to(hub.center) <= hub_r_world {
-                return GraphHitTarget::Edge {
-                    edge_id: hub.edge_id.clone(),
-                };
+        // Priority 3: Hyperedge hubs & Edge / Hyperedge curve segments (spatially culled!):
+        let wire_box = WorldRect::new(
+            world_pt.x - hub_r_world.max(wire_r_world) - 8.0,
+            world_pt.y - hub_r_world.max(wire_r_world) - 8.0,
+            (hub_r_world.max(wire_r_world) + 8.0) * 2.0,
+            (hub_r_world.max(wire_r_world) + 8.0) * 2.0,
+        );
+        let mut edge_candidates = self.query_visible_edge_indices(wire_box);
+        if edge_candidates.is_empty() && self.doc.edges.len() <= 64 {
+            edge_candidates = (0..self.doc.edges.len()).collect();
+        }
+        for &ei in edge_candidates.iter().rev() {
+            if let Some(Some(hub)) = self.cached_hubs.get(ei) {
+                if world_pt.distance_to(hub.center) <= hub_r_world {
+                    return GraphHitTarget::Edge {
+                        edge_id: hub.edge_id.clone(),
+                    };
+                }
             }
         }
         let mut best_edge: Option<(f64, String)> = None;
-        for curves in self.cached_curves.iter().rev() {
-            for curve in curves {
-                let pad_bounds = WorldRect::new(
-                    curve.bounds.x - wire_r_world,
-                    curve.bounds.y - wire_r_world,
-                    curve.bounds.w + wire_r_world * 2.0,
-                    curve.bounds.h + wire_r_world * 2.0,
-                );
-                if !pad_bounds.contains(world_pt) {
-                    continue;
-                }
-                let d = curve.distance_to_point(world_pt);
-                if d <= wire_r_world && best_edge.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                    best_edge = Some((d, curve.edge_id.clone()));
+        for &ei in edge_candidates.iter().rev() {
+            if let Some(curves) = self.cached_curves.get(ei) {
+                for curve in curves {
+                    let pad_bounds = WorldRect::new(
+                        curve.bounds.x - wire_r_world,
+                        curve.bounds.y - wire_r_world,
+                        curve.bounds.w + wire_r_world * 2.0,
+                        curve.bounds.h + wire_r_world * 2.0,
+                    );
+                    if !pad_bounds.contains(world_pt) {
+                        continue;
+                    }
+                    let d = curve.distance_to_point(world_pt);
+                    if d <= wire_r_world && best_edge.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                        best_edge = Some((d, curve.edge_id.clone()));
+                    }
                 }
             }
         }
@@ -1519,7 +1622,8 @@ impl NodeGraphState {
         Some(next_id)
     }
 
-    /// Keyboard connection alternative: starts connecting from the focused node's first output port
+    /// Keyboard connection alternative: starts connecting from the focused node's output port
+    /// (cycling output ports when pressed again while already active on a multi-output node!)
     /// and pre-populates reachable input ports across other nodes so `ArrowDown`/`Enter` connects without a mouse!
     pub fn start_keyboard_connect(&mut self) -> Option<u64> {
         let focus_id = self
@@ -1527,7 +1631,26 @@ impl NodeGraphState {
             .clone()
             .or_else(|| self.selected_nodes.iter().next().cloned())?;
         let &src_idx = self.node_index_by_id.get(&focus_id)?;
-        let out_port_id = self.doc.nodes[src_idx].outputs.first()?.id.clone();
+        let outputs = &self.doc.nodes[src_idx].outputs;
+        if outputs.is_empty() {
+            return None;
+        }
+        let out_port_id = if let Some(active) = &self.connect_tx {
+            if active.source.node_id == focus_id {
+                let cur_pos = outputs
+                    .iter()
+                    .position(|p| p.id == active.source.port_id)
+                    .unwrap_or(0);
+                outputs[(cur_pos + 1) % outputs.len()].id.clone()
+            } else {
+                outputs[0].id.clone()
+            }
+        } else {
+            outputs[0].id.clone()
+        };
+        if let Some(prev) = self.connect_tx.take() {
+            self.finished_tx_ids.insert(prev.tx_id);
+        }
         let src_ep = GraphEndpoint::new(focus_id.clone(), out_port_id);
         let tx_id = self.begin_connect(src_ep.clone())?;
 
@@ -2216,5 +2339,15 @@ mod tests {
         let tf_empty = MiniMapTransform::compute(map_rect, None, None, 8.0);
         assert!(tf_empty.is_empty_scene);
         assert!(tf_empty.minimap_to_world(map_rect.center()).is_finite());
+
+        // Oversized 10^9-spanning edge indexes in O(1) without iterating 10^12 cells:
+        let mut far_span_doc = sample_c2_node_graph_document(WorldPoint::ZERO);
+        far_span_doc.nodes[4].x = 1_000_000_000.0;
+        far_span_doc.nodes[4].y = -500_000_000.0;
+        let mut far_state = NodeGraphState::default();
+        far_state.set_document(far_span_doc);
+        assert!(!far_state
+            .query_visible_edge_indices(WorldRect::new(-500.0, -500.0, 1000.0, 1000.0))
+            .is_empty());
     }
 }

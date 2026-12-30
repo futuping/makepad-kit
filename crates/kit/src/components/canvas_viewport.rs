@@ -1407,6 +1407,7 @@ impl Widget for KitCanvasViewport {
         }
 
         cx.end_turtle_with_area(&mut self.viewport_area);
+        self.draw_surface.end(cx);
         if self.enabled {
             cx.add_nav_stop(
                 self.draw_surface.area(),
@@ -1414,7 +1415,6 @@ impl Widget for KitCanvasViewport {
                 Inset::default(),
             );
         }
-        self.draw_surface.end(cx);
         DrawStep::done()
     }
 }

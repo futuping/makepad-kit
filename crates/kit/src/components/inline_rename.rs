@@ -398,7 +398,7 @@ impl KitInlineRename {
     fn sync_slots(&mut self, cx: &mut Cx, reset_editor_text: bool) {
         let editing = self.state.is_editing();
         let has_target = !self.state.target_id().is_empty();
-        let committed_label = if has_target {
+        let committed_label = if has_target || !self.state.committed_name().is_empty() {
             self.state.committed_name()
         } else {
             "(Target deleted)"

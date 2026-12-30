@@ -20,6 +20,10 @@ inspector = ["makepad-kit/inspector"]
 rich-text = ["makepad-kit/rich-text"]
 
 [[example]]
+name = "graph_studio"
+required-features = ["forms", "feedback", "workbench", "graph", "inspector", "rich-text"]
+
+[[example]]
 name = "graph_controls"
 required-features = ["graph"]
 
