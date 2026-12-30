@@ -357,6 +357,63 @@ script_mod! {
             max_visible: 3
         }
     }
+
+    // K-038 EmptyState (`empty-state/default`, `empty-state/filtered-empty`)
+    mod.web_pages.EmptyStatePage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 500 height: Fit flow: Down spacing: 12
+                    empty_filter_input := KitTextInput{
+                        width: Fill
+                        a11y_name: "Empty state filter query"
+                        text: "region:mars-west-9"
+                    }
+                    empty_hero := KitEmptyStateFiltered{
+                        width: Fill
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        empty_mode_init_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Initial Empty"
+                        }
+                        empty_mode_filt_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Filtered Empty"
+                        }
+                        empty_mode_perm_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "No Permission (0 CTA)"
+                        }
+                        empty_mode_err_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Error + Retry"
+                        }
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 10
+                        empty_loading_sw := KitSwitchSm{
+                            text: "Loading anti-flash (suppress 'No data')"
+                            checked: false
+                        }
+                    }
+                    empty_hero_status := KitLabelCaption{
+                        text: "empty-state/filtered-empty · Mode: FilteredEmpty · Loading: false · Actions: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nempty := KitEmptyStateFiltered{ width: Fill }\nempty.set_focus_return_target(&filter_input);\n// `NoPermission` hides unauthorized CTAs; `loading: true` suppresses premature 'No data' flash."
+                }
+            }
+        }
+
+        H2{ text: "Permission Gate, Loading Anti-Flash & Clear-Filter Focus Return" }
+        BodyCopy{
+            text: "`KitEmptyState` distinguishes `InitialEmpty`, `FilteredEmpty`, `NoPermission`, and `Error`. In `NoPermission`, unauthorized creation/mutation buttons are strictly suppressed; while `loading: true`, empty copy and buttons stay suppressed so 'No data' never flashes; and activating `Clear filter` (`empty-state/filtered-empty`) fires once and returns keyboard focus to the registered filter input."
+        }
+    }
 }
 
 #[cfg(not(feature = "feedback"))]
@@ -366,6 +423,7 @@ script_mod! {
 
     mod.web_pages.AlertPage = View{ visible: false }
     mod.web_pages.BadgePage = View{ visible: false }
+    mod.web_pages.EmptyStatePage = View{ visible: false }
     mod.web_pages.ProgressPage = View{ visible: false }
     mod.web_pages.ToastPage = View{ visible: false }
 }

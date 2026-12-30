@@ -42,6 +42,11 @@ EXPECTED_TAB_STOP_PATHS = {
     "prog_100_btn",
     "prog_retry_btn",
     "reduced_motion_sw",
+    "empty_main.action_btn",
+    "es_load_btn",
+    "es_noperm_btn",
+    "es_filt_btn",
+    "es_err_btn",
 }
 
 
@@ -78,7 +83,7 @@ def has_state(node, state):
 def check_pixels_and_semantics(image_path, nodes, scale, theme):
     img = srgb(image_path)
     expected_w = round(920 * scale)
-    expected_h = round(740 * scale)
+    expected_h = round(880 * scale)
     if img.size != (expected_w, expected_h):
         raise AssertionError(f"{theme}@{scale}: expected {expected_w}x{expected_h}, got {img.size}")
     pixels = img.load()
@@ -177,6 +182,16 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
     if p_zero["role"] != "progress" or p_zero.get("value") != "100%":
         raise AssertionError(f"Zero-span progress expected 100%, got {p_zero}")
 
+    # K-038 EmptyState: visible card + Clear filter CTA strictly inside card bounds!
+    es = by_suffix("empty_main")
+    es_btn = by_suffix("empty_main.action_btn")
+    if es["role"] != "status" or has_ink(es["bounds"], min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: empty_main expected visible status: {es}")
+    ex, ey, ew, eh = es["bounds"]
+    bx, by, bw, bh = es_btn["bounds"]
+    if bx < ex - 1.0 or bx + bw > ex + ew + 1.5 or by < ey - 1.0 or by + bh > ey + eh + 1.5:
+        raise AssertionError(f"EmptyState CTA overflowed card: btn={es_btn['bounds']}, card={es['bounds']}")
+
 
 def run_scale(scale):
     for binary in (APP, REMOTE):
@@ -191,7 +206,7 @@ def run_scale(scale):
 
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [APP, "--remote", "--virtual-clock", "--window", f"920x740@{scale}", "--seed", "1"],
+            [APP, "--remote", "--virtual-clock", "--window", f"920x880@{scale}", "--seed", "1"],
             env=dict(
                 os.environ,
                 MAKEPAD_HIDE_WINDOWS="1",
@@ -378,7 +393,7 @@ def run_scale(scale):
             # Hover over bottom-right toast stack pauses timer (`ToastPaused: true`, `ToastTimer: false`);
             # stepping 12 virtual-clock frames (~200ms) while hovered freezes `t1` countdown, and
             # moving pointer away resumes!
-            remote("mouse", "k=move", "x=820", "y=690", "wait=1")
+            remote("mouse", "k=move", "x=820", "y=830", "wait=1")
             settle()
             if (
                 by_suffix("toast_pause_status")["name"] != "ToastPaused: true"
@@ -432,6 +447,31 @@ def run_scale(scale):
             click_button("Toggle theme")
             remote("grab", f"out={output / 'toast_dark.png'}")
             click_button("Toggle theme")
+
+            # 5. K-038 EmptyState: loading anti-flash (0 CTA, no 'No matching' copy), NoPermission (0 CTA),
+            #    and FilteredEmpty Enter key triggers ClearFilter ONCE + restores focus to `focus_editor`!
+            click_button("ES Loading")
+            es_ld = by_suffix("empty_main")
+            if not has_state(es_ld, "busy") or "No matching" in es_ld["name"]:
+                raise AssertionError(f"Loading EmptyState flashed empty copy: {es_ld}")
+            if any(n.get("path", "").endswith(".empty_main.action_btn") for n in nodes()):
+                raise AssertionError("Loading EmptyState leaked CTA button")
+
+            click_button("ES NoPerm")
+            if any(n.get("path", "").endswith(".empty_main.action_btn") for n in nodes()):
+                raise AssertionError("NoPermission EmptyState leaked unauthorized CTA button")
+            remote("grab", f"out={output / 'empty_noperm_light.png'}")
+
+            click_button("ES Filtered")
+            es_cta = by_suffix("empty_main.action_btn")
+            click_node(es_cta)
+            if "Acts: 1" not in by_suffix("empty_status")["name"]:
+                raise AssertionError(f"EmptyState ClearFilter failed: {by_suffix('empty_status')}")
+            fn_after_es = focused_node()
+            if not fn_after_es or fn_after_es.get("name") != "Focus preservation input":
+                raise AssertionError(
+                    f"EmptyState ClearFilter did not restore focus to focus_editor: {fn_after_es}"
+                )
 
             # Reset tears down toast queue (`ToastTimer: false`), settles progress at 40%,
             # restores all alerts, and leaves focus on `reset_btn` for a full 19-stop Tab ring check!

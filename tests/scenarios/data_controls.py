@@ -317,7 +317,7 @@ def run_scale(scale):
             if "stale=1" not in by_suffix("tv_status")["name"]:
                 raise AssertionError(f"Stale lazy response was not discarded: {by_suffix('tv_status')}")
 
-            # Theme reload + zero programmatic echo + Tab disabled-skip audit
+            # Theme reload + zero programmatic echo + Tab disabled-skip audit on Stage B3
             press("F3")
             press("F3")
             click_button("Reset")
@@ -334,6 +334,102 @@ def run_scale(scale):
                 fn = focused_node()
                 if fn and has_state(fn, "disabled"):
                     raise AssertionError(f"Disabled control focused during Shift+Tab: {fn}")
+
+            # 4. Stage B4: K-036 KitTable, K-037 KitDataGrid (10,000 × 12), K-039 KitPagination!
+            click_button("Switch B4")
+            for theme in ("light", "dark"):
+                b4_shot = output / f"b4_{theme}.png"
+                remote("grab", f"out={b4_shot}")
+                b4_img = srgb(b4_shot)
+                bg = (255, 255, 255) if theme == "light" else (10, 10, 10)
+                if max(abs(c - b) for c, b in zip(b4_img.load()[2, 2], bg)) > 4:
+                    raise AssertionError(f"B4 {theme}@{scale}: unexpected bg")
+                click_button("Toggle theme")
+
+            # Verify 10,000 × 12 DataGrid mounts <= 16 row nodes!
+            dg_rows = [n for n in nodes() if n["role"] == "row" and ".dg_main." in n.get("path", "")]
+            if not (4 <= len(dg_rows) <= 16):
+                raise AssertionError(
+                    f"10k × 12 KitDataGrid mounted {len(dg_rows)} rows (expected 4..=16)"
+                )
+            dg_dis = by_suffix("dg_disabled")
+            if not has_state(dg_dis, "disabled") or has_state(dg_dis, "focusable"):
+                raise AssertionError(f"dg_disabled expected disabled & !focusable: {dg_dis}")
+
+            # K-036 Table: long CJK/Latin cell preserves full accessible value & never overlaps Inspect button;
+            # keyboard Enter triggers row action; Empty Table keeps all 3 ColumnHeaders!
+            long_cells = [
+                n
+                for n in nodes()
+                if n["role"] == "cell"
+                and ".tbl_main." in n.get("path", "")
+                and "超长多语言描述" in n.get("value", "")
+            ]
+            if len(long_cells) != 1:
+                raise AssertionError(f"Expected full accessible long cell in tbl_main, got {long_cells}")
+            inspect_btns = [
+                n
+                for n in nodes()
+                if n["role"] == "button"
+                and ".tbl_main." in n.get("path", "")
+                and n.get("name") == "Inspect"
+            ]
+            if len(inspect_btns) != 1:
+                raise AssertionError(f"Expected 1 Inspect button in tbl_main, got {inspect_btns}")
+            cx0, _, cw0, _ = long_cells[0]["bounds"]
+            bx0, _, _, _ = inspect_btns[0]["bounds"]
+            if cx0 + cw0 > bx0 + 0.5:
+                raise AssertionError(
+                    f"Long table cell overlapped Inspect button: cell={long_cells[0]['bounds']}, btn={inspect_btns[0]['bounds']}"
+                )
+            click_node(inspect_btns[0])
+            if "act=sh-01:inspect" not in by_suffix("tbl_status")["name"]:
+                raise AssertionError(f"Table row action failed: {by_suffix('tbl_status')}")
+
+            click_button("TBL Empty")
+            remote("grab", f"out={output / 'b4_table_empty_light.png'}")
+            empty_headers = [
+                n["name"]
+                for n in nodes()
+                if n["role"] == "column_header" and ".tbl_main." in n.get("path", "")
+            ]
+            if empty_headers != ["Shard", "Description", "QPS"]:
+                raise AssertionError(f"Empty table lost column headers: {empty_headers}")
+            click_button("TBL Fill")
+
+            # K-037 DataGrid: edit R42/C3 -> sort off-screen -> confirm mutates ONLY R42, leaving R9957 intact!
+            click_button("DG SortMidEdit")
+            remote("grab", f"out={output / 'b4_grid_offscreen_edit_light.png'}")
+            click_button("DG Commit")
+            dg_st = by_suffix("dg_status")["name"]
+            if "R42=SORTED_R42_OK" not in dg_st or "R9957=R9957_C3" not in dg_st:
+                raise AssertionError(f"Sort-mid-edit mutated wrong row: {dg_st}")
+
+            click_button("DG Conflict")
+            if "R42=SERVER_V8" not in by_suffix("dg_status")["name"] or "note=rev_conflict" not in by_suffix("dg_status")["name"]:
+                raise AssertionError(f"Revision conflict guard failed: {by_suffix('dg_status')}")
+
+            click_button("DG DelMid")
+            if "note=row_deleted" not in by_suffix("dg_status")["name"]:
+                raise AssertionError(f"Deleted row mid-edit guard failed: {by_suffix('dg_status')}")
+
+            # K-039 Pagination: 21 items @ Page 3 -> Delete #21 requests Page 2 strictly ONCE + rejects stale epoch!
+            click_button("PG Del21")
+            if "p=2/2 ps=10 reqs=1 stale=1" not in by_suffix("pg_status")["name"]:
+                raise AssertionError(f"Pagination delete-last failed: {by_suffix('pg_status')}")
+            click_button("PG Unknown")
+            if "p=2/unk" not in by_suffix("pg_status")["name"] or by_suffix("echo_status")["name"] != "Echoes: 0":
+                raise AssertionError(
+                    f"Pagination unknown-total sync failed or echoed: {by_suffix('pg_status')} / {by_suffix('echo_status')}"
+                )
+
+            # Tab disabled-skip audit on Stage B4
+            for _ in range(18):
+                press("Tab")
+                fn = focused_node()
+                if fn and has_state(fn, "disabled"):
+                    raise AssertionError(f"Disabled control focused on B4 Tab: {fn}")
+            click_button("Switch B3")
 
         finally:
             if proc.poll() is None:
@@ -354,7 +450,7 @@ def main():
         res = run_scale(scale)
         if scale == 2.0:
             out2 = res
-    print("data_controls (B3): PASS (2.0x & 1.25x)", flush=True)
+    print("data_controls (B3 & B4): PASS (2.0x & 1.25x)", flush=True)
     return out2
 
 

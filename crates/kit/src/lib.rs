@@ -68,6 +68,11 @@ pub mod prelude {
             resolve_badge_display, BadgeDisplay, BadgeMetrics, BadgeVariant, BadgeZeroPolicy,
             KitBadge, KitBadgeAction, KitBadgeRef, KitBadgeWidgetExt, KitBadgeWidgetRefExt,
         },
+        empty_state::{
+            resolve_empty_state, EmptyStateActionIntent, EmptyStateKind, EmptyStateMetrics,
+            EmptyStateResolution, KitEmptyState, KitEmptyStateAction, KitEmptyStateRef,
+            KitEmptyStateWidgetExt, KitEmptyStateWidgetRefExt,
+        },
         progress::{
             KitProgress, KitProgressRef, KitProgressWidgetExt, KitProgressWidgetRefExt,
             ProgressMetrics, ProgressSpec, ProgressState,
@@ -206,6 +211,22 @@ pub mod prelude {
     };
     #[cfg(feature = "data")]
     pub use crate::components::{
+        data_grid::{
+            DataGridMetrics, DataGridState, GridCellCommit, GridCellKey, GridColumnSpec,
+            GridCommitError, GridDataError, GridEditSession, GridMountedRow, GridRowSpec,
+            GridSortDirection, GridVisibleWindow, KitDataGrid, KitDataGridAction, KitDataGridRef,
+            KitDataGridWidgetExt, KitDataGridWidgetRefExt,
+        },
+        pagination::{
+            KitPagination, KitPaginationAction, KitPaginationRef, KitPaginationWidgetExt,
+            KitPaginationWidgetRefExt, PaginationMetrics, PaginationRequest, PaginationSlot,
+            PaginationState,
+        },
+        table::{
+            KitTable, KitTableAction, KitTableRef, KitTableWidgetExt, KitTableWidgetRefExt,
+            ResolvedTableColumnSpan, TableAlign, TableColumnSpec, TableMetrics, TableRowAction,
+            TableRowSpec, TableState,
+        },
         tree_view::{
             FlatTreeRow, KitTreeView, KitTreeViewAction, KitTreeViewRef, KitTreeViewWidgetExt,
             KitTreeViewWidgetRefExt, TreeDataError, TreeExpandOutcome, TreeKeyAction,
@@ -260,6 +281,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::progress::script_mod(vm);
         components::alert::script_mod(vm);
         components::toast::script_mod(vm);
+        components::empty_state::script_mod(vm);
     }
     #[cfg(feature = "workbench")]
     {
@@ -275,6 +297,9 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     {
         components::virtual_list::script_mod(vm);
         components::tree_view::script_mod(vm);
+        components::table::script_mod(vm);
+        components::data_grid::script_mod(vm);
+        components::pagination::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -5986,5 +6011,360 @@ mod tests {
         win.draw(&mut cx, &mut root, 2.0);
         assert_eq!(vl.selected_id().as_deref(), Some("row-4200"));
         assert_eq!(tv.selected_id().as_deref(), Some("bill-idx"));
+    }
+
+    #[cfg(feature = "data")]
+    fn build_data_b4_script(vm: &mut ScriptVm) -> ScriptValue {
+        vm.eval(script! {
+            use mod.prelude.widgets.*
+            use mod.kit.*
+
+            View{
+                width: Fill
+                height: Fill
+                flow: Down
+                spacing: 10.0
+                tbl := KitTable{
+                    width: 560.0
+                    caption: "Active SQL shards"
+                }
+                grid := KitDataGrid{
+                    width: 640.0
+                    height: 272.0
+                }
+                pager := KitPagination{
+                    page: 3
+                    page_size: 10
+                    total_items: 21
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "data")]
+    #[test]
+    fn b4_table_10k_x_12_grid_sort_mid_edit_and_pagination_contracts() {
+        let mut cx = fresh_test_cx();
+        let val = cx.with_vm(build_data_b4_script);
+        let mut root = cx.with_vm(|vm| WidgetRef::script_from_value(vm, val));
+        cx.widget_tree().set_root_widget(root.clone());
+
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(820.0, 900.0));
+        let tbl = root.widget(&cx, ids!(tbl)).as_kit_table();
+        let grid = root.widget(&cx, ids!(grid)).as_kit_data_grid();
+        let pager = root.widget(&cx, ids!(pager)).as_kit_pagination();
+
+        // 1. Empty table preserves column headers in the semantic tree!
+        tbl.set_columns(
+            &mut cx,
+            vec![
+                TableColumnSpec::new("shard", "Shard").with_weight(0.8),
+                TableColumnSpec::new("summary", "Summary").with_weight(2.2),
+                TableColumnSpec::new("qps", "QPS")
+                    .with_weight(0.8)
+                    .with_align(TableAlign::Right),
+            ],
+        );
+        win.draw(&mut cx, &mut root, 2.0);
+        let mut header_names = Vec::new();
+        root.widget(&cx, ids!(tbl)).children(&mut |_, ch| {
+            if ch
+                .borrow::<crate::components::table::KitTableCellWidget>()
+                .is_some()
+            {
+                let n = inspect_node::<crate::components::table::KitTableCellWidget>(&cx, &ch);
+                if n.role == a11y_tree::Role::ColumnHeader {
+                    header_names.push(n.name.as_str().to_owned());
+                }
+            }
+        });
+        assert_eq!(header_names, vec!["Shard", "Summary", "QPS"]);
+
+        // Populate table with an ultra-long CJK/Latin cell + trailing action button:
+        // verify full un-truncated accessible cell value, strict rect non-overlap, and keyboard action!
+        let long_summary =
+            "Primary analytics shard — 超长多语言描述文本必须严格截断在列内且可读完整语义绝不覆盖右侧按钮";
+        tbl.set_rows(
+            &mut cx,
+            vec![TableRowSpec::new(
+                "sh-01",
+                vec![
+                    "shard-01".to_owned(),
+                    long_summary.to_owned(),
+                    "14,820".to_owned(),
+                ],
+            )
+            .with_action(TableRowAction::new("inspect", "Inspect"))],
+        );
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        let mut summary_cell_rect = None;
+        let mut summary_a11y_val = String::new();
+        let mut action_btn_ref = None;
+        root.widget(&cx, ids!(tbl)).children(&mut |_, ch| {
+            if ch
+                .borrow::<crate::components::table::KitTableCellWidget>()
+                .is_some()
+            {
+                let n = inspect_node::<crate::components::table::KitTableCellWidget>(&cx, &ch);
+                if n.role == a11y_tree::Role::Cell && n.value.as_str() == long_summary {
+                    summary_a11y_val = n.value.as_str().to_owned();
+                    summary_cell_rect = Some(ch.area().rect(&cx));
+                }
+            } else if ch.borrow::<Button>().is_some() {
+                action_btn_ref = Some(ch);
+            }
+        });
+        assert_eq!(summary_a11y_val, long_summary);
+        let cell_r = summary_cell_rect.expect("summary cell rect");
+        let btn_w = action_btn_ref.expect("row action button");
+        let btn_r = btn_w.area().rect(&cx);
+        assert!(
+            cell_r.pos.x + cell_r.size.x <= btn_r.pos.x + 0.5,
+            "long cell overlapped trailing action button: cell={cell_r:?}, btn={btn_r:?}"
+        );
+        cx.set_key_focus(btn_w.area());
+        settle_focus(&mut cx, &root);
+        let tbl_acts = cx.capture_actions(|cx| {
+            let kd = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.1,
+            });
+            let ku = Event::KeyUp(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.12,
+            });
+            root.handle_event(cx, &kd, &mut Scope::empty());
+            root.handle_event(cx, &ku, &mut Scope::empty());
+        });
+        assert_eq!(
+            tbl.row_action(&tbl_acts),
+            Some(("sh-01".to_owned(), "inspect".to_owned()))
+        );
+
+        // 2. 10,000 × 12 DataGrid: bounded mounted rows + sort-mid-edit mutates ONLY R42!
+        let cols: Vec<GridColumnSpec> = (0..12)
+            .map(|c| {
+                let spec = GridColumnSpec::new(format!("C{c}"), format!("Col {c}"), 110.0);
+                if c == 0 {
+                    spec.read_only()
+                } else {
+                    spec
+                }
+            })
+            .collect();
+        grid.try_set_columns(&mut cx, cols).unwrap();
+        let rows: Vec<GridRowSpec> = (0..10_000)
+            .map(|r| {
+                let cells = (0..12)
+                    .map(|c| {
+                        if c == 1 {
+                            format!("{}", 10_000 - r)
+                        } else {
+                            format!("R{r}_C{c}")
+                        }
+                    })
+                    .collect();
+                GridRowSpec::new(format!("R{r}"), cells)
+            })
+            .collect();
+        grid.try_set_rows(&mut cx, rows).unwrap();
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(grid.total_row_count(), 10_000);
+        assert!(
+            grid.mounted_row_count() > 0 && grid.mounted_row_count() <= 16,
+            "10k × 12 KitDataGrid mounted too many rows: {}",
+            grid.mounted_row_count()
+        );
+
+        // Begin editing R42/C3 -> sort C1 Ascending (moving R42 off-screen to index 9957 while R9957 sits at index 42)
+        // -> redraw -> press Enter on focused editor -> ONLY R42/C3 changes!
+        assert_eq!(
+            grid.begin_edit(&mut cx, "R42", "C3"),
+            Ok(GridCellKey::new("R42", "C3"))
+        );
+        assert!(grid.update_edit_draft(&mut cx, "COMMITTED_R42_C3"));
+        assert!(grid.sort_by(&mut cx, "C1", GridSortDirection::Ascending));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        let editor_area = grid
+            .borrow()
+            .unwrap()
+            .editor_input
+            .as_kit_text_input()
+            .borrow()
+            .unwrap()
+            .area();
+        assert!(
+            !editor_area.is_empty(),
+            "off-screen sorted active editor must stay mounted"
+        );
+        let commit_acts = cx.capture_actions(|cx| {
+            let _ = grid.commit_edit(cx);
+        });
+        let committed = grid.cell_committed(&commit_acts).expect("CellCommitted");
+        assert_eq!(committed.key, GridCellKey::new("R42", "C3"));
+        assert_eq!(
+            grid.cell_value("R42", "C3").as_deref(),
+            Some("COMMITTED_R42_C3")
+        );
+        assert_eq!(grid.cell_value("R9957", "C3").as_deref(), Some("R9957_C3"));
+
+        // Deleting R41 mid-edit rejects cleanly without touching neighbor!
+        grid.begin_edit(&mut cx, "R41", "C3").unwrap();
+        grid.update_edit_draft(&mut cx, "DELETED_DRAFT");
+        assert!(grid.remove_row(&mut cx, "R41"));
+        let rej_acts = cx.capture_actions(|cx| {
+            let _ = grid.commit_edit(cx);
+        });
+        assert_eq!(
+            grid.commit_rejected(&rej_acts),
+            Some(GridCommitError::RowDeleted("R41".to_owned()))
+        );
+
+        // 3. Pagination: 21 items @ 10/page on Page 3 -> delete sole item -> single Page 2 request!
+        assert_eq!(pager.page(), 3);
+        let pg_acts = cx.capture_actions(|cx| {
+            let req = pager
+                .reconcile_known_total(cx, 20)
+                .expect("page 2 fallback");
+            assert_eq!(req.page, 2);
+            // Calling again while loading emits zero duplicate requests!
+            assert_eq!(pager.reconcile_known_total(cx, 20), None);
+        });
+        let reqs: Vec<_> = pg_acts
+            .filter_widget_actions_cast::<KitPaginationAction>(
+                root.widget(&cx, ids!(pager)).widget_uid(),
+            )
+            .collect();
+        assert_eq!(reqs.len(), 1);
+        let KitPaginationAction::PageRequested(req) = reqs[0] else {
+            panic!("expected PageRequested");
+        };
+        assert!(!pager.complete_request(&mut cx, req.epoch + 5, 1, 10, Some(20), false));
+        let echo_acts = cx.capture_actions(|cx| {
+            assert!(pager.complete_request(cx, req.epoch, 2, 10, Some(20), false));
+        });
+        assert!(pager.page_requested(&echo_acts).is_none());
+        assert_eq!(pager.page(), 2);
+
+        // Style reload preserves DataGrid edits and Pagination page!
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                makepad_widgets::script_mod(vm);
+                super::script_mod(vm);
+                let reloaded_val = build_data_b4_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        set_base_theme(&mut cx, BaseTheme::Light);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(
+            grid.cell_value("R42", "C3").as_deref(),
+            Some("COMMITTED_R42_C3")
+        );
+        assert_eq!(pager.page(), 2);
+    }
+
+    #[cfg(feature = "feedback")]
+    #[test]
+    fn b4_empty_state_loading_anti_flash_no_permission_and_clear_filter_focus_return() {
+        let mut cx = fresh_test_cx();
+        let val = cx.with_vm(|vm| {
+            vm.eval(script! {
+                use mod.prelude.widgets.*
+                use mod.kit.*
+
+                View{
+                    width: Fill
+                    height: Fill
+                    flow: Down
+                    spacing: 12.0
+                    filter_in := KitTextInput{
+                        width: 240.0
+                        text: "nonexistent-shard"
+                    }
+                    empty := KitEmptyState{
+                        loading: true
+                    }
+                }
+            })
+        });
+        let mut root = cx.with_vm(|vm| WidgetRef::script_from_value(vm, val));
+        cx.widget_tree().set_root_widget(root.clone());
+
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+        let filter_w = root.widget(&cx, ids!(filter_in));
+        let empty_w = root.widget(&cx, ids!(empty));
+        let empty = empty_w.as_kit_empty_state();
+        empty.set_focus_return_target(&filter_w);
+
+        // 1. While `loading == true`: zero "No items" copy in semantics, BUSY state set, zero CTA children!
+        win.draw(&mut cx, &mut root, 2.0);
+        let n_loading =
+            inspect_node::<crate::components::empty_state::KitEmptyState>(&cx, &empty_w);
+        assert!(n_loading.states.contains(a11y_tree::States::BUSY));
+        assert!(!n_loading.name.as_str().contains("No items"));
+        let mut loading_children = 0usize;
+        empty_w.children(&mut |_, _| loading_children += 1);
+        assert_eq!(loading_children, 0);
+
+        // 2. `NoPermission`: strictly zero CTA button even if custom action copy is provided!
+        empty.set_loading(&mut cx, false);
+        empty.set_kind(&mut cx, EmptyStateKind::NoPermission);
+        empty.set_copy(&mut cx, "", "", "Unauthorized Delete");
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let mut noperm_children = 0usize;
+        empty_w.children(&mut |_, _| noperm_children += 1);
+        assert_eq!(noperm_children, 0);
+
+        // 3. `FilteredEmpty`: mounts 1 CTA button; pressing Enter emits `ClearFilter` ONCE and returns focus to `filter_in`!
+        empty.set_kind(&mut cx, EmptyStateKind::FilteredEmpty);
+        empty.set_copy(&mut cx, "", "", "");
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let mut cta_btn = None;
+        empty_w.children(&mut |_, ch| cta_btn = Some(ch));
+        let cta = cta_btn.expect("Clear filter CTA button");
+        cx.set_key_focus(cta.area());
+        settle_focus(&mut cx, &root);
+
+        let acts = cx.capture_actions(|cx| {
+            let kd = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.2,
+            });
+            let ku = Event::KeyUp(KeyEvent {
+                key_code: KeyCode::ReturnKey,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.22,
+            });
+            root.handle_event(cx, &kd, &mut Scope::empty());
+            root.handle_event(cx, &ku, &mut Scope::empty());
+        });
+        assert_eq!(
+            empty.action_triggered(&acts),
+            Some(EmptyStateActionIntent::ClearFilter)
+        );
+        cx.action(());
+        cx.handle_actions();
+        assert!(
+            filter_w.as_kit_text_input().focused(&cx),
+            "ClearFilter must restore keyboard focus to registered filter input"
+        );
     }
 }

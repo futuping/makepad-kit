@@ -3,12 +3,14 @@
 #![forbid(unsafe_code)]
 
 pub mod data;
+pub mod data_grid;
 pub mod feedback;
 pub mod forms;
 pub mod overlays;
 pub mod workbench;
 pub mod workbench_nav;
 pub use data::*;
+pub use data_grid::*;
 pub use feedback::*;
 pub use forms::*;
 pub use overlays::*;

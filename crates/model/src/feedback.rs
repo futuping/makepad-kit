@@ -734,6 +734,152 @@ impl ProgressState {
     }
 }
 
+// ============================================================================
+// K-038 KitEmptyState — Four-mode empty state with loading anti-flash & permission gate
+// ============================================================================
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmptyStateMetrics {
+    pub radius_px: u8,
+    pub pad_x_px: u8,
+    pub pad_y_px: u8,
+    pub icon_box_px: u8,
+    pub icon_radius_px: u8,
+    pub icon_px: u8,
+    pub gap_px: u8,
+    pub title_font_px: f32,
+    pub desc_font_px: f32,
+}
+
+impl EmptyStateMetrics {
+    pub const TEMPLATE: &'static str = "KitEmptyState";
+    pub const DEFAULT: Self = Self {
+        radius_px: 12,
+        pad_x_px: 24,
+        pad_y_px: 28,
+        icon_box_px: 36,
+        icon_radius_px: 10,
+        icon_px: 18,
+        gap_px: 8,
+        title_font_px: 14.0,
+        desc_font_px: 13.5,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum EmptyStateKind {
+    /// First-time empty dataset (e.g. `"No projects yet"` + `"Create project"` CTA).
+    #[default]
+    InitialEmpty,
+    /// Search or filter matched 0 items (`"No matching results"` + `"Clear filter"` CTA).
+    FilteredEmpty,
+    /// User lacks permission (`"Access restricted"` — strictly hides unauthorized CTAs!).
+    NoPermission,
+    /// Fetch or query failed (`"Failed to load records"` + `"Retry"` CTA).
+    Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyStateActionIntent {
+    PrimaryCreate,
+    ClearFilter,
+    Retry,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmptyStateResolution {
+    /// When `loading == true`, suppresses empty copy and actions so `"No data"` never flashes!
+    pub suppress_for_loading: bool,
+    pub title: String,
+    pub description: String,
+    pub action_label: Option<String>,
+    pub action_intent: Option<EmptyStateActionIntent>,
+}
+
+/// Resolves display copy and permitted CTA for `KitEmptyState` (`K-038`).
+/// - While `loading` is `true`, suppresses empty state copy & CTA completely (zero premature `"No data"` flash!).
+/// - In `EmptyStateKind::NoPermission` (or when `!action_permitted`), strictly hides any CTA.
+pub fn resolve_empty_state(
+    kind: EmptyStateKind,
+    loading: bool,
+    action_permitted: bool,
+    custom_title: &str,
+    custom_description: &str,
+    custom_action: &str,
+) -> EmptyStateResolution {
+    if loading {
+        return EmptyStateResolution {
+            suppress_for_loading: true,
+            title: String::new(),
+            description: String::new(),
+            action_label: None,
+            action_intent: None,
+        };
+    }
+
+    let (def_title, def_desc, def_act, intent) = match kind {
+        EmptyStateKind::InitialEmpty => (
+            "No items yet",
+            "Get started by creating your first item.",
+            "Create item",
+            Some(EmptyStateActionIntent::PrimaryCreate),
+        ),
+        EmptyStateKind::FilteredEmpty => (
+            "No matching results",
+            "Try adjusting or clearing your current filter.",
+            "Clear filter",
+            Some(EmptyStateActionIntent::ClearFilter),
+        ),
+        EmptyStateKind::NoPermission => (
+            "Permission required",
+            "You do not have access to view or modify these records.",
+            "",
+            None,
+        ),
+        EmptyStateKind::Error => (
+            "Unable to load data",
+            "A temporary error occurred while fetching records.",
+            "Retry",
+            Some(EmptyStateActionIntent::Retry),
+        ),
+    };
+
+    let title = if custom_title.trim().is_empty() {
+        def_title.to_owned()
+    } else {
+        custom_title.trim().to_owned()
+    };
+    let description = if custom_description.trim().is_empty() {
+        def_desc.to_owned()
+    } else {
+        custom_description.trim().to_owned()
+    };
+
+    let allow_cta = kind != EmptyStateKind::NoPermission && action_permitted;
+    let (action_label, action_intent) = if allow_cta {
+        let act = if custom_action.trim().is_empty() {
+            def_act.to_owned()
+        } else {
+            custom_action.trim().to_owned()
+        };
+        if act.is_empty() {
+            (None, None)
+        } else {
+            (Some(act), intent)
+        }
+    } else {
+        (None, None)
+    };
+
+    EmptyStateResolution {
+        suppress_for_loading: false,
+        title,
+        description,
+        action_label,
+        action_intent,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -891,5 +1037,51 @@ mod tests {
         };
         let r = zero_span.ratio().expect("determinate ratio");
         assert!(r.is_finite() && (r - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn empty_state_suppresses_loading_flash_hides_unauthorized_cta_and_distinguishes_modes() {
+        // Loading anti-flash: never flashes "No data" while waiting for async response!
+        let loading_res = resolve_empty_state(
+            EmptyStateKind::InitialEmpty,
+            true,
+            true,
+            "No tables",
+            "Create one",
+            "Create",
+        );
+        assert!(loading_res.suppress_for_loading);
+        assert!(loading_res.title.is_empty());
+        assert!(loading_res.action_label.is_none());
+
+        // NoPermission strictly hides CTA even if `action_permitted: true` and `custom_action` set!
+        let no_perm = resolve_empty_state(
+            EmptyStateKind::NoPermission,
+            false,
+            true,
+            "",
+            "",
+            "Create Restricted Table",
+        );
+        assert!(!no_perm.suppress_for_loading);
+        assert!(no_perm.action_label.is_none());
+        assert!(no_perm.action_intent.is_none());
+
+        // InitialEmpty without permission also hides unauthorized CTA.
+        let read_only_init =
+            resolve_empty_state(EmptyStateKind::InitialEmpty, false, false, "", "", "Create");
+        assert!(read_only_init.action_label.is_none());
+
+        // FilteredEmpty & Error expose distinct action intents.
+        let filtered = resolve_empty_state(EmptyStateKind::FilteredEmpty, false, true, "", "", "");
+        assert_eq!(
+            filtered.action_intent,
+            Some(EmptyStateActionIntent::ClearFilter)
+        );
+        assert_eq!(filtered.action_label.as_deref(), Some("Clear filter"));
+
+        let err = resolve_empty_state(EmptyStateKind::Error, false, true, "", "", "");
+        assert_eq!(err.action_intent, Some(EmptyStateActionIntent::Retry));
+        assert_eq!(err.action_label.as_deref(), Some("Retry"));
     }
 }

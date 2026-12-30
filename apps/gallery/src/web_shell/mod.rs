@@ -173,14 +173,17 @@ script_mod! {
                             nav_combobox := SidebarItem{ text: "Combobox" }
                             nav_command_palette := SidebarItem{ text: "Command Palette" }
                             nav_context_menu := SidebarItem{ text: "Context Menu" }
+                            nav_data_grid := SidebarItem{ text: "Data Grid" }
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
+                            nav_empty_state := SidebarItem{ text: "Empty State" }
                             nav_field := SidebarItem{ text: "Field" }
                             nav_form := SidebarItem{ text: "Form" }
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
                             nav_number_input := SidebarItem{ text: "Number Input" }
+                            nav_pagination := SidebarItem{ text: "Pagination" }
                             nav_password_input := SidebarItem{ text: "Password Input" }
                             nav_radio_group := SidebarItem{ text: "Radio Group" }
                             nav_search_input := SidebarItem{ text: "Search Input" }
@@ -194,6 +197,7 @@ script_mod! {
                             nav_progress := SidebarItem{ text: "Progress" }
                             nav_select := SidebarItem{ text: "Select" }
                             nav_switch := SidebarItem{ text: "Switch" }
+                            nav_table := SidebarItem{ text: "Table" }
                             nav_tabs := SidebarItem{ text: "Tabs" }
                             nav_toast := SidebarItem{ text: "Toast" }
                             nav_toolbar := SidebarItem{ text: "Toolbar" }
@@ -282,14 +286,17 @@ script_mod! {
                             page_combobox := ComboboxPage{ visible: false }
                             page_command_palette := CommandPalettePage{ visible: false }
                             page_context_menu := ContextMenuPage{ visible: false }
+                            page_data_grid := DataGridPage{ visible: false }
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
+                            page_empty_state := EmptyStatePage{ visible: false }
                             page_field := FieldPage{ visible: false }
                             page_form := FormPage{ visible: false }
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
                             page_number_input := NumberInputPage{ visible: false }
+                            page_pagination := PaginationPage{ visible: false }
                             page_password_input := PasswordInputPage{ visible: false }
                             page_radio_group := RadioGroupPage{ visible: false }
                             page_search_input := SearchInputPage{ visible: false }
@@ -303,6 +310,7 @@ script_mod! {
                             page_progress := ProgressPage{ visible: false }
                             page_select := SelectPage{ visible: false }
                             page_switch := SwitchPage{ visible: false }
+                            page_table := TablePage{ visible: false }
                             page_tabs := TabsPage{ visible: false }
                             page_toast := ToastPage{ visible: false }
                             page_toolbar := ToolbarPage{ visible: false }
@@ -635,6 +643,8 @@ pub struct PortalState {
     toast_dismissed: usize,
     #[cfg(feature = "feedback")]
     toast_seq: usize,
+    #[cfg(feature = "feedback")]
+    empty_actions: usize,
     #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
     create_project: pages_blocks::CreateProjectBlockState,
     #[cfg(feature = "workbench")]
@@ -722,6 +732,12 @@ impl PortalState {
         }
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         self.create_project.init(cx, ui);
+        #[cfg(feature = "feedback")]
+        {
+            let filter_w = ui.widget(cx, ids!(empty_filter_input));
+            ui.kit_empty_state(cx, ids!(empty_hero))
+                .set_focus_return_target(&filter_w);
+        }
         #[cfg(feature = "workbench")]
         self.workbench_pages.init(cx, ui);
         #[cfg(feature = "data")]
@@ -804,6 +820,7 @@ impl PortalState {
             for (nav_id, page_id) in [
                 (ids!(nav_alert), ids!(page_alert)),
                 (ids!(nav_badge), ids!(page_badge)),
+                (ids!(nav_empty_state), ids!(page_empty_state)),
                 (ids!(nav_progress), ids!(page_progress)),
                 (ids!(nav_toast), ids!(page_toast)),
             ] {
@@ -829,6 +846,9 @@ impl PortalState {
         #[cfg(not(feature = "data"))]
         {
             for (nav_id, page_id) in [
+                (ids!(nav_data_grid), ids!(page_data_grid)),
+                (ids!(nav_pagination), ids!(page_pagination)),
+                (ids!(nav_table), ids!(page_table)),
                 (ids!(nav_tree_view), ids!(page_tree_view)),
                 (ids!(nav_virtual_list), ids!(page_virtual_list)),
             ] {
@@ -2058,6 +2078,52 @@ impl PortalState {
             );
             return true;
         }
+
+        // K-038 EmptyState demos
+        let empty = ui.kit_empty_state(cx, ids!(empty_hero));
+        let mut empty_changed = false;
+        if ui.button(cx, ids!(empty_mode_init_btn)).clicked(actions) {
+            empty.set_kind(cx, EmptyStateKind::InitialEmpty);
+            empty_changed = true;
+        }
+        if ui.button(cx, ids!(empty_mode_filt_btn)).clicked(actions) {
+            empty.set_kind(cx, EmptyStateKind::FilteredEmpty);
+            empty_changed = true;
+        }
+        if ui.button(cx, ids!(empty_mode_perm_btn)).clicked(actions) {
+            empty.set_kind(cx, EmptyStateKind::NoPermission);
+            empty_changed = true;
+        }
+        if ui.button(cx, ids!(empty_mode_err_btn)).clicked(actions) {
+            empty.set_kind(cx, EmptyStateKind::Error);
+            empty_changed = true;
+        }
+        if let Some(ld) = ui.kit_switch(cx, ids!(empty_loading_sw)).changed(actions) {
+            empty.set_loading(cx, ld);
+            empty_changed = true;
+        }
+        if let Some(intent) = empty.action_triggered(actions) {
+            self.empty_actions += 1;
+            if intent == EmptyStateActionIntent::ClearFilter {
+                let _ = ui
+                    .kit_text_input(cx, ids!(empty_filter_input))
+                    .sync_external_text(cx, "");
+            }
+            empty_changed = true;
+            self.record_event(cx, ui, format!("EmptyState -> {intent:?}"));
+        }
+        if empty_changed {
+            ui.label(cx, ids!(empty_hero_status)).set_text(
+                cx,
+                &format!(
+                    "empty-state/filtered-empty · Mode: {:?} · Loading: {} · Actions: {}",
+                    empty.kind(),
+                    empty.is_loading(),
+                    self.empty_actions
+                ),
+            );
+            return true;
+        }
         false
     }
 
@@ -3240,12 +3306,18 @@ mod tests {
             assert_eq!(PageId::Alert.meta().feature, Some("feedback"));
             assert_eq!(PageId::from_slug("badge"), Some(PageId::Badge));
             assert_eq!(PageId::Badge.meta().default_case_id, "badge/default");
+            assert_eq!(PageId::from_slug("empty-state"), Some(PageId::EmptyState));
+            assert_eq!(PageId::from_slug("empty"), Some(PageId::EmptyState));
+            assert_eq!(
+                PageId::EmptyState.meta().default_case_id,
+                "empty-state/default"
+            );
             assert_eq!(PageId::from_slug("progress"), Some(PageId::Progress));
             assert_eq!(PageId::Progress.meta().default_case_id, "progress/default");
             assert_eq!(PageId::from_slug("toast"), Some(PageId::Toast));
             assert_eq!(PageId::from_slug("sonner"), Some(PageId::Toast));
             assert_eq!(PageId::Toast.meta().default_case_id, "toast/default");
-            assert!(PageId::component_count() >= 16);
+            assert!(PageId::component_count() >= 17);
         }
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         {
@@ -3286,6 +3358,16 @@ mod tests {
         }
         #[cfg(feature = "data")]
         {
+            assert_eq!(PageId::from_slug("data-grid"), Some(PageId::DataGrid));
+            assert_eq!(PageId::from_slug("datagrid"), Some(PageId::DataGrid));
+            assert_eq!(PageId::DataGrid.meta().default_case_id, "data-grid/default");
+            assert_eq!(PageId::from_slug("pagination"), Some(PageId::Pagination));
+            assert_eq!(
+                PageId::Pagination.meta().default_case_id,
+                "pagination/default"
+            );
+            assert_eq!(PageId::from_slug("table"), Some(PageId::Table));
+            assert_eq!(PageId::Table.meta().default_case_id, "table/default");
             assert_eq!(PageId::from_slug("tree-view"), Some(PageId::TreeView));
             assert_eq!(PageId::from_slug("filetree"), Some(PageId::TreeView));
             assert_eq!(PageId::TreeView.meta().default_case_id, "tree-view/default");
@@ -3296,7 +3378,16 @@ mod tests {
                 "virtual-list/default"
             );
             assert_eq!(PageId::VirtualList.meta().feature, Some("data"));
+            assert!(PageId::component_count() >= 17);
         }
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data"
+        ))]
+        assert_eq!(PageId::component_count(), 39);
     }
 
     #[test]

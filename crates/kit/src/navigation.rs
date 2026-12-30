@@ -131,6 +131,9 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                         .borrow::<crate::components::badge::KitBadge>()
                         .is_some()
                     || item
+                        .borrow::<crate::components::empty_state::KitEmptyState>()
+                        .is_some()
+                    || item
                         .borrow::<crate::components::progress::KitProgress>()
                         .is_some()
                     || item
@@ -188,6 +191,21 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                         .is_some()
                     || item
                         .borrow::<crate::components::tree_view::KitTreeRowWidget>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::table::KitTable>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::table::KitTableCellWidget>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::data_grid::KitDataGrid>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::data_grid::KitDataGridRowWidget>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::pagination::KitPagination>()
                         .is_some()
             }
             #[cfg(not(feature = "data"))]
@@ -295,6 +313,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "data")]
     if let Some(tv) = item.borrow::<crate::components::tree_view::KitTreeView>() {
         return (!tv.enabled).then(|| tv.area());
+    }
+    #[cfg(feature = "data")]
+    if let Some(dg) = item.borrow::<crate::components::data_grid::KitDataGrid>() {
+        return (!dg.enabled).then(|| dg.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

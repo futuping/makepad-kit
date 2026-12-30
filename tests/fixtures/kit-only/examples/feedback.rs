@@ -14,8 +14,8 @@ script_mod! {
     startup() do #(App::script_component(vm)){
         ui: Root{
             main_window := Window{
-                window.title: "Kit v0.2 feedback fixture"
-                window.inner_size: vec2(920, 740)
+                window.title: "Kit feedback fixture (K-023..K-026, K-038)"
+                window.inner_size: vec2(920, 880)
                 pass.clear_color: mod.kit.palette.surface
                 body +: {
                     flow: Down
@@ -232,6 +232,39 @@ script_mod! {
 
                     KitDivider{}
 
+                    // K-038 EmptyState: 4 modes, loading anti-flash, NoPermission zero-CTA, ClearFilter focus return
+                    View{
+                        width: Fill height: Fit flow: Right spacing: 16 align: Align{ y: 0.5 }
+                        clip_x: false clip_y: false
+                        empty_main := KitEmptyStateFiltered{
+                            width: 520
+                        }
+                        View{
+                            width: Fill height: Fit flow: Down spacing: 6
+                            clip_x: false clip_y: false
+                            KitLabel{ text: "EmptyState (empty-state/default · filtered-empty)" }
+                            View{
+                                width: Fill height: Fit flow: Right{ wrap: true } spacing: 6
+                                clip_x: false clip_y: false
+                                es_load_btn := KitButtonOutline{
+                                    height: 28 draw_bg.border_radius: 8.0 text: "ES Loading"
+                                }
+                                es_noperm_btn := KitButtonOutline{
+                                    height: 28 draw_bg.border_radius: 8.0 text: "ES NoPerm"
+                                }
+                                es_filt_btn := KitButtonOutline{
+                                    height: 28 draw_bg.border_radius: 8.0 text: "ES Filtered"
+                                }
+                                es_err_btn := KitButtonOutline{
+                                    height: 28 draw_bg.border_radius: 8.0 text: "ES Error"
+                                }
+                            }
+                            empty_status := KitLabelCaption{ text: "EmptyMode: FilteredEmpty · Load: false · Acts: 0" }
+                        }
+                    }
+
+                    KitDivider{}
+
                     View{
                         width: Fill height: 20 flow: Right align: Align{ y: 0.5 } spacing: 14
                         badge_clicks_status := KitLabelCaption{ text: "BadgeClicks: 0" }
@@ -275,6 +308,8 @@ pub struct App {
     toast_removed: usize,
     #[rust]
     toast_acts: usize,
+    #[rust]
+    empty_acts: usize,
 }
 
 impl App {
@@ -332,6 +367,17 @@ impl App {
         self.ui
             .label(cx, ids!(toast_timer_status))
             .set_text(cx, &format!("ToastTimer: {}", toaster.is_timer_active()));
+
+        let es = self.ui.kit_empty_state(cx, ids!(empty_main));
+        self.ui.label(cx, ids!(empty_status)).set_text(
+            cx,
+            &format!(
+                "EmptyMode: {:?} · Load: {} · Acts: {}",
+                es.kind(),
+                es.is_loading(),
+                self.empty_acts
+            ),
+        );
     }
 
     fn enqueue_burst(&mut self, cx: &mut Cx) {
@@ -391,12 +437,22 @@ impl App {
         let toaster = self.ui.kit_toast(cx, ids!(toaster));
         toaster.set_auto_timer(cx, true);
         toaster.teardown(cx);
+        self.empty_acts = 0;
+        let es = self.ui.kit_empty_state(cx, ids!(empty_main));
+        es.set_loading(cx, false);
+        es.set_kind(cx, EmptyStateKind::FilteredEmpty);
+        let focus_ed = self.ui.widget(cx, ids!(focus_editor));
+        es.set_focus_return_target(&focus_ed);
         self.refresh_status(cx);
     }
 }
 
 impl MatchEvent for App {
     fn handle_startup(&mut self, cx: &mut Cx) {
+        let focus_ed = self.ui.widget(cx, ids!(focus_editor));
+        self.ui
+            .kit_empty_state(cx, ids!(empty_main))
+            .set_focus_return_target(&focus_ed);
         self.refresh_status(cx);
     }
 
@@ -517,6 +573,35 @@ impl MatchEvent for App {
             self.toast_removed += dis.len();
             self.refresh_status(cx);
             return;
+        }
+
+        let es = self.ui.kit_empty_state(cx, ids!(empty_main));
+        if self.ui.button(cx, ids!(es_load_btn)).clicked(actions) {
+            es.set_loading(cx, true);
+            self.refresh_status(cx);
+            return;
+        }
+        if self.ui.button(cx, ids!(es_noperm_btn)).clicked(actions) {
+            es.set_loading(cx, false);
+            es.set_kind(cx, EmptyStateKind::NoPermission);
+            self.refresh_status(cx);
+            return;
+        }
+        if self.ui.button(cx, ids!(es_filt_btn)).clicked(actions) {
+            es.set_loading(cx, false);
+            es.set_kind(cx, EmptyStateKind::FilteredEmpty);
+            self.refresh_status(cx);
+            return;
+        }
+        if self.ui.button(cx, ids!(es_err_btn)).clicked(actions) {
+            es.set_loading(cx, false);
+            es.set_kind(cx, EmptyStateKind::Error);
+            self.refresh_status(cx);
+            return;
+        }
+        if es.action_triggered(actions).is_some() {
+            self.empty_acts += 1;
+            self.refresh_status(cx);
         }
     }
 }

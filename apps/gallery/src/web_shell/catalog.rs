@@ -30,8 +30,12 @@ pub enum PageId {
     CommandPalette,
     #[cfg(feature = "overlays")]
     ContextMenu,
+    #[cfg(feature = "data")]
+    DataGrid,
     Dialog,
     Divider,
+    #[cfg(feature = "feedback")]
+    EmptyState,
     Field,
     #[cfg(feature = "forms")]
     Form,
@@ -40,6 +44,8 @@ pub enum PageId {
     Input,
     #[cfg(feature = "forms")]
     NumberInput,
+    #[cfg(feature = "data")]
+    Pagination,
     #[cfg(feature = "forms")]
     PasswordInput,
     #[cfg(feature = "forms")]
@@ -63,6 +69,8 @@ pub enum PageId {
     Progress,
     Select,
     Switch,
+    #[cfg(feature = "data")]
+    Table,
     #[cfg(feature = "workbench")]
     Tabs,
     #[cfg(feature = "feedback")]
@@ -113,8 +121,12 @@ impl PageId {
         Self::CommandPalette,
         #[cfg(feature = "overlays")]
         Self::ContextMenu,
+        #[cfg(feature = "data")]
+        Self::DataGrid,
         Self::Dialog,
         Self::Divider,
+        #[cfg(feature = "feedback")]
+        Self::EmptyState,
         Self::Field,
         #[cfg(feature = "forms")]
         Self::Form,
@@ -123,6 +135,8 @@ impl PageId {
         Self::Input,
         #[cfg(feature = "forms")]
         Self::NumberInput,
+        #[cfg(feature = "data")]
+        Self::Pagination,
         #[cfg(feature = "forms")]
         Self::PasswordInput,
         #[cfg(feature = "forms")]
@@ -146,6 +160,8 @@ impl PageId {
         Self::Progress,
         Self::Select,
         Self::Switch,
+        #[cfg(feature = "data")]
+        Self::Table,
         #[cfg(feature = "workbench")]
         Self::Tabs,
         #[cfg(feature = "feedback")]
@@ -216,6 +232,8 @@ impl PageId {
             #[cfg(feature = "feedback")]
             "kitbadge" => Some(Self::Badge),
             #[cfg(feature = "feedback")]
+            "emptystate" | "kitemptystate" | "empty" => Some(Self::EmptyState),
+            #[cfg(feature = "feedback")]
             "kitprogress" | "progress-bar" => Some(Self::Progress),
             #[cfg(feature = "feedback")]
             "kittoast" | "toaster" | "sonner" => Some(Self::Toast),
@@ -237,6 +255,12 @@ impl PageId {
             "kittabs" | "tabbar" => Some(Self::Tabs),
             #[cfg(feature = "workbench")]
             "kittoolbar" | "actionbar" => Some(Self::Toolbar),
+            #[cfg(feature = "data")]
+            "datagrid" | "kitdatagrid" | "grid" => Some(Self::DataGrid),
+            #[cfg(feature = "data")]
+            "kitpagination" | "pager" => Some(Self::Pagination),
+            #[cfg(feature = "data")]
+            "kittable" => Some(Self::Table),
             #[cfg(feature = "data")]
             "treeview" | "kittreeview" | "filetree" | "tree" => Some(Self::TreeView),
             #[cfg(feature = "data")]
@@ -745,6 +769,35 @@ if let Some((target_id, command_id)) = menu.invoked(actions) {
     let _ = (target_id, command_id);
 }"#,
     },
+    #[cfg(feature = "data")]
+    PageMeta {
+        id: PageId::DataGrid,
+        slug: "data-grid",
+        default_case_id: "data-grid/default",
+        feature: Some("data"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_data_grid),
+        container_id: ids!(page_data_grid),
+        title: "Data Grid",
+        lead: "Virtualized 10,000 × 12 editable data grid (`features = [\"data\"]`) binding selection, sorting, column resizing, and inline `KitTextInputSm` cell edits strictly to `(RowId, ColumnId)` + `revision`.",
+        toc: [
+            ("Overview", 0.0),
+            ("Sort-Mid-Edit & Conflict Guard", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "data grid datagrid spreadsheet virtualized 10000 sort resize edit rowid columnid revision data",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["data"] }
+use mod.kit.*
+
+grid := KitDataGrid{ width: Fill height: 312.0 }"#,
+        usage_code: r#"let grid = self.ui.kit_data_grid(cx, ids!(grid));
+// Editing R42/C3 then sorting to another screen mutates ONLY R42 on confirm:
+if let Some(commit) = grid.cell_committed(actions) {
+    // `commit.key` carries stable `(row_id, col_id)` + `new_revision`
+}"#,
+    },
     PageMeta {
         id: PageId::Dialog,
         slug: "dialog",
@@ -813,6 +866,40 @@ if let Some((target_id, command_id)) = menu.invoked(actions) {
         usage_code: r#"KitDivider{}
 KitDivider{ text: "OR" }
 KitDividerVertical{}"#,
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::EmptyState,
+        slug: "empty-state",
+        default_case_id: "empty-state/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_empty_state),
+        container_id: ids!(page_empty_state),
+        title: "Empty State",
+        lead: "Four-mode empty state card (`features = [\"feedback\"]`) aligned to shadcn/ui Empty, distinguishing initial empty, filtered zero-match, no-permission (zero unauthorized CTA), and error retry with loading anti-flash.",
+        toc: [
+            ("Overview", 0.0),
+            ("Permission Gate & Focus Return", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "empty state emptystate zero results filter no permission retry loading anti-flash feedback",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["feedback"] }
+use mod.kit.*
+
+empty := KitEmptyState{
+    title: "No tables configured"
+    description: "Create your first SQL table or import a Parquet dataset."
+    action_text: "Create table"
+}"#,
+        usage_code: r#"let empty = self.ui.kit_empty_state(cx, ids!(empty));
+empty.set_focus_return_target(&self.ui.widget(cx, ids!(filter_input)));
+empty.set_kind(cx, EmptyStateKind::FilteredEmpty);
+if let Some(EmptyStateActionIntent::ClearFilter) = empty.action_triggered(actions) {
+    // Clear filter query; keyboard focus automatically returns to `filter_input`
+}"#,
     },
     PageMeta {
         id: PageId::Field,
@@ -1017,6 +1104,35 @@ if let Some(val) = quota.committed(actions) {
 if let Some(err) = quota.rejected(actions) {
     // Partial `-` or out-of-range input preserves committed value
     let _ = err;
+}"#,
+    },
+    #[cfg(feature = "data")]
+    PageMeta {
+        id: PageId::Pagination,
+        slug: "pagination",
+        default_case_id: "pagination/default",
+        feature: Some("data"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_pagination),
+        container_id: ids!(page_pagination),
+        title: "Pagination",
+        lead: "Host-controlled 1-indexed pagination bar (`features = [\"data\"]`) with loading lock, single fallback request when deleting a last-page sole item, stale-epoch rejection, and unknown-total `has_next` mode.",
+        toc: [
+            ("Overview", 0.0),
+            ("Last-Page Delete & Unknown Total", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "pagination pager page next previous 1-indexed ellipsis unknown total epoch data",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["data"] }
+use mod.kit.*
+
+pager := KitPagination{ page: 1 page_size: 10 total_items: 42 }"#,
+        usage_code: r#"let pager = self.ui.kit_pagination(cx, ids!(pager));
+if let Some(req) = pager.page_requested(actions) {
+    // Fetch 1-indexed `req.page` (`req.page_size`) and confirm matching `req.epoch`:
+    pager.complete_request(cx, req.epoch, req.page, req.page_size, Some(42), false);
 }"#,
     },
     #[cfg(feature = "forms")]
@@ -1461,6 +1577,38 @@ prog.set_value(cx, 100.0);"#,
 }"#,
         usage_code: r#"if let Some(on) = self.ui.kit_switch(cx, ids!(two_fa)).changed(actions) {
     // With `controlled: true`, visual state waits for set_checked(cx, on)
+}"#,
+    },
+    #[cfg(feature = "data")]
+    PageMeta {
+        id: PageId::Table,
+        slug: "table",
+        default_case_id: "table/default",
+        feature: Some("data"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_table),
+        container_id: ids!(page_table),
+        title: "Table",
+        lead: "Small static semantic table (`features = [\"data\"]`) aligned to shadcn/ui Table, preserving column headers when empty and isolating long text from keyboard-focusable row actions.",
+        toc: [
+            ("Overview", 0.0),
+            ("Table vs DataGrid Selection Guide", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "table rows columns header footer caption empty ellipsis action data",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["data"] }
+use mod.kit.*
+
+tbl := KitTable{ width: Fill caption: "Regional query shards" }"#,
+        usage_code: r#"let tbl = self.ui.kit_table(cx, ids!(tbl));
+tbl.set_columns(cx, vec![
+    TableColumnSpec::new("shard", "Shard"),
+    TableColumnSpec::new("qps", "QPS").with_align(TableAlign::Right),
+]);
+if let Some((row_id, action_id)) = tbl.row_action(actions) {
+    // Trailing action column stays keyboard-focusable and isolated from long cells
 }"#,
     },
     #[cfg(feature = "workbench")]

@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1..B3 共 35 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-027..033）+ `data`（K-034 `KitVirtualList` + K-035 `KitTreeView`），每窗一个 `KitHost`，39 个 Web 页面含 35 个组件页与 2 个交互式 Blocks，独立消费者与八组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、**B1**、**B2** 与 **B3** 已验收 → 进入 **v0.3 `B4`**（`data` + `feedback` 特性：`K-036 KitTable`、`K-037 KitDataGrid`、`K-038 KitEmptyState`、`K-039 KitPagination`） |
-| 下一次可见成果 | B4 交付保留空表列头与长文操作列隔离的 `KitTable`、万行×12列按 `(RowId, ColumnId)` 绑定编辑与排序防错行的 `KitDataGrid`、四场景（首空/过滤无果/无权限/错误重试）防加载闪现的 `KitEmptyState`，以及删末页唯一项仅单次退页与未知总量防推测的 `KitPagination` |
+| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1..B4 共 39 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-027..033）+ `data`（K-034..037、K-039），每窗一个 `KitHost`，43 个 Web 页面含 39 个组件页与 2 个交互式 Blocks，独立消费者与八组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8、**B1**、**B2**、**B3** 与 **B4** 已验收 → 进入 **v0.3 `B5`**（`dock` 特性：`K-040 KitDockLayout` 版本化分割树、面板键迁移、缺失插件/非法比例降级恢复与多窗隔离） |
+| 下一次可见成果 | B5 交付 `dock` 特性与 `K-040 KitDockLayout`（`schema: 1` 分割树 + 标签组 + 活动标签 + 稳定面板键、树深校验、键名迁移、重复键去重、缺失面板过滤、空分支折叠、主工作区降级保底与一键恢复默认） |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -66,9 +66,9 @@
 | A8 | A1–A7 | 创建项目样例、Settings 回归、三个开关组合、v0.2 报告 | 已验收（`0797e4a`，`#create-project` Block、`create_project.py`、五组特性矩阵、Settings 回归） |
 | B1 | A8 | K-031、032，统一命令与快捷键录制 | 已验收（`e0eae68`，`workbench` 特性、`KitCommandPalette`、`KitShortcutRecorder`、`#command-palette`、`#shortcut-recorder`、`workbench_controls.py`） |
 | B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 已验收（`d90019a`，`workbench` 特性、`KitToolbar`、`KitTabs`、`KitSidebar`、`KitSplitPane`、`KitBreadcrumb`、`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`、`workbench_controls.py`） |
-| B3 | A8 | K-034、035，变高回收、树与稳定选择 | 已验收（`data` 特性、`KitVirtualList`、`KitTreeView`、`#virtual-list`、`#tree-view`、`data_controls.py`） |
-| B4 | B3 | K-036–039，小表、网格、空态和分页 | 进行中 |
-| B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 待做 |
+| B3 | A8 | K-034、035，变高回收、树与稳定选择 | 已验收（`a86b1c2`，`data` 特性、`KitVirtualList`、`KitTreeView`、`#virtual-list`、`#tree-view`、`data_controls.py`） |
+| B4 | B3 | K-036–039，小表、网格、空态和分页 | 已验收（`data` + `feedback`、`KitTable`、`KitDataGrid`、`KitEmptyState`、`KitPagination`、`#table`、`#data-grid`、`#empty-state`、`#pagination`、`data_controls.py` + `feedback.py`） |
+| B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 进行中 |
 | B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 待做 |
 | C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 待做 |
 | C2 | C1 | K-042、043，图事务、命中、连线和缩略导航 | 待做 |
@@ -736,8 +736,8 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · B3（v0.3 数据与虚拟化 · `K-034 KitVirtualList` 与 `K-035 KitTreeView`）
+### 最近一批 · B4（v0.3 表格、万行×12列数据网格、四态空状态与受控分页 · `K-036`..`K-039`）
 
-- 基于 `d90019a`（B2），新增可选 `data` 特性（`--no-default-features --features data` 独开零额外外部依赖、自带空状态槽位），新增 2 枚 ISC Lucide 图标（`folder-open`、`arrow-up-down`，累计 23 枚），交付纯模型层 [data.rs](crates/model/src/data.rs)（`FenwickHeights` `O(log N)` 前缀树、`ScrollAnchor`、`VirtualListState`、`TreeViewState`）、组件 [virtual_list.rs](crates/kit/src/components/virtual_list.rs) 与 [tree_view.rs](crates/kit/src/components/tree_view.rs)、门户页面 [pages_data.rs](apps/gallery/src/web_shell/pages_data.rs)（`#virtual-list`、`#tree-view`，累计 **39 页 / 35 个组件页 / 2 个 Blocks**）以及独立消费者 [data_controls.rs](tests/fixtures/kit-only/examples/data_controls.rs) + [data_controls.py](tests/scenarios/data_controls.py)。
-- 端到端实测与反向故障注入全部通过：① `KitVirtualList` 1 万行变高列表在 `360px` 视口下仅挂载 `14..16`（`<= 20`）个池化 `ListItem`，通过 `O(log N)` Fenwick 二分提升实时对齐多行折行实测高度，保持 `ScrollAnchor(RowId, in_row_offset_px)` 与实际视口首行在万行往返、首尾插入、上方迟到变高与字号/宽度变更中零偏移，滚至远端回收聚焦行视图零选区/错误/焦点串扰（并在反向故障注入中补强了实际视口首行索引断言）；② `KitTreeView` 严格分离 `expanded_ids` 与 `selected_id`，迭代栈防自指与多跳环无限递归，支持异步懒加载单调 `epoch` 校验（丢弃过期与已删子树响应、失败提供无递归 `"Retry"` 热区），折叠含焦点分支时焦点退回父节点，跨父重排同名 `"index.sql"` 严格跟随 `NodeId`。
-- 本地提交于 `main`（未推送远端）。**下一步（B4 · v0.3 表格、万行网格、空状态与分页）**：在 `data` 与 `feedback` 特性下交付 `K-036 KitTable`、`K-037 KitDataGrid`、`K-038 KitEmptyState` 与 `K-039 KitPagination`。
+- 基于 `a86b1c2`（B3），交付纯模型 [data_grid.rs](crates/model/src/data_grid.rs) 与 [feedback.rs](crates/model/src/feedback.rs) 扩展（共 33 项模型单测）、组件 [table.rs](crates/kit/src/components/table.rs)、[data_grid.rs](crates/kit/src/components/data_grid.rs)、[empty_state.rs](crates/kit/src/components/empty_state.rs)、[pagination.rs](crates/kit/src/components/pagination.rs)（共 28 项无头控件单测）、门户 4 个新组件页（`#table` 含 `Table` vs `DataGrid` 选型指南、`#data-grid`、`#empty-state`、`#pagination`，累计 **43 页 / 39 个组件页 / 2 个 Blocks**），并扩展独立消费者 [data_controls.rs](tests/fixtures/kit-only/examples/data_controls.rs) + [data_controls.py](tests/scenarios/data_controls.py) 与 [feedback.rs](tests/fixtures/kit-only/examples/feedback.rs) + [feedback.py](tests/scenarios/feedback.py)。
+- 端到端实测、目检修复与反向故障注入全部通过：① `KitTable` 空表保留全部列头（`Role::ColumnHeader`），长中英文省略截断同时保留完整无障碍 `Role::Cell` 值，且列矩形严格隔离右侧键盘可触发操作按钮；② `KitDataGrid` `10,000 × 12` 仅挂载 `9..12 <= 16` 个池化 `Role::Row`，编辑 `R42/C3` 后排序至另一屏固定置顶编辑栏、确认仅改 `R42`（保留 `R9957` 原值，反向注入视觉行号索引故障立即被单测捕获），删行或版本冲突拒写邻行；③ `KitEmptyState` `loading: true` 防闪现“暂无数据”、`NoPermission` 零无权按钮、`FilteredEmpty` 清除过滤单次触发并自动恢复过滤框焦点（并通过 `read_file` 截图目检修复了 `DrawText::layout` 与父容器双重居中偏移及子按钮 `walk` 高度保持）；④ `KitPagination` 1-indexed 21 条删末页唯一项仅单次请求第 2 页、丢弃过期 `epoch`、未知总量仅按 `has_next` 不伪造末页。
+- 本地提交于 `main`（未推送远端）。**下一步（B5 · v0.3 Dock 持久化与容错恢复）**：新增 `dock` 特性并交付 `K-040 KitDockLayout`。

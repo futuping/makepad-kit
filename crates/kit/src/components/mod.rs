@@ -12,8 +12,12 @@ pub mod combo_box;
 pub mod command_palette;
 #[cfg(feature = "overlays")]
 pub mod context_menu;
+#[cfg(feature = "data")]
+pub mod data_grid;
 pub mod dialog;
 pub mod divider;
+#[cfg(feature = "feedback")]
+pub mod empty_state;
 pub mod field;
 #[cfg(feature = "forms")]
 pub mod form;
@@ -23,6 +27,8 @@ pub mod icon_button;
 pub mod label;
 #[cfg(feature = "forms")]
 pub mod number_input;
+#[cfg(feature = "data")]
+pub mod pagination;
 #[cfg(feature = "forms")]
 pub mod password_input;
 #[cfg(feature = "overlays")]
@@ -43,6 +49,8 @@ pub mod slider;
 #[cfg(feature = "workbench")]
 pub mod split_pane;
 pub mod switch;
+#[cfg(feature = "data")]
+pub mod table;
 #[cfg(feature = "workbench")]
 pub mod tabs;
 #[cfg(feature = "forms")]
