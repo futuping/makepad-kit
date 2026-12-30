@@ -25,6 +25,10 @@ required-features = ["overlays"]
 name = "feedback"
 required-features = ["feedback"]
 
+[[example]]
+name = "create_project"
+required-features = ["forms", "overlays", "feedback"]
+
 [dependencies]
 makepad-kit = { path = "../../../crates/kit", default-features = false }
 

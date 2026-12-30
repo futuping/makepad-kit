@@ -232,6 +232,8 @@ pub struct KitSelect {
     #[rust]
     seeded: bool,
     #[rust]
+    runtime_visible: bool,
+    #[rust]
     runtime_enabled: bool,
     #[rust]
     runtime_invalid: bool,
@@ -266,6 +268,18 @@ impl ScriptHook for KitSelect {
         self.alive_token = Some(Rc::new(Cell::new(true)));
     }
 
+    fn on_before_apply(
+        &mut self,
+        _vm: &mut ScriptVm,
+        apply: &Apply,
+        _scope: &mut Scope,
+        _value: ScriptValue,
+    ) {
+        if apply.is_reload() && self.seeded {
+            self.runtime_visible = self.visible;
+        }
+    }
+
     fn on_after_apply(
         &mut self,
         vm: &mut ScriptVm,
@@ -279,17 +293,20 @@ impl ScriptHook for KitSelect {
         self.value_ink = Some(self.draw_text.color);
         if !self.seeded && !apply.is_reload() {
             self.seeded = true;
+            self.runtime_visible = self.visible;
             self.active_options = self.build_script_options();
             self.active_selected_id = self.selected_id.clone();
             self.runtime_enabled = self.enabled;
             self.runtime_invalid = self.invalid;
             self.runtime_controlled = self.controlled;
         } else if apply.is_reload() {
+            self.visible = self.runtime_visible;
             self.selected_id = self.active_selected_id.clone();
             self.enabled = self.runtime_enabled;
             self.invalid = self.runtime_invalid;
             self.controlled = self.runtime_controlled;
         } else {
+            self.runtime_visible = self.visible;
             self.selected_id = self.active_selected_id.clone();
             self.runtime_enabled = self.enabled;
             self.runtime_invalid = self.invalid;

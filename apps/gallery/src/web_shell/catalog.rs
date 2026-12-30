@@ -14,6 +14,8 @@ pub enum PageId {
     Introduction,
     Installation,
     WorkspaceSettings,
+    #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+    CreateProject,
     #[cfg(feature = "feedback")]
     Alert,
     #[cfg(feature = "feedback")]
@@ -77,6 +79,8 @@ impl PageId {
         Self::Introduction,
         Self::Installation,
         Self::WorkspaceSettings,
+        #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+        Self::CreateProject,
         #[cfg(feature = "feedback")]
         Self::Alert,
         #[cfg(feature = "feedback")]
@@ -146,6 +150,8 @@ impl PageId {
             "intro" | "docs" => Some(Self::Introduction),
             "install" => Some(Self::Installation),
             "settings" | "blocks" => Some(Self::WorkspaceSettings),
+            #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+            "createproject" | "new-project" | "project" => Some(Self::CreateProject),
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
             #[cfg(feature = "forms")]
             "combo-box" | "kitcombobox" => Some(Self::Combobox),
@@ -209,9 +215,16 @@ makepad-kit = { git = "https://github.com/futuping/makepad-kit.git", default-fea
 
 pub fn install_cargo_snippet_for(feature: Option<&str>) -> String {
     match feature {
-        Some(feat) if !feat.is_empty() => format!(
-            "[dependencies]\nmakepad-kit = {{ git = \"https://github.com/futuping/makepad-kit.git\", default-features = false, features = [\"{feat}\"] }}"
-        ),
+        Some(feat) if !feat.is_empty() => {
+            let quoted = feat
+                .split(',')
+                .map(|s| format!("\"{}\"", s.trim()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "[dependencies]\nmakepad-kit = {{ git = \"https://github.com/futuping/makepad-kit.git\", default-features = false, features = [{quoted}] }}"
+            )
+        }
         _ => INSTALL_CARGO_SNIPPET.to_owned(),
     }
 }
@@ -348,6 +361,46 @@ self.ui
     .kit_select(cx, ids!(region_select))
     .restore_selected_id(cx, &self.committed.region_id);"#,
     },
+    #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+    PageMeta {
+        id: PageId::CreateProject,
+        slug: "create-project",
+        default_case_id: "blocks/create-project",
+        feature: Some("forms,overlays,feedback"),
+        section: TopSection::Blocks,
+        sidebar_id: ids!(nav_create_project),
+        container_id: ids!(page_create_project),
+        title: "Create Project",
+        lead: "End-to-end v0.2 application block composing `forms`, `overlays`, and `feedback` over a deterministic local mock directory & provisioning service.",
+        toc: [
+            ("Live Block", 0.0),
+            ("End-to-End Composition Contract", 640.0),
+            ("Async Owner Race & Retry", 780.0),
+            ("Single In-Flight & Alert/Toast", 920.0),
+            ("Modal Rollback & Secret Hygiene", 1040.0),
+        ],
+        keywords: "blocks create project v0.2 form combobox textarea password number radio slider popover context-menu progress alert badge toast",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms", "overlays", "feedback"] }
+cp_form := KitForm{
+    submit_text: "Create project"
+    cancel_text: "Reset draft"
+    body +: {
+        cp_name := KitField{ label: "Project name" required: true }
+        cp_owner := KitComboBox{ a11y_name: "Project owner" async_mode: true }
+        cp_desc := KitTextArea{ min_rows: 3 a11y_name: "Project description" }
+        cp_secret := KitPasswordInput{ a11y_name: "Optional webhook secret" }
+        cp_quota := KitNumberInput{ has_min: true min: 10.0 has_max: true max: 500.0 step: 10.0 value: 100.0 }
+        cp_perm := KitRadioGroupHorizontal{ option_ids: ["read", "write", "admin"] ... }
+        cp_retention := KitSlider{ min: 7.0 max: 90.0 step: 1.0 value: 30.0 }
+    }
+}"#,
+        usage_code: r#"// Single in-flight submit lock + draft-preserving server error + single Toast commit:
+if let Some(ticket) = form.submitted(actions) {
+    progress.set_indeterminate(cx, true);
+}
+// Never log or display password plaintext — use redacted summaries only:
+let secret_summary = password_input.redacted_summary();"#,
+    },
     #[cfg(feature = "feedback")]
     PageMeta {
         id: PageId::Alert,
@@ -429,10 +482,10 @@ badge.set_count(cx, 128); // Visual: "99+", accessible name: "Unread: 128""#,
         lead: "Displays a button or a component that looks like a button.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Variants", 640.0),
-            ("Size", 1040.0),
-            ("Disabled", 1420.0),
+            ("Variants", 480.0),
+            ("Size", 890.0),
+            ("Disabled", 1250.0),
+            ("Installation", 1580.0),
         ],
         keywords: "button primary secondary outline ghost destructive link xs sm md lg action click",
         hero_code: r#"use mod.kit.*
@@ -464,10 +517,10 @@ if self.ui.button(cx, ids!(save_btn)).clicked(actions) {
         lead: "A control that allows the user to toggle between checked, unchecked and indeterminate states.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Indeterminate", 640.0),
-            ("Controlled", 1000.0),
-            ("Disabled", 1340.0),
+            ("Indeterminate", 480.0),
+            ("Controlled", 860.0),
+            ("Disabled", 1200.0),
+            ("Installation", 1520.0),
         ],
         keywords: "checkbox check tri-state mixed indeterminate controlled form toggle",
         hero_code: r#"use mod.kit.*
@@ -583,10 +636,10 @@ if let Some((target_id, command_id)) = menu.invoked(actions) {
         lead: "A modal window overlaid on the primary window, trapping keyboard focus and blocking background interaction.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Nested Select & Escape", 640.0),
-            ("Destructive Action", 1020.0),
-            ("Focus Restoration", 1340.0),
+            ("Nested Select & Escape", 480.0),
+            ("Destructive Action", 860.0),
+            ("Focus Restoration", 1200.0),
+            ("Installation", 1520.0),
         ],
         keywords: "dialog modal alert confirm focus trap escape backdrop scrim overlay",
         hero_code: r#"rollout_dialog := KitDialog{
@@ -616,10 +669,10 @@ if let Some((target_id, command_id)) = menu.invoked(actions) {
         lead: "Visually or semantically separates content with device-pixel-snapped 1px hairlines.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("With Label", 640.0),
-            ("Vertical", 980.0),
-            ("Subpixel Snapping", 1260.0),
+            ("With Label", 480.0),
+            ("Vertical", 840.0),
+            ("Subpixel Snapping", 1160.0),
+            ("Installation", 1480.0),
         ],
         keywords: "divider separator hairline horizontal vertical rule 1px border",
         hero_code: r#"View{
@@ -652,10 +705,10 @@ KitDividerVertical{}"#,
         lead: "Combines an accessible label, required indicator, text input, helper copy and wrapping validation message.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Required & Controlled", 640.0),
-            ("Validation Error", 1020.0),
-            ("Disabled", 1360.0),
+            ("Required & Controlled", 480.0),
+            ("Validation Error", 860.0),
+            ("Disabled", 1220.0),
+            ("Installation", 1540.0),
         ],
         keywords: "field form label description error validation required aria labelledby",
         hero_code: r#"slug_field := KitField{
@@ -722,10 +775,10 @@ if let Some(ticket) = form.submitted(actions) {
         lead: "24×24 Lucide stroke icons that hide when decorative, expose Role::Image when named, and render a fallback slot when missing.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Sizes & Muted", 640.0),
-            ("Accessible Name", 980.0),
-            ("Missing SVG Fallback", 1280.0),
+            ("Sizes & Muted", 480.0),
+            ("Accessible Name", 840.0),
+            ("Missing SVG Fallback", 1180.0),
+            ("Installation", 1500.0),
         ],
         keywords: "icon svg lucide xs sm md lg muted decorative a11y placeholder",
         hero_code: r#"View{
@@ -753,10 +806,10 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
         lead: "Square icon-only action triggers across five surface variants and four sizes with non-overwriting tooltips.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Surface Variants", 640.0),
-            ("Sizes", 1000.0),
-            ("With Tooltip", 1340.0),
+            ("Surface Variants", 480.0),
+            ("Sizes", 860.0),
+            ("With Tooltip", 1200.0),
+            ("Installation", 1520.0),
         ],
         keywords: "icon button square toolbar action tooltip plus copy settings trash",
         hero_code: r#"View{
@@ -787,10 +840,10 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
         lead: "Displays a form text input field with IME-safe Enter handling and selection/undo-preserving external updates.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Size", 640.0),
-            ("Invalid", 1020.0),
-            ("Read-only & Disabled", 1360.0),
+            ("Size", 480.0),
+            ("Invalid", 860.0),
+            ("Read-only & Disabled", 1220.0),
+            ("Installation", 1540.0),
         ],
         keywords: "input textinput textfield email ime undo selection readonly invalid disabled",
         hero_code: r#"email := KitTextInput{
@@ -1040,10 +1093,10 @@ if let Some((submitted, _mods)) = notes.submitted(actions) {
         lead: "Renders accessible Geist typography presets sharing a consistent baseline across Latin, CJK fallback and empty text.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Typography Scale", 640.0),
-            ("Cross-Script Baseline", 1000.0),
-            ("Single-Line Ellipsis", 1320.0),
+            ("Typography Scale", 480.0),
+            ("Cross-Script Baseline", 860.0),
+            ("Single-Line Ellipsis", 1200.0),
+            ("Installation", 1520.0),
         ],
         keywords: "label text typography title muted caption baseline cjk ellipsis",
         hero_code: r#"View{
@@ -1149,10 +1202,10 @@ prog.set_value(cx, 100.0);"#,
         lead: "Displays a popup list of options keyed by stable string IDs with disabled-option guards and viewport scrolling.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Stable ID & Reorder", 640.0),
-            ("Compact & Disabled Items", 1020.0),
-            ("Invalid & Disabled", 1360.0),
+            ("Stable ID & Reorder", 480.0),
+            ("Compact & Disabled Items", 860.0),
+            ("Invalid & Disabled", 1220.0),
+            ("Installation", 1540.0),
         ],
         keywords: "select dropdown combobox menu listbox option reorder disabled escape",
         hero_code: r#"region := KitSelect{
@@ -1180,10 +1233,10 @@ prog.set_value(cx, 100.0);"#,
         lead: "A pill control that allows the user to toggle between checked and not checked via click, drag, Space or Enter.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Size & Label Alignment", 640.0),
-            ("Controlled Gate", 1000.0),
-            ("Disabled", 1340.0),
+            ("Size & Label Alignment", 480.0),
+            ("Controlled Gate", 860.0),
+            ("Disabled", 1200.0),
+            ("Installation", 1520.0),
         ],
         keywords: "switch toggle pill boolean sm controlled drag keyboard",
         hero_code: r#"View{
@@ -1241,10 +1294,10 @@ if let Some(id) = toaster.action_clicked(actions) {
         lead: "A popup bubble that displays information related to an element on keyboard focus or pointer hover.",
         toc: [
             ("Overview", 0.0),
-            ("Installation", 360.0),
-            ("Side Placements", 640.0),
-            ("Edge Flipping", 980.0),
-            ("Accessible Description", 1280.0),
+            ("Side Placements", 480.0),
+            ("Edge Flipping", 840.0),
+            ("Accessible Description", 1180.0),
+            ("Installation", 1500.0),
         ],
         keywords: "tooltip hover focus popover hint placement top bottom left right flip",
         hero_code: r#"KitTooltip{

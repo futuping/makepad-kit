@@ -182,6 +182,8 @@ pub struct KitCheckBox {
     #[rust]
     seeded: bool,
     #[rust]
+    runtime_visible: bool,
+    #[rust]
     state: CheckBoxState,
     #[rust]
     runtime_enabled: bool,
@@ -204,6 +206,18 @@ pub struct KitCheckBox {
 }
 
 impl ScriptHook for KitCheckBox {
+    fn on_before_apply(
+        &mut self,
+        _vm: &mut ScriptVm,
+        apply: &Apply,
+        _scope: &mut Scope,
+        _value: ScriptValue,
+    ) {
+        if apply.is_reload() && self.seeded {
+            self.runtime_visible = self.visible;
+        }
+    }
+
     fn on_after_apply(
         &mut self,
         vm: &mut ScriptVm,
@@ -217,6 +231,7 @@ impl ScriptHook for KitCheckBox {
         self.base_label_color = Some(self.draw_text.color);
         if !self.seeded && !apply.is_reload() {
             self.seeded = true;
+            self.runtime_visible = self.visible;
             self.state = if self.indeterminate {
                 CheckBoxState::Mixed
             } else if self.checked {
@@ -229,6 +244,7 @@ impl ScriptHook for KitCheckBox {
             self.runtime_required = self.required;
             self.runtime_controlled = self.controlled;
         } else if apply.is_reload() {
+            self.visible = self.runtime_visible;
             self.checked = self.state.is_checked();
             self.indeterminate = self.state.is_mixed();
             self.enabled = self.runtime_enabled;
@@ -236,6 +252,7 @@ impl ScriptHook for KitCheckBox {
             self.required = self.runtime_required;
             self.controlled = self.runtime_controlled;
         } else {
+            self.runtime_visible = self.visible;
             self.checked = self.state.is_checked();
             self.indeterminate = self.state.is_mixed();
             self.runtime_enabled = self.enabled;

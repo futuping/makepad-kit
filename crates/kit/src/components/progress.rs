@@ -174,6 +174,18 @@ pub struct KitProgress {
 }
 
 impl ScriptHook for KitProgress {
+    fn on_before_apply(
+        &mut self,
+        _vm: &mut ScriptVm,
+        apply: &Apply,
+        _scope: &mut Scope,
+        _value: ScriptValue,
+    ) {
+        if apply.is_reload() && self.seeded {
+            self.runtime_visible = self.visible;
+        }
+    }
+
     fn on_after_apply(
         &mut self,
         _vm: &mut ScriptVm,

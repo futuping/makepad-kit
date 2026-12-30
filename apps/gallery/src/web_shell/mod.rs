@@ -5,6 +5,7 @@ use makepad_kit::prelude::*;
 pub mod catalog;
 mod pages_a;
 mod pages_b;
+mod pages_blocks;
 mod pages_feedback;
 mod pages_forms;
 mod pages_overlays;
@@ -152,7 +153,12 @@ script_mod! {
                             View{ height: 4 width: Fill }
                             nav_intro := SidebarItem{ text: "Introduction" }
                             nav_install := SidebarItem{ text: "Installation" }
+
+                            View{ height: 14 width: Fill }
+                            SidebarSectionLabel{ text: "Blocks" }
+                            View{ height: 4 width: Fill }
                             nav_settings := SidebarItem{ text: "Workspace Settings" }
+                            nav_create_project := SidebarItem{ text: "Create Project" }
 
                             View{ height: 18 width: Fill }
                             SidebarSectionLabel{ text: "Components" }
@@ -256,6 +262,7 @@ script_mod! {
                             page_intro := IntroPage{ visible: false }
                             page_install := InstallPage{ visible: false }
                             page_settings := SettingsPage{ visible: false }
+                            page_create_project := CreateProjectPage{ visible: false }
                             page_alert := AlertPage{ visible: false }
                             page_badge := BadgePage{ visible: false }
                             page_button := ButtonPage{ visible: true }
@@ -483,6 +490,8 @@ script_mod! {
                     cancel_text: "Keep editing"
                 }
 
+                CreateProjectModals{}
+
                 host := KitHost{}
             }
         }
@@ -605,6 +614,8 @@ pub struct PortalState {
     toast_dismissed: usize,
     #[cfg(feature = "feedback")]
     toast_seq: usize,
+    #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+    create_project: pages_blocks::CreateProjectBlockState,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -626,6 +637,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     theme::script_mod(vm);
     pages_a::script_mod(vm);
     pages_b::script_mod(vm);
+    pages_blocks::script_mod(vm);
     pages_feedback::script_mod(vm);
     pages_forms::script_mod(vm);
     pages_overlays::script_mod(vm);
@@ -681,6 +693,8 @@ impl PortalState {
             ui.kit_context_menu(cx, ids!(ctx_row_b))
                 .set_entries(cx, entries);
         }
+        #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+        self.create_project.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -737,6 +751,13 @@ impl PortalState {
                 ui.view(cx, page_id).set_visible(cx, false);
             }
         }
+        #[cfg(not(all(feature = "forms", feature = "overlays", feature = "feedback")))]
+        {
+            ui.web_nav_button(cx, ids!(nav_create_project))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_create_project))
+                .set_visible(cx, false);
+        }
         #[cfg(not(feature = "overlays"))]
         {
             for (nav_id, page_id) in [
@@ -746,6 +767,13 @@ impl PortalState {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
             }
+        }
+        #[cfg(not(all(feature = "forms", feature = "overlays", feature = "feedback")))]
+        {
+            ui.web_nav_button(cx, ids!(nav_create_project))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_create_project))
+                .set_visible(cx, false);
         }
         #[cfg(not(feature = "feedback"))]
         {
@@ -758,6 +786,13 @@ impl PortalState {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
             }
+        }
+        #[cfg(not(all(feature = "forms", feature = "overlays", feature = "feedback")))]
+        {
+            ui.web_nav_button(cx, ids!(nav_create_project))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_create_project))
+                .set_visible(cx, false);
         }
 
         let comp_count = PageId::component_count();
@@ -902,6 +937,15 @@ impl PortalState {
         #[cfg(feature = "feedback")]
         if target != PageId::Toast {
             let _ = ui.kit_toast(cx, ids!(portal_toaster)).clear_all(cx);
+        }
+        #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+        if target != PageId::CreateProject {
+            ui.kit_password_input(cx, ids!(cp_secret))
+                .set_revealed(cx, false);
+            ui.kit_combo_box(cx, ids!(cp_owner)).close(cx);
+            ui.kit_popover(cx, ids!(cp_quota_pop)).close(cx);
+            ui.kit_context_menu(cx, ids!(cp_ctx_menu)).close(cx);
+            let _ = ui.kit_toast(cx, ids!(cp_toaster)).clear_all(cx);
         }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
@@ -1478,6 +1522,10 @@ impl PortalState {
         }
         #[cfg(feature = "feedback")]
         if self.handle_feedback_page_actions(cx, ui, actions) {
+            return;
+        }
+        #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+        if self.create_project.handle_actions(cx, ui, actions) {
             return;
         }
 
@@ -3067,7 +3115,9 @@ mod tests {
             assert_eq!(nums.lines().count(), body.lines().count());
             if let Some(feat) = meta.feature {
                 let cargo_toml = install_cargo_snippet_for(Some(feat));
-                assert!(cargo_toml.contains(feat));
+                for token in feat.split(',') {
+                    assert!(cargo_toml.contains(token.trim()));
+                }
             }
         }
         assert_eq!(PageId::from_slug("#does-not-exist"), None);
@@ -3128,6 +3178,15 @@ mod tests {
             assert_eq!(PageId::from_slug("toast"), Some(PageId::Toast));
             assert_eq!(PageId::from_slug("sonner"), Some(PageId::Toast));
             assert_eq!(PageId::Toast.meta().default_case_id, "toast/default");
+            assert!(PageId::component_count() >= 16);
+        }
+        #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
+        {
+            assert_eq!(
+                PageId::from_slug("create-project"),
+                Some(PageId::CreateProject)
+            );
+            assert_eq!(PageId::CreateProject.meta().section, TopSection::Blocks);
             assert!(PageId::component_count() >= 26);
         }
     }

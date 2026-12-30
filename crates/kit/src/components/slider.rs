@@ -170,6 +170,8 @@ pub struct KitSlider {
     #[rust]
     seeded: bool,
     #[rust]
+    runtime_visible: bool,
+    #[rust]
     runtime_enabled: bool,
     #[rust]
     runtime_invalid: bool,
@@ -190,6 +192,18 @@ pub struct KitSlider {
 }
 
 impl ScriptHook for KitSlider {
+    fn on_before_apply(
+        &mut self,
+        _vm: &mut ScriptVm,
+        apply: &Apply,
+        _scope: &mut Scope,
+        _value: ScriptValue,
+    ) {
+        if apply.is_reload() && self.seeded {
+            self.runtime_visible = self.visible;
+        }
+    }
+
     fn on_after_apply(
         &mut self,
         _vm: &mut ScriptVm,
@@ -202,6 +216,7 @@ impl ScriptHook for KitSlider {
         }
         let is_reload = apply.is_reload();
         if !self.seeded && !is_reload {
+            self.runtime_visible = self.visible;
             self.runtime_enabled = self.enabled;
             self.runtime_invalid = self.invalid;
             self.runtime_controlled = self.controlled;
@@ -209,6 +224,7 @@ impl ScriptHook for KitSlider {
             self.runtime_spec = self.dsl_spec();
             self.tx = Some(SliderTransaction::new(self.runtime_spec, self.value));
         } else if is_reload {
+            self.visible = self.runtime_visible;
             self.enabled = self.runtime_enabled;
             self.invalid = self.runtime_invalid;
             self.controlled = self.runtime_controlled;
@@ -220,6 +236,7 @@ impl ScriptHook for KitSlider {
                 self.value = tx.committed();
             }
         } else {
+            self.runtime_visible = self.visible;
             self.runtime_enabled = self.enabled;
             self.runtime_invalid = self.invalid;
             self.runtime_controlled = self.controlled;
