@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 + v0.3 + v0.4 `C1`..`C2` 共 44 组件与 3 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`）+ `graph` 实验特性（`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、K-041 `KitCanvasViewport`、K-042 `KitNodeGraph`、K-043 `KitMiniMap`、K-044 `KitGraphControls`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），49 个 Web 页面含 44 个组件页与 3 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`），十一组特性矩阵验证，五轮 Release 万行 Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、B1..B6（`22f0349`）、C1（`1d2ca42`）、**C2** 已验收 → 进入 **v0.4 `C3`**（`K-045 KitInlineRename`、`K-046 KitPropertyGrid`、`K-047 KitInspectorPanel`、`K-048 KitMarkdownView`） |
-| 下一次可见成果 | C3 交付工作区内联重命名（IME 保护与拒绝保草稿）、多目标混合值属性表、带 `(entity_id, revision)` 令牌的检查器面板及无内嵌脚本风险的纯 Rust Markdown 视图 |
+| 已有交付 | **v0.1 + v0.2 + v0.3 + v0.4 `C1`..`C3` 共 48 组件与 3 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033、K-045 `KitInlineRename`）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`）+ `graph` 实验特性（`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、K-041..044）+ `inspector`（K-046 `KitPropertyGrid`、K-047 `KitInspectorPanel`）+ `rich-text`（K-048 `KitMarkdownView`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），53 个 Web 页面含 48 个组件页与 3 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`），十四组特性矩阵验证，五轮 Release 万行 Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8、B1..B6（`22f0349`）、C1（`1d2ca42`）、C2（`5015a04`）、**C3** 已验收 → 进入 **v0.4 收官批次 `C4`**（`#graph-studio` Block、`examples/graph_studio.rs` + `graph_studio.py`、键鼠与纯键盘全链路逐次撤销证明、`1k/3k` & `10k/30k` 五轮 Release 性能基准与最小消费者零图依赖验证） |
+| 下一次可见成果 | C4 交付 `#graph-studio` Block 与 `graph_studio.rs`，完成“定位 → 多选 → 拖动 → 连线 → 改名 → 批改 → 逐次撤销”往返序列化相等证明、五轮 Release 大图性能报告及最小消费者零图依赖核验 |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -71,9 +71,9 @@
 | B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 已验收（`5bffb0e`，`dock` 特性、`KitDockLayout`、`#dock-layout`、`dock_controls.py` 双系统窗口隔离） |
 | B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 已验收（`22f0349`，`#data-workbench` Block、`examples/workbench.rs` + `workbench.py` 双窗全流程、五轮 Release 万行 Metal 性能报告、万项 `ComboBox` 虚拟窗口与跨窗 `sweep_lock`/`Escape` 隔离） |
 | C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 已验收（`1d2ca42`，`graph` 实验特性、`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、`KitCanvasViewport`、`KitGraphControls`、`#canvas-viewport`、`#graph-controls`、`graph_controls.py`） |
-| C2 | C1 | K-042、043，图事务、命中、连线和缩略导航 | 已验收（`graph` 实验特性、`KitNodeGraph`、`KitMiniMap`、`#node-graph`、`#mini-map`、`node_graph.py`） |
-| C3 | B6 | K-045–048，改名、属性、检查器、文档展示 | 进行中 |
-| C4 | C1–C3 | 独立图工作区、撤销证明、大图测量与最小依赖检查 | 待做 |
+| C2 | C1 | K-042、043，图事务、命中、连线和缩略导航 | 已验收（`5015a04`，`graph` 实验特性、`KitNodeGraph`、`KitMiniMap`、`#node-graph`、`#mini-map`、`node_graph.py`） |
+| C3 | B6 | K-045–048，改名、属性、检查器、文档展示 | 已验收（`workbench`/`inspector`/`rich-text`、`KitInlineRename`、`KitPropertyGrid`、`KitInspectorPanel`、`KitMarkdownView`、`#inline-rename`、`#property-grid`、`#inspector-panel`、`#markdown-view`、`inspector_controls.py`） |
+| C4 | C1–C3 | 独立图工作区、撤销证明、大图测量与最小依赖检查 | 进行中 |
 | D1 | C4 | K-049、050，宽窄切换和导航栈 | 待做 |
 | D2 | A8 | K-051–054，日期、时间、颜色与标签 | 待做 |
 | D3 | A8 | K-055、056，占位与可替代文件导入 | 待做 |
@@ -736,7 +736,7 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · C2（v0.4 节点图原子事务、分层命中、超边交汇与单向缩略导航 · `K-042`、`K-043`）
+### 最近一批 · C3（v0.4 工作区内联重命名、多目标混合属性表、异步令牌检查器与安全 Markdown 视图 · `K-045`..`K-048`）
 
-- 基于 `1d2ca42`（C1），交付 v0.4 第二批实验特性 `graph` 组件：① 在 [node_graph.rs](crates/model/src/node_graph.rs) 建立零 GUI 纯模型 `NodeGraphDocument`、`GraphSpatialIndex`（256 单元网格空间索引与受影响边增量重算）、显式四层屏幕拾取优先级（`Port > Node > Edge/Hyperedge > Background`）、`Begin -> Update* -> Commit / Cancel` 单笔历史事务（从 `initial_positions` 计算总位移，3 节点 100 次移动仅提交 1 笔，`0` 位移、重复松手、`Esc`、失焦、目标删除、修订冲突与宿主拒绝均产生 0 历史）、连接校验与明确拒绝原因（`SelfLoop`、`SamePortDirection`、`TypeMismatch`、`DuplicateEdge`、`CycleDetected`）、多端超边平衡交汇点投影（点击任一分支回传单一业务边 ID，保存零额外节点）及 `MiniMapTransform` 冻结拖拽单向坐标变换；② 交付 `K-042 KitNodeGraph`（[node_graph.rs](crates/kit/src/components/node_graph.rs)）与 `K-043 KitMiniMap`（[mini_map.rs](crates/kit/src/components/mini_map.rs)），并在全部 8 个可拖拽组件补齐 `cx.claim_finger_drag` 杜绝外层 `ScrollYView`（如 Web 门户滚动主栏）中途抢夺纵向拖拽手势（由 `ego-browser` 截图目检真实捕获并修复）；③ 新增门户 `#node-graph` 与 `#mini-map`（[pages_graph.rs](apps/gallery/src/web_shell/pages_graph.rs)，累计 **49 页 / 44 个组件页 / 3 个 Blocks**）及独立消费者 [node_graph.rs](tests/fixtures/kit-only/examples/node_graph.rs) + [node_graph.py](tests/scenarios/node_graph.py)（`2.0×` & `1.25×` 原生双倍率与 `ego-browser` Chromium WebGL2 实测 + 明暗截图目检通过）。
-- 本地提交于 `main`（未推送远端）。**下一步（C3 · v0.4 工作区编辑与文档内容 · `K-045`..`K-048`）**：交付 `K-045 KitInlineRename`（`workbench`）、`K-046 KitPropertyGrid` & `K-047 KitInspectorPanel`（`inspector`）与 `K-048 KitMarkdownView`（`rich-text`）。
+- 基于 `5015a04`（C2），交付 v0.4 第三批工作区编辑与文档内容组件（完全不反向耦合 `graph` 类型，`--features workbench`、`--features inspector`、`--features rich-text` 均可独立启用）：① 在 [inspector.rs](crates/model/src/inspector.rs) 与 [markdown.rs](crates/model/src/markdown.rs) 建立纯模型状态机与 URL/脚本安全分类器；② 交付 `K-045 KitInlineRename`（[inline_rename.rs](crates/kit/src/components/inline_rename.rs)，`workbench`：IME 候选回车不退编辑、宿主拒绝保留 100% 草稿与内联错误、活跃目标删除立即清理并阻断迟到回调写入新节点、`CommitOnBlur`/`CancelOnBlur` 可配置失焦策略与跨帧 `pending_focus` 精准焦点往返）；③ 交付 `K-046 KitPropertyGrid`（[property_grid.rs](crates/kit/src/components/property_grid.rs)，`inspector = ["forms", "workbench"]`：稳定属性键描述符复用 `KitField`/`KitNumberInput`/`KitSwitchSm`/`KitSelectSm`，`A=1, B=2` 展示 `Mixed` 且打开即关闭写 0 笔、批改为 `3` 仅发出 1 笔 `PropertyBatchPatch`、支持 `RejectAll`/`ApplyWritableOnly` 部分只读策略）与 `K-047 KitInspectorPanel`（[inspector_panel.rs](crates/kit/src/components/inspector_panel.rs)：分组折叠、空选择、脏草稿切目标拦截 `Save & switch`/`Discard`/`Keep editing`、隐藏面板保留待确认状态及 `(entity_id, revision)` 令牌丢弃 `A` 的迟到校验错误）；④ 交付 `K-048 KitMarkdownView`（[markdown_view.rs](crates/kit/src/components/markdown_view.rs)，`rich-text`：中英回绕排版、带视觉行号槽但复制纯 `raw_code` 不带行号、链接/资源只发宿主意图、拦截 `<script>`/`javascript:`/`file://` 局部降级且切文档递增 `epoch` 零旧内容闪回）；⑤ 新增门户 `#inline-rename`、`#property-grid`、`#inspector-panel`、`#markdown-view`（[pages_inspector.rs](apps/gallery/src/web_shell/pages_inspector.rs)，累计 **53 页 / 48 个组件页 / 3 个 Blocks**）及独立消费者 [inspector_controls.rs](tests/fixtures/kit-only/examples/inspector_controls.rs) + [inspector_controls.py](tests/scenarios/inspector_controls.py)。
+- 本地提交于 `main`（未推送远端）。**下一步（C4 · v0.4 Graph Studio 验收、全链路撤销往返、1k/10k 大图五轮性能与最小依赖检查）**：交付 `#graph-studio` Block 与 `examples/graph_studio.rs` + `graph_studio.py`，用键鼠和纯键盘分别完成“定位 → 多选 → 拖动 → 连线 → 改名 → 批改 → 逐次撤销”序列化相等证明，执行 `1k/3k` 与 `10k/30k` 五轮 Release 测量，并核验最小消费者零图代码。

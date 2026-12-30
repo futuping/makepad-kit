@@ -30,7 +30,13 @@ pub mod graph_controls;
 pub mod host;
 pub mod icon;
 pub mod icon_button;
+#[cfg(feature = "workbench")]
+pub mod inline_rename;
+#[cfg(feature = "inspector")]
+pub mod inspector_panel;
 pub mod label;
+#[cfg(feature = "rich-text")]
+pub mod markdown_view;
 #[cfg(feature = "graph")]
 pub mod mini_map;
 #[cfg(feature = "graph")]
@@ -45,6 +51,8 @@ pub mod password_input;
 pub mod popover;
 #[cfg(feature = "feedback")]
 pub mod progress;
+#[cfg(feature = "inspector")]
+pub mod property_grid;
 #[cfg(feature = "forms")]
 pub mod radio_group;
 #[cfg(feature = "forms")]

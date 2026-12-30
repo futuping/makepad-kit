@@ -244,8 +244,36 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                     || item
                         .borrow::<crate::components::breadcrumb::KitBreadcrumb>()
                         .is_some()
+                    || item
+                        .borrow::<crate::components::inline_rename::KitInlineRename>()
+                        .is_some()
             }
             #[cfg(not(feature = "workbench"))]
+            {
+                false
+            }
+        }
+        || {
+            #[cfg(feature = "inspector")]
+            {
+                item.borrow::<crate::components::property_grid::KitPropertyGrid>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::inspector_panel::KitInspectorPanel>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "inspector"))]
+            {
+                false
+            }
+        }
+        || {
+            #[cfg(feature = "rich-text")]
+            {
+                item.borrow::<crate::components::markdown_view::KitMarkdownView>()
+                    .is_some()
+            }
+            #[cfg(not(feature = "rich-text"))]
             {
                 false
             }

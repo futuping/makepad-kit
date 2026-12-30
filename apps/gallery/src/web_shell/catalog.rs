@@ -56,7 +56,13 @@ pub enum PageId {
     GraphControls,
     Icon,
     IconButton,
+    #[cfg(feature = "workbench")]
+    InlineRename,
     Input,
+    #[cfg(feature = "inspector")]
+    InspectorPanel,
+    #[cfg(feature = "rich-text")]
+    MarkdownView,
     #[cfg(feature = "graph")]
     MiniMap,
     #[cfg(feature = "graph")]
@@ -86,6 +92,8 @@ pub enum PageId {
     Popover,
     #[cfg(feature = "feedback")]
     Progress,
+    #[cfg(feature = "inspector")]
+    PropertyGrid,
     Select,
     Switch,
     #[cfg(feature = "data")]
@@ -166,7 +174,13 @@ impl PageId {
         Self::GraphControls,
         Self::Icon,
         Self::IconButton,
+        #[cfg(feature = "workbench")]
+        Self::InlineRename,
         Self::Input,
+        #[cfg(feature = "inspector")]
+        Self::InspectorPanel,
+        #[cfg(feature = "rich-text")]
+        Self::MarkdownView,
         #[cfg(feature = "graph")]
         Self::MiniMap,
         #[cfg(feature = "graph")]
@@ -196,6 +210,8 @@ impl PageId {
         Self::Popover,
         #[cfg(feature = "feedback")]
         Self::Progress,
+        #[cfg(feature = "inspector")]
+        Self::PropertyGrid,
         Self::Select,
         Self::Switch,
         #[cfg(feature = "data")]
@@ -324,6 +340,16 @@ impl PageId {
             "minimap" | "kitminimap" | "overview-map" => Some(Self::MiniMap),
             #[cfg(feature = "graph")]
             "nodegraph" | "kitnodegraph" | "flowgraph" | "dag" => Some(Self::NodeGraph),
+            #[cfg(feature = "workbench")]
+            "inlinerename" | "kitinlinerename" | "rename" => Some(Self::InlineRename),
+            #[cfg(feature = "inspector")]
+            "propertygrid" | "kitpropertygrid" | "properties" => Some(Self::PropertyGrid),
+            #[cfg(feature = "inspector")]
+            "inspectorpanel" | "kitinspectorpanel" | "inspector" => Some(Self::InspectorPanel),
+            #[cfg(feature = "rich-text")]
+            "markdownview" | "kitmarkdownview" | "markdown" | "richtext" => {
+                Some(Self::MarkdownView)
+            }
             _ => None,
         }
     }
@@ -1225,6 +1251,38 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
     }
 }"#,
     },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::InlineRename,
+        slug: "inline-rename",
+        default_case_id: "inline-rename/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_inline_rename),
+        container_id: ids!(page_inline_rename),
+        title: "Inline Rename",
+        lead: "In-place title & tree-node editor (`features = [\"workbench\"]`) with CJK IME Enter protection, host-rejection draft retention, deleted-target cleanup, configurable blur policy, and Escape focus restore.",
+        toc: [
+            ("Overview", 0.0),
+            ("IME Guard, Reject & Deleted Target", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "inline rename title edit tree tab ime reject blur escape workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+rename := KitInlineRename{
+    target_id: "n-norm"
+    text: "特征归一化 Normalize"
+}"#,
+        usage_code: r#"let rename = self.ui.kit_inline_rename(cx, ids!(rename));
+if let Some(ticket) = rename.commit_requested(actions) {
+    // Rejections preserve 100% of draft & show inline error without closing edit mode!
+    rename.accept_commit(cx, &ticket, &ticket.proposed_name, ticket.expected_revision + 1);
+}"#,
+    },
     PageMeta {
         id: PageId::Input,
         slug: "input",
@@ -1251,6 +1309,62 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
         usage_code: r#"let email = self.ui.kit_text_input(cx, ids!(email));
 if let Some(value) = email.changed(actions) {
     // Minimal UTF-8 diff write-back preserves caret & undo stack
+}"#,
+    },
+    #[cfg(feature = "inspector")]
+    PageMeta {
+        id: PageId::InspectorPanel,
+        slug: "inspector-panel",
+        default_case_id: "inspector-panel/default",
+        feature: Some("inspector"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_inspector_panel),
+        container_id: ids!(page_inspector_panel),
+        title: "Inspector Panel",
+        lead: "Grouped property inspector container (`features = [\"inspector\"]`) coordinating collapsible groups, empty selection, dirty-draft target switch prompts (`Save` / `Discard` / `Keep editing`), and `(entity_id, revision)` stale async validation guards.",
+        toc: [
+            ("Overview", 0.0),
+            ("Dirty Switch Guard & Stale Token", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "inspector panel details sidebar dirty switch async token groups inspector",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["inspector"] }
+use mod.kit.*
+
+inspector := KitInspectorPanel{ width: Fill }"#,
+        usage_code: r#"let inspector = self.ui.kit_inspector_panel(cx, ids!(inspector));
+// Blocks silent draft loss when switching entities while dirty:
+let switched = inspector.request_select_targets(cx, vec![next_target]);"#,
+    },
+    #[cfg(feature = "rich-text")]
+    PageMeta {
+        id: PageId::MarkdownView,
+        slug: "markdown-view",
+        default_case_id: "markdown-view/default",
+        feature: Some("rich-text"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_markdown_view),
+        container_id: ids!(page_markdown_view),
+        title: "Markdown View",
+        lead: "Host-gated Markdown & code block viewer (`features = [\"rich-text\"]`) with CJK/Latin wrapping, line-number-free code copy, keyboard link/resource intents, `<script>`/`javascript:`/`file://` local degradation, and zero stale flash on document switch.",
+        toc: [
+            ("Overview", 0.0),
+            ("Host Link Intents & Local Degradation", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "markdown view rich-text code copy links resources sanitize cjk",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["rich-text"] }
+use mod.kit.*
+
+doc_view := KitMarkdownView{ width: Fill }"#,
+        usage_code: r#"let doc_view = self.ui.kit_markdown_view(cx, ids!(doc_view));
+doc_view.set_markdown(cx, source_md);
+if let Some((_, url, _)) = doc_view.link_activated(actions) {
+    // Host decides how to open `url`
 }"#,
     },
     #[cfg(feature = "graph")]
@@ -1770,6 +1884,34 @@ prog.set_indeterminate(cx, true);
 // When reduced_motion is enabled or value reaches 100%, continuous redraws stop:
 prog.set_reduced_motion(cx, true);
 prog.set_value(cx, 100.0);"#,
+    },
+    #[cfg(feature = "inspector")]
+    PageMeta {
+        id: PageId::PropertyGrid,
+        slug: "property-grid",
+        default_case_id: "property-grid/default",
+        feature: Some("inspector"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_property_grid),
+        container_id: ids!(page_property_grid),
+        title: "Property Grid",
+        lead: "Descriptor-driven multi-target property editor (`features = [\"inspector\"]`) reusing `KitField`, `KitNumberInput`, `KitSwitchSm`, and `KitSelectSm` with `Mixed` value protection, single-intent batch edits, and partial read-only policies.",
+        toc: [
+            ("Overview", 0.0),
+            ("Mixed Values & Batch Commits", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "property grid properties mixed batch edit descriptor read-only inspector",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["inspector"] }
+use mod.kit.*
+
+grid := KitPropertyGrid{ width: Fill }"#,
+        usage_code: r#"let grid = self.ui.kit_property_grid(cx, ids!(grid));
+if let Some(patch) = grid.batch_edit_requested(actions) {
+    apply_property_patch_to_targets(&mut targets, &patch);
+}"#,
     },
     PageMeta {
         id: PageId::Select,

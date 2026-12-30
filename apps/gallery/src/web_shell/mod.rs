@@ -11,6 +11,7 @@ mod pages_dock;
 mod pages_feedback;
 mod pages_forms;
 mod pages_graph;
+mod pages_inspector;
 mod pages_overlays;
 mod pages_workbench;
 mod pages_workbench_block;
@@ -188,7 +189,10 @@ script_mod! {
                             nav_graph_controls := SidebarItem{ text: "Graph Controls" }
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
+                            nav_inline_rename := SidebarItem{ text: "Inline Rename" }
                             nav_input := SidebarItem{ text: "Input" }
+                            nav_inspector_panel := SidebarItem{ text: "Inspector Panel" }
+                            nav_markdown_view := SidebarItem{ text: "Markdown View" }
                             nav_mini_map := SidebarItem{ text: "Mini Map" }
                             nav_node_graph := SidebarItem{ text: "Node Graph" }
                             nav_number_input := SidebarItem{ text: "Number Input" }
@@ -204,6 +208,7 @@ script_mod! {
                             nav_label := SidebarItem{ text: "Label" }
                             nav_popover := SidebarItem{ text: "Popover" }
                             nav_progress := SidebarItem{ text: "Progress" }
+                            nav_property_grid := SidebarItem{ text: "Property Grid" }
                             nav_select := SidebarItem{ text: "Select" }
                             nav_switch := SidebarItem{ text: "Switch" }
                             nav_table := SidebarItem{ text: "Table" }
@@ -307,7 +312,10 @@ script_mod! {
                             page_graph_controls := GraphControlsPage{ visible: false }
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
+                            page_inline_rename := InlineRenamePage{ visible: false }
                             page_input := InputPage{ visible: false }
+                            page_inspector_panel := InspectorPanelPage{ visible: false }
+                            page_markdown_view := MarkdownViewPage{ visible: false }
                             page_mini_map := MiniMapPage{ visible: false }
                             page_node_graph := NodeGraphPage{ visible: false }
                             page_number_input := NumberInputPage{ visible: false }
@@ -323,6 +331,7 @@ script_mod! {
                             page_label := LabelPage{ visible: false }
                             page_popover := PopoverPage{ visible: false }
                             page_progress := ProgressPage{ visible: false }
+                            page_property_grid := PropertyGridPage{ visible: false }
                             page_select := SelectPage{ visible: false }
                             page_switch := SwitchPage{ visible: false }
                             page_table := TablePage{ visible: false }
@@ -680,6 +689,7 @@ pub struct PortalState {
     dock_pages: pages_dock::DockPagesState,
     #[cfg(feature = "graph")]
     graph_pages: pages_graph::GraphPagesState,
+    inspector_pages: pages_inspector::InspectorPagesState,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -710,6 +720,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_data::script_mod(vm);
     pages_dock::script_mod(vm);
     pages_graph::script_mod(vm);
+    pages_inspector::register_scripts(vm);
     self::script_mod(vm);
 }
 
@@ -787,6 +798,7 @@ impl PortalState {
         self.dock_pages.init(cx, ui);
         #[cfg(feature = "graph")]
         self.graph_pages.init(cx, ui);
+        self.inspector_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -1762,6 +1774,10 @@ impl PortalState {
         }
         #[cfg(feature = "graph")]
         if let Some(note) = self.graph_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        if let Some(note) = self.inspector_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3601,9 +3617,50 @@ mod tests {
             feature = "workbench",
             feature = "data",
             feature = "dock",
-            feature = "graph"
+            feature = "graph",
+            feature = "inspector",
+            feature = "rich-text"
         ))]
-        assert_eq!(PageId::component_count(), 44);
+        assert_eq!(PageId::component_count(), 48);
+
+        // Guard against duplicate top-level `id := Widget{...}` bindings across live page modules:
+        let mut seen = std::collections::BTreeMap::<String, String>::new();
+        let shell_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/web_shell");
+        for entry in std::fs::read_dir(&shell_dir).expect("read web_shell dir") {
+            let path = entry.expect("dir entry").path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".rs") || name == "catalog.rs" {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).expect("read web_shell file");
+            for (line_idx, raw_line) in src.lines().enumerate() {
+                let s = raw_line.trim();
+                if s.starts_with("//") || s.starts_with("text:") {
+                    continue;
+                }
+                if let Some((lhs, rhs)) = s.split_once(":=") {
+                    let id = lhs.trim();
+                    let rhs_trim = rhs.trim();
+                    if !id.is_empty()
+                        && id != "cb_disabled"
+                        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && rhs_trim
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_uppercase())
+                    {
+                        let loc = format!("{name}:{}", line_idx + 1);
+                        if let Some(prev) = seen.insert(id.to_owned(), loc.clone()) {
+                            panic!(
+                                "Duplicate portal widget binding `{id}` in {loc} and {prev} (causes `ui.<widget>(ids!({id}))` collision!)"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

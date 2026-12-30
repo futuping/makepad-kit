@@ -722,13 +722,18 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "window.addEventListener(\"focus\",()=>this.syncFocus());",
+        "for(const[type,down]of[[\"keydown\",true],[\"keyup\",false]]){\n"
+        "window.addEventListener(type,event=>{\n"
+        "if(this.enabled&&event.key!==\"Tab\"&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
+        "});\n"
+        "}\n"
         "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
         "document.addEventListener(\"selectionchange\",()=>{\n"
         "if(!this.enabled||this.syncing)return;\n"
         "const el=this.elements.get(this.focus);\n"
         "if(el&&document.activeElement===el&&this.isText(this.nodes.get(this.focus)))this.select(this.focus);\n"
         "});",
-        "a11y.js selectionchange caret sync",
+        "a11y.js body fallback rawKey and selectionchange caret sync",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -828,14 +833,20 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "if(!el&&this.layer.contains(document.activeElement))document.activeElement.blur();",
-        "if(!el&&this.layer.contains(document.activeElement))this.app.canvas.focus({preventScroll:true});",
-        "a11y.js park cleared focus on canvas so rawKey shortcuts and open menus stay reachable",
+        "if(!el&&(this.layer.contains(document.activeElement)||document.activeElement===document.body))this.app.canvas.focus({preventScroll:true});",
+        "a11y.js park cleared or removed-node focus on canvas so rawKey shortcuts and open menus stay reachable",
     )
     a11y_js = replace_exact(
         a11y_js,
         "this.syncGeometry();\nthis.syncing=true;",
         "this.gestureFocus=null;\nthis.syncGeometry();\nthis.syncing=true;",
         "a11y.js clear gestureFocus on apply",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "const hadDomFocus=this.layer.contains(document.activeElement);",
+        "const hadDomFocus=this.layer.contains(document.activeElement)||document.activeElement===this.app.canvas||document.activeElement===document.body;",
+        "a11y.js recover DOM focus when transient disabled state drops activeElement to body",
     )
     a11y_js = replace_exact(
         a11y_js,

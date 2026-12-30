@@ -16,6 +16,8 @@ workbench = ["makepad-kit/workbench"]
 data = ["makepad-kit/data"]
 dock = ["makepad-kit/dock"]
 graph = ["makepad-kit/graph"]
+inspector = ["makepad-kit/inspector"]
+rich-text = ["makepad-kit/rich-text"]
 
 [[example]]
 name = "graph_controls"
@@ -24,6 +26,10 @@ required-features = ["graph"]
 [[example]]
 name = "node_graph"
 required-features = ["graph"]
+
+[[example]]
+name = "inspector_controls"
+required-features = ["inspector", "rich-text"]
 
 [[example]]
 name = "workbench"

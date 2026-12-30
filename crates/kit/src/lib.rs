@@ -65,6 +65,13 @@ pub mod prelude {
         KitDockLayoutRef, KitDockLayoutWidgetExt, KitDockLayoutWidgetRefExt, CURRENT_DOCK_SCHEMA,
         MAX_DOCK_DEPTH, MAX_DOCK_RATIO, MIN_DOCK_RATIO,
     };
+    #[cfg(feature = "rich-text")]
+    pub use crate::components::markdown_view::{
+        classify_markdown_url, plain_text_of_spans, sample_c3_markdown_primary,
+        sample_c3_markdown_secondary, KitMarkdownView, KitMarkdownViewAction, KitMarkdownViewRef,
+        KitMarkdownViewWidgetExt, KitMarkdownViewWidgetRefExt, MarkdownBlock, MarkdownCodeBlock,
+        MarkdownDocument, MarkdownLinkSpec, MarkdownResourceSpec, MarkdownSpan, MarkdownUrlSafety,
+    };
     #[cfg(feature = "feedback")]
     pub use crate::components::{
         alert::{
@@ -104,6 +111,11 @@ pub mod prelude {
             KitCommandPalette, KitCommandPaletteAction, KitCommandPaletteRef,
             KitCommandPaletteWidgetExt, KitCommandPaletteWidgetRefExt, PaletteEscapeDecision,
             PaletteRow, PlatformStyle, ShortcutChord, ShortcutKey,
+        },
+        inline_rename::{
+            InlineRenameBlurPolicy, InlineRenameOutcome, InlineRenameState, InlineRenameTicket,
+            KitInlineRename, KitInlineRenameAction, KitInlineRenameRef, KitInlineRenameWidgetExt,
+            KitInlineRenameWidgetRefExt,
         },
         shortcut_recorder::{
             KitShortcutRecorder, KitShortcutRecorderAction, KitShortcutRecorderRef,
@@ -279,6 +291,22 @@ pub mod prelude {
             VirtualListError, VirtualListMetrics, VirtualListState, VirtualRowSpec, VirtualWindow,
         },
     };
+    #[cfg(feature = "inspector")]
+    pub use crate::components::{
+        inspector_panel::{
+            InspectorAsyncOutcome, InspectorPanelState, InspectorSwitchChoice,
+            InspectorValidationTicket, KitInspectorPanel, KitInspectorPanelAction,
+            KitInspectorPanelRef, KitInspectorPanelWidgetExt, KitInspectorPanelWidgetRefExt,
+        },
+        property_grid::{
+            apply_property_patch_to_targets, sample_c3_property_descriptors,
+            sample_c3_targets_mixed, KitPropertyGrid, KitPropertyGridAction, KitPropertyGridRef,
+            KitPropertyGridWidgetExt, KitPropertyGridWidgetRefExt, PartialReadOnlyPolicy,
+            PropertyBatchPatch, PropertyCommitReject, PropertyDescriptor, PropertyGridState,
+            PropertyKind, PropertyTargetSnapshot, PropertyTargetStamp, PropertyValue,
+            ResolvedPropertyRow, ResolvedPropertyValue,
+        },
+    };
     pub use crate::makepad_widgets::*;
     pub use crate::{kit_app_main, KIT_FONT_ASSETS};
 }
@@ -332,6 +360,16 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::sidebar::script_mod(vm);
         components::split_pane::script_mod(vm);
         components::breadcrumb::script_mod(vm);
+        components::inline_rename::script_mod(vm);
+    }
+    #[cfg(feature = "inspector")]
+    {
+        components::property_grid::script_mod(vm);
+        components::inspector_panel::script_mod(vm);
+    }
+    #[cfg(feature = "rich-text")]
+    {
+        components::markdown_view::script_mod(vm);
     }
     #[cfg(feature = "data")]
     {
@@ -7765,5 +7803,232 @@ mod tests {
         assert!(empty_acts.is_empty());
         hw.draw(&mut cx, &mut root, 2.0);
         assert!(minimap.live_transform(&cx).is_empty_scene);
+    }
+
+    #[cfg(all(feature = "inspector", feature = "rich-text"))]
+    #[test]
+    fn c3_inline_rename_property_grid_inspector_and_markdown_view_contracts() {
+        let mut cx = fresh_test_cx();
+        let mut root = cx.with_vm(|vm| {
+            let val = vm.eval(script! {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+
+                View{
+                    width: 1240.0
+                    height: 1200.0
+                    flow: Right
+                    padding: 16.0
+                    spacing: 16.0
+                    clip_x: false
+                    clip_y: false
+
+                    View{
+                        width: 560.0
+                        height: Fit
+                        flow: Down
+                        spacing: 12.0
+                        clip_x: false
+                        clip_y: false
+                        rename := KitInlineRename{
+                            width: 280.0
+                            target_id: "n-norm"
+                            text: "特征归一化 Normalize"
+                        }
+                        grid := KitPropertyGrid{
+                            width: 540.0
+                        }
+                        inspector := KitInspectorPanel{
+                            width: 540.0
+                        }
+                    }
+                    md := KitMarkdownView{
+                        width: 580.0
+                    }
+                    host := KitHost{}
+                }
+            });
+            WidgetRef::script_from_value(vm, val)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(1240.0, 1200.0));
+
+        let rename = root.kit_inline_rename(&cx, ids!(rename));
+        let grid = root.kit_property_grid(&cx, ids!(grid));
+        let inspector = root.kit_inspector_panel(&cx, ids!(inspector));
+        let md = root.kit_markdown_view(&cx, ids!(md));
+
+        let descs = sample_c3_property_descriptors();
+        let (target_a, target_b) = sample_c3_targets_mixed();
+        let init_acts = cx.capture_actions(|cx| {
+            grid.set_descriptors(cx, descs.clone());
+            grid.set_targets(cx, vec![target_a.clone(), target_b.clone()]);
+            inspector.set_descriptors(cx, descs);
+            inspector.force_set_targets(cx, vec![target_a.clone()]);
+            md.set_markdown(cx, sample_c3_markdown_primary());
+        });
+        assert!(init_acts.is_empty(), "programmatic init must be echo-free");
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 1. K-045 KitInlineRename: IME Enter guard, server reject draft preservation,
+        //    deleted-target cleanup, and Escape focus return!
+        assert!(rename.start_edit(&mut cx));
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        settle_focus(&mut cx, &root);
+
+        let editor = root.kit_text_input(&cx, ids!(rename.editor_input));
+        assert!(editor.sync_external_text(&mut cx, "特征归一化_v2").is_ok());
+
+        // Simulate active IME composition (`replace_last: true`) -> 1st Enter finalizes IME without committing rename!
+        let ime_pre = Event::TextInput(TextInputEvent {
+            input: "_v2".to_owned(),
+            replace_last: true,
+            was_paste: false,
+            composition: None,
+            full_state_sync: None,
+            replace_range: None,
+        });
+        let ime_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &ime_pre, &mut Scope::empty());
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.1), &mut Scope::empty());
+        });
+        assert!(rename.commit_requested(&ime_acts).is_none());
+        assert!(rename.is_editing());
+
+        // Next frame (`cx.redraw_id += 1`) with IME finalized -> Enter emits 1 rename commit ticket:
+        cx.redraw_id += 1;
+        let _ = editor.sync_external_text(&mut cx, "特征归一化_v2");
+        let enter_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.2), &mut Scope::empty());
+        });
+        let ticket = rename
+            .commit_requested(&enter_acts)
+            .expect("rename commit ticket");
+        assert_eq!(ticket.proposed_name, "特征归一化_v2");
+
+        // Host rejects -> keeps edit mode, preserves draft, shows inline error:
+        assert!(rename.reject_commit(&mut cx, &ticket, "Duplicate operator title"));
+        assert!(rename.is_editing());
+        assert_eq!(rename.draft().as_deref(), Some("特征归一化_v2"));
+        assert_eq!(rename.error().as_deref(), Some("Duplicate operator title"));
+
+        // Escape cancels edit and restores focus to `trigger_btn`:
+        let esc_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::Escape, 0.3), &mut Scope::empty());
+        });
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        settle_focus(&mut cx, &root);
+        assert!(rename.cancelled(&esc_acts).is_some());
+        assert!(!rename.is_editing());
+        assert_eq!(rename.committed_name(), "特征归一化 Normalize");
+        assert_eq!(
+            cx.key_focus(),
+            root.widget(&cx, ids!(rename.trigger_btn)).area()
+        );
+
+        // Deleted target cleanup blocks stale callbacks from writing to a new node:
+        assert!(rename.start_edit(&mut cx));
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        settle_focus(&mut cx, &root);
+        let _ = editor.sync_external_text(&mut cx, "过期改名");
+        let stale_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &key_down(KeyCode::ReturnKey, 0.4), &mut Scope::empty());
+        });
+        let stale_ticket = rename.commit_requested(&stale_acts).expect("stale ticket");
+        assert!(rename.notify_target_deleted(&mut cx, "n-norm"));
+        rename.bind_target(&mut cx, "n-audit", "异常检测 AnomalyGate", 1);
+        assert!(!rename.accept_commit(&mut cx, &stale_ticket, "过期改名", 2));
+        assert_eq!(rename.committed_name(), "异常检测 AnomalyGate");
+
+        // 2. K-046 KitPropertyGrid: `A=1, B=2` displays Mixed, open+close writes 0,
+        //    batch edit to `3` emits 1 patch!
+        assert_eq!(
+            grid.resolve_value("parallelism"),
+            ResolvedPropertyValue::Mixed
+        );
+        let batch_acts = cx.capture_actions(|cx| {
+            let res = grid
+                .commit_property_edit(cx, "parallelism", PropertyValue::Number(3.0))
+                .expect("grid borrowed");
+            assert!(res.is_ok());
+        });
+        let patches: Vec<PropertyBatchPatch> = batch_acts
+            .filter_widget_actions(grid.widget_uid())
+            .filter_map(|a| {
+                if let KitPropertyGridAction::BatchEditRequested(p) = a.cast() {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0].key, "parallelism");
+        assert_eq!(patches[0].value, PropertyValue::Number(3.0));
+
+        // 3. K-047 KitInspectorPanel: dirty draft target-switch guard, hidden panel state preservation,
+        //    and `(entity_id, revision)` stale async validation isolation!
+        assert_eq!(
+            inspector.stage_edit(&mut cx, "parallelism", PropertyValue::Number(8.0)),
+            Some(Ok(true))
+        );
+        let ticket_a = inspector
+            .begin_save_validation(&mut cx)
+            .expect("inspector ticket_a");
+        assert!(!inspector.request_select_targets(&mut cx, vec![target_b.clone()]));
+        assert!(inspector.has_pending_target_switch());
+
+        // Hide and re-show inspector -> pending confirmation state is preserved!
+        root.widget(&cx, ids!(inspector))
+            .set_visible(&mut cx, false);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        root.widget(&cx, ids!(inspector)).set_visible(&mut cx, true);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(inspector.has_pending_target_switch());
+
+        // Discard A and switch to B; late async failure from `ticket_a` MUST NOT pollute B!
+        let _ = inspector.resolve_pending_switch(&mut cx, InspectorSwitchChoice::DiscardAndSwitch);
+        assert_eq!(inspector.target_ids(), vec!["n-audit".to_owned()]);
+        assert_eq!(
+            inspector.complete_validation(&mut cx, &ticket_a, Err("Late error on A".to_owned())),
+            Some(InspectorAsyncOutcome::DiscardedStale)
+        );
+        assert_eq!(inspector.banner_error(), None);
+        assert_eq!(
+            inspector.effective_value("parallelism"),
+            ResolvedPropertyValue::Uniform(PropertyValue::Number(2.0))
+        );
+
+        // 4. K-048 KitMarkdownView: code copy without line numbers, host link intent,
+        //    blocked script/link degradation, and clean epoch bump on document switch!
+        assert_eq!(md.doc_epoch(), 2);
+        let copy_area = md.copy_button_area(0).expect("copy_btn area");
+        let copy_rect =
+            crate::components::host::resolved_area_rect(&cx, copy_area).expect("copy rect");
+        let copy_pt = dvec2(
+            copy_rect.pos.x + copy_rect.size.x * 0.5,
+            copy_rect.pos.y + copy_rect.size.y * 0.5,
+        );
+        let md_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(copy_pt, 1.0), &mut Scope::empty());
+            root.handle_event(cx, &mouse_up(copy_pt, 1.05), &mut Scope::empty());
+        });
+        let (_, lang, copied_code) = md.code_copied(&md_acts).expect("CodeCopied action");
+        assert_eq!(lang, "rust");
+        assert!(copied_code.starts_with("pub fn normalize_zscore"));
+        assert!(!copied_code.contains(" 1\n"));
+
+        md.set_markdown(&mut cx, sample_c3_markdown_secondary());
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(md.doc_epoch(), 3);
+        assert_eq!(md.last_copied_code(), None);
     }
 }
