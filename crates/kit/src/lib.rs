@@ -3,6 +3,8 @@
 pub use makepad_widgets;
 use makepad_widgets::ScriptVmCx;
 
+#[cfg(feature = "candidates")]
+pub mod candidates;
 pub mod components;
 mod navigation;
 pub mod theme;
@@ -58,6 +60,21 @@ macro_rules! kit_app_main {
 }
 
 pub mod prelude {
+    #[cfg(feature = "candidates")]
+    pub use crate::candidates::{
+        parse_math_expression, ChartPlottedVertex, ChartSample, ChartSeriesModel,
+        ChartSummaryTable, CodeEditorExperiment, EdgeEditorModel, EdgeHitResult, EdgePoint,
+        EditableEdgeSpec, ImageAssetMeta, ImageFitMode, ImageLoadTicket, ImageRejectError,
+        ImageViewerModel, KanbanBoardModel, KanbanCard, KanbanColumn, KanbanMoveIntent,
+        KanbanMoveReject, KitChartExperiment, KitChartExperimentAction, KitChartExperimentRef,
+        KitChartExperimentWidgetExt, KitChartExperimentWidgetRefExt, KitEdgeEditorAction,
+        KitEdgeEditorExperiment, KitEdgeEditorExperimentRef, KitEdgeEditorExperimentWidgetExt,
+        KitEdgeEditorExperimentWidgetRefExt, KitImageViewerExperiment, KitImageViewerExperimentRef,
+        KitImageViewerExperimentWidgetExt, KitImageViewerExperimentWidgetRefExt, MathAst,
+        MathErrorKind, MathEvalOutcome, RichParagraph, RichSelection, RichStyleMarks,
+        RichStyleRange, RichTextEditorExperiment, SyntaxEngineStatus, TreeSelectModel,
+        TreeSelectNodeSpec, TreeSelectRow, MAX_MATH_NESTING_DEPTH, MAX_MATH_SOURCE_CHARS,
+    };
     #[cfg(feature = "dock")]
     pub use crate::components::dock_layout::{
         DockAxis, DockDropZone, DockMetrics, DockMoveError, DockNode, DockPanelSpec,
@@ -465,6 +482,10 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::time_picker::script_mod(vm);
         components::color_picker::script_mod(vm);
         components::tag_input::script_mod(vm);
+    }
+    #[cfg(feature = "candidates")]
+    {
+        candidates::script_mod(vm);
     }
     components::host::script_mod(vm);
 }

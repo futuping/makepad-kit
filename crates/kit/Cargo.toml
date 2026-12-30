@@ -20,6 +20,7 @@ rich-text = []
 adaptive = []
 pickers = []
 dropzone = []
+candidates = ["makepad-kit-model/candidates"]
 
 [dependencies]
 makepad-widgets.workspace = true

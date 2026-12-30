@@ -21,6 +21,19 @@ rich-text = ["makepad-kit/rich-text"]
 adaptive = ["makepad-kit/adaptive"]
 pickers = ["makepad-kit/pickers"]
 dropzone = ["makepad-kit/dropzone"]
+candidates = ["makepad-kit/candidates"]
+
+[[example]]
+name = "candidates_x1"
+required-features = ["candidates"]
+
+[[example]]
+name = "candidates_x2"
+required-features = ["candidates"]
+
+[[example]]
+name = "candidates_x3"
+required-features = ["candidates", "graph"]
 
 [[example]]
 name = "adaptive_workspace"

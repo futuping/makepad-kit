@@ -4,6 +4,12 @@
 
 pub mod adaptive;
 pub mod adaptive_workspace;
+#[cfg(feature = "candidates")]
+pub mod candidates_x1;
+#[cfg(feature = "candidates")]
+pub mod candidates_x2;
+#[cfg(feature = "candidates")]
+pub mod candidates_x3;
 pub mod content_input;
 pub mod data;
 pub mod data_grid;
@@ -21,6 +27,12 @@ pub mod workbench;
 pub mod workbench_nav;
 pub use adaptive::*;
 pub use adaptive_workspace::*;
+#[cfg(feature = "candidates")]
+pub use candidates_x1::*;
+#[cfg(feature = "candidates")]
+pub use candidates_x2::*;
+#[cfg(feature = "candidates")]
+pub use candidates_x3::*;
 pub use content_input::*;
 pub use data::*;
 pub use data_grid::*;
