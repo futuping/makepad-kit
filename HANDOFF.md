@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1..B5 全量 14 组件 = 共 40 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-027..033）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`），每窗一个 `KitHost`，44 个 Web 页面含 40 个组件页与 2 个交互式 Blocks，独立消费者与十组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、**B1**..**B5** 已验收 → 进入 **v0.3 `B6`**（双窗数据工作台集成验收、`#data-workbench` Block、`examples/workbench.rs` + `workbench.py`、万行滚动与网格性能报告、长列表 `ComboBox` 可选虚拟行适配） |
-| 下一次可见成果 | B6 交付门户 **Data Workbench** Block（`#data-workbench`）、独立双窗 `examples/workbench.rs`、五轮 Release 万行 `KitVirtualList` / `10,000 × 12` `KitDataGrid` 帧时长与挂载实例数性能报告，以及 `KitComboBox` 长列表虚拟行裁剪适配（保持 `--features forms` 独开零 `data` 依赖） |
+| 已有交付 | **v0.1 + v0.2 + v0.3 全量 40 组件与 3 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），45 个 Web 页面含 40 个组件页与 3 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`），十组特性矩阵验证，五轮 Release 万行 Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8、**B1**..**B6**（v0.3 全里程碑）已验收 → 进入 **v0.4 `C1`**（`graph` 特性：`makepad-canvas` `Camera` vs `FlowCanvas` 原型对照、`K-041 KitCanvasViewport` 与 `K-044 KitGraphControls`） |
+| 下一次可见成果 | C1 交付相机坐标原型对照数据（`±10^9` 世界坐标 `f64 -> f32` 局部重基准往返误差 `<= 1/16 px << 0.5 dpx`）、`graph` 特性、`K-041 KitCanvasViewport` 与 `K-044 KitGraphControls` |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -68,9 +68,9 @@
 | B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 已验收（`d90019a`，`workbench` 特性、`KitToolbar`、`KitTabs`、`KitSidebar`、`KitSplitPane`、`KitBreadcrumb`、`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`、`workbench_controls.py`） |
 | B3 | A8 | K-034、035，变高回收、树与稳定选择 | 已验收（`a86b1c2`，`data` 特性、`KitVirtualList`、`KitTreeView`、`#virtual-list`、`#tree-view`、`data_controls.py`） |
 | B4 | B3 | K-036–039，小表、网格、空态和分页 | 已验收（`4489da7`，`data` + `feedback`、`KitTable`、`KitDataGrid`、`KitEmptyState`、`KitPagination`、`#table`、`#data-grid`、`#empty-state`、`#pagination`、`data_controls.py` + `feedback.py`） |
-| B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 已验收（`dock` 特性、`KitDockLayout`、`#dock-layout`、`dock_controls.py` 双系统窗口隔离） |
-| B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 进行中 |
-| C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 待做 |
+| B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 已验收（`5bffb0e`，`dock` 特性、`KitDockLayout`、`#dock-layout`、`dock_controls.py` 双系统窗口隔离） |
+| B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 已验收（`#data-workbench` Block、`examples/workbench.rs` + `workbench.py` 双窗全流程、五轮 Release 万行 Metal 性能报告、万项 `ComboBox` 虚拟窗口与跨窗 `sweep_lock`/`Escape` 隔离） |
+| C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 进行中 |
 | C2 | C1 | K-042、043，图事务、命中、连线和缩略导航 | 待做 |
 | C3 | B6 | K-045–048，改名、属性、检查器、文档展示 | 待做 |
 | C4 | C1–C3 | 独立图工作区、撤销证明、大图测量与最小依赖检查 | 待做 |
@@ -736,8 +736,7 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · B5（v0.3 Dock 版本化分割树、面板键迁移、缺失插件降级恢复与多窗隔离 · `K-040`）
+### 最近一批 · B6（v0.3 收官 · 双窗数据工作台整体验收、五轮万行 Release 性能报告与长列表 `ComboBox` 虚拟适配）
 
-- 基于 `4489da7`（B4），新增 `dock = ["workbench"]` 特性（`Cargo.lock` 零新增外部依赖），交付纯模型 [dock.rs](crates/model/src/dock.rs)（34 项模型单测）、组件 [dock_layout.rs](crates/kit/src/components/dock_layout.rs)（29 项无头控件单测）、门户新组件页 `#dock-layout`（[pages_dock.rs](apps/gallery/src/web_shell/pages_dock.rs)，累计 **44 页 / 40 个组件页 / 2 个 Blocks**，且 `--no-default-features --features workbench` 独立裁剪编译通过），以及真实双系统窗口独立消费者 [dock_controls.rs](tests/fixtures/kit-only/examples/dock_controls.rs) + [dock_controls.py](tests/scenarios/dock_controls.py)。
-- 端到端实测、目检与反向故障注入全部通过：① `schema: 1` JSON 仅持久化分割轴、相对比例、标签组顺序、活动键与稳定面板键（零 `WidgetRef`/`Area`/PID/行索引）；② 六阶段恢复流水线（版本与树深 `<= 8` 校验 → `key_migrations` 旧键迁移 → 重复键去重与卸载插件过滤 → 空分支折叠 → 主工作区 `primary_panel_id` 保底注入（反向注入跳过保底立即被单测捕获）→ 活动项与比例夹紧 + 焦点对齐）保留 `unrecovered_raw_snapshot` 原文并展示内联 `"Reset default"` 恢复横幅；③ 标签拖拽分割/合并、`Dock ▾` 键盘菜单、分隔条拖拽/双击复位/方向键微调输出同一布局意图；④ `dock_controls.py` 双真实系统窗口（`main_window` + `aux_window`）在 `2×` 与 `1.25×` 下验证了 `KitHost` 弹层菜单、`Escape` 与重置默认严格按 `DrawPassId` 窗口隔离。
-- 本地提交于 `main`（未推送远端）。**下一步（B6 · v0.3 双窗数据工作台整体验收）**：交付门户 `#data-workbench` Block、双窗 `examples/workbench.rs` + `workbench.py`、五轮 Release 万行性能报告与 `KitComboBox` 长列表虚拟行裁剪适配。
+- 基于 `5bffb0e`（B5），完成 v0.3 全里程碑收官：① 为长列表 `KitComboBox`（`> 32` 项）接入 `ComboBoxVirtualWindow`（`10,000` 项仅挂载 `12..16 <= 20` 个虚拟行与 `Role::Option` 节点、支持 `Home`/`End` `O(1)` 跳转，且 `cargo test --locked -p makepad-kit --no-default-features --features forms` 独立通过，零 `data` 依赖；反向注入关闭虚拟窗口立即被单测捕获）；② 新增门户 **Data Workbench** Block（`#data-workbench`，[pages_workbench_block.rs](apps/gallery/src/web_shell/pages_workbench_block.rs)，累计 **45 页 / 40 个组件页 / 3 个 Blocks**）与双真实系统窗口独立消费者 [workbench.rs](tests/fixtures/kit-only/examples/workbench.rs) + [workbench.py](tests/scenarios/workbench.py)（接入 `scripts/check-ui`）；③ 修复集成与截图目检发现的 3 项真实跨组件/多窗缺陷（`KitDockLayout` 首帧前 `WidgetNode::children` 插槽可见性、`KitContextMenu` 包裹 `Fill` 网格水平尺寸坍缩、以及多窗全局 `cx.sweep_lock` 与未聚焦窗口 `KeyDown(Escape)` 串扰，新增 `b6_multi_window_menu_sweep_lock_and_escape_isolation` 无头双窗单测）；④ 在 Apple M1 Max（Metal / `2×` Retina / Release 真实时钟）实测 5 轮 `10,000` 行变高 `KitVirtualList`（`DrawPass` P95 `1.192..3.710 ms`、峰值挂载 `13` 行）与 5 轮 `10,000 × 12` `KitDataGrid`（含离屏编辑与中途万行排序，`DrawPass` P95 `2.667..8.340 ms`、最坏单帧 `15.454 ms <= 16.7 ms`、峰值挂载 `13` 行、双窗峰值 RSS `170.77 MiB`），完整原始数据载入 [compatibility.md](docs/compatibility.md) §4。
+- 本地提交于 `main`（未推送远端）。**下一步（C1 · v0.4 相机原型对照与画布视口 · `K-041`、`K-044`）**：对比锁定版本 `makepad-canvas` `Camera` 局部重基准与 `FlowCanvas`，新增 `graph` 特性并交付 `K-041 KitCanvasViewport` 与 `K-044 KitGraphControls`。

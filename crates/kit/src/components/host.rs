@@ -477,7 +477,8 @@ struct DrawnMenu {
 struct DrawnComboMenu {
     rect: Rect,
     inner_rect: Rect,
-    rows: Vec<Option<Rect>>,
+    /// Virtualized mounted window `(global_option_index, clipped_row_rect)`.
+    window_rows: Vec<(usize, Option<Rect>)>,
     options: Vec<SelectOption>,
     selected_id: Option<String>,
     highlighted_id: Option<String>,
@@ -1235,9 +1236,16 @@ impl KitHost {
 
     #[cfg(feature = "forms")]
     pub fn open_combo_row_rect(&self, index: usize) -> Option<Rect> {
-        self.drawn_combo
-            .as_ref()
-            .and_then(|m| m.rows.get(index).copied().flatten())
+        self.drawn_combo.as_ref().and_then(|m| {
+            m.window_rows
+                .iter()
+                .find_map(|&(i, rect)| (i == index).then_some(rect).flatten())
+        })
+    }
+
+    #[cfg(feature = "forms")]
+    pub fn open_combo_mounted_row_count(&self) -> usize {
+        self.drawn_combo.as_ref().map_or(0, |m| m.window_rows.len())
     }
 
     #[cfg(feature = "forms")]
@@ -2104,30 +2112,86 @@ impl KitHost {
         Self::topmost_dialog_uid(cx, pass_id) == Some(dialog_uid)
     }
 
+    fn shares_window_with(&self, cx: &Cx, owner_uid: WidgetUid) -> bool {
+        let tree = cx.widget_tree();
+        let root_uid = tree.root_uid();
+        if tree.is_empty()
+            || root_uid == WidgetUid(0)
+            || self.uid == WidgetUid(0)
+            || owner_uid == WidgetUid(0)
+        {
+            return true;
+        }
+        // Walk only `CxWidgetTree::parent_of` (never `WidgetRef::borrow`), because
+        // `take_window_*` runs while `self` (`KitHost`) and its enclosing `Window`
+        // are already mutably borrowed on the `draw_walk` / `handle_event` stack.
+        let root_chain = |start: WidgetUid| -> Vec<WidgetUid> {
+            let mut chain = Vec::with_capacity(16);
+            let mut cur = Some(start);
+            while let Some(u) = cur.filter(|&x| x != WidgetUid(0)) {
+                chain.push(u);
+                if chain.len() > 128 {
+                    break;
+                }
+                cur = tree.parent_of(u);
+            }
+            chain.reverse();
+            chain
+        };
+        let host_chain = root_chain(self.uid);
+        let owner_chain = root_chain(owner_uid);
+        let host_in_root = host_chain.first() == Some(&root_uid);
+        let owner_in_root = owner_chain.first() == Some(&root_uid);
+        if host_in_root != owner_in_root {
+            return false;
+        }
+        if !host_in_root {
+            return true;
+        }
+        // Headless single-tree tests mount `host := KitHost{}` directly under the test root `View`
+        // (`[root_uid, host_uid]`), whereas multi-window `Root` apps mount each `Window` as a
+        // direct child of `Root` (`[root_uid, window_uid, ..., host_uid]`).
+        if host_chain.len() <= 2 {
+            return true;
+        }
+        host_chain.get(1) == owner_chain.get(1)
+    }
+
     fn take_window_menu(&self, cx: &mut Cx) -> Option<SelectMenuRequest> {
-        let bus = ensure_bus(cx);
-        if bus
+        if ensure_bus(cx)
             .windows
             .get(&self.last_pass_id)
             .and_then(|st| st.open_menu.as_ref())
             .is_some()
         {
-            return bus.state_mut(self.last_pass_id).open_menu.clone();
+            return ensure_bus(cx)
+                .state_mut(self.last_pass_id)
+                .open_menu
+                .clone();
         }
         if self.last_pass_id.is_some() {
-            if let Some(unassigned) = bus
+            let matches_win = ensure_bus(cx)
                 .windows
-                .get_mut(&None)
-                .and_then(|st| st.open_menu.take())
-            {
-                let scope = bus
+                .get(&None)
+                .and_then(|st| st.open_menu.as_ref())
+                .map(|m| m.owner_uid)
+                .is_some_and(|owner| self.shares_window_with(cx, owner));
+            if matches_win {
+                let bus = ensure_bus(cx);
+                if let Some(unassigned) = bus
                     .windows
                     .get_mut(&None)
-                    .and_then(|st| st.menu_cancel_scope.take());
-                let dst = bus.state_mut(self.last_pass_id);
-                dst.open_menu = Some(unassigned.clone());
-                dst.menu_cancel_scope = scope;
-                return Some(unassigned);
+                    .and_then(|st| st.open_menu.take())
+                {
+                    let scope = bus
+                        .windows
+                        .get_mut(&None)
+                        .and_then(|st| st.menu_cancel_scope.take());
+                    let dst = bus.state_mut(self.last_pass_id);
+                    dst.open_menu = Some(unassigned.clone());
+                    dst.menu_cancel_scope = scope;
+                    return Some(unassigned);
+                }
             }
         }
         None
@@ -2135,81 +2199,114 @@ impl KitHost {
 
     #[cfg(feature = "forms")]
     fn take_window_combo_menu(&self, cx: &mut Cx) -> Option<ComboBoxMenuRequest> {
-        let bus = ensure_bus(cx);
-        if bus
+        if ensure_bus(cx)
             .windows
             .get(&self.last_pass_id)
             .and_then(|st| st.open_combo_menu.as_ref())
             .is_some()
         {
-            return bus.state_mut(self.last_pass_id).open_combo_menu.clone();
+            return ensure_bus(cx)
+                .state_mut(self.last_pass_id)
+                .open_combo_menu
+                .clone();
         }
         if self.last_pass_id.is_some() {
-            if let Some(unassigned) = bus
+            let matches_win = ensure_bus(cx)
                 .windows
-                .get_mut(&None)
-                .and_then(|st| st.open_combo_menu.take())
-            {
-                let scope = bus
+                .get(&None)
+                .and_then(|st| st.open_combo_menu.as_ref())
+                .map(|m| m.owner_uid)
+                .is_some_and(|owner| self.shares_window_with(cx, owner));
+            if matches_win {
+                let bus = ensure_bus(cx);
+                if let Some(unassigned) = bus
                     .windows
                     .get_mut(&None)
-                    .and_then(|st| st.menu_cancel_scope.take());
-                let dst = bus.state_mut(self.last_pass_id);
-                dst.open_combo_menu = Some(unassigned.clone());
-                dst.menu_cancel_scope = scope;
-                return Some(unassigned);
+                    .and_then(|st| st.open_combo_menu.take())
+                {
+                    let scope = bus
+                        .windows
+                        .get_mut(&None)
+                        .and_then(|st| st.menu_cancel_scope.take());
+                    let dst = bus.state_mut(self.last_pass_id);
+                    dst.open_combo_menu = Some(unassigned.clone());
+                    dst.menu_cancel_scope = scope;
+                    return Some(unassigned);
+                }
             }
         }
         None
     }
 
     fn take_window_context_menu(&self, cx: &mut Cx) -> Option<ContextMenuRequest> {
-        let bus = ensure_bus(cx);
-        if bus
+        if ensure_bus(cx)
             .windows
             .get(&self.last_pass_id)
             .and_then(|st| st.open_context_menu.as_ref())
             .is_some()
         {
-            return bus.state_mut(self.last_pass_id).open_context_menu.clone();
+            return ensure_bus(cx)
+                .state_mut(self.last_pass_id)
+                .open_context_menu
+                .clone();
         }
         if self.last_pass_id.is_some() {
-            if let Some(unassigned) = bus
+            let matches_win = ensure_bus(cx)
                 .windows
-                .get_mut(&None)
-                .and_then(|st| st.open_context_menu.take())
-            {
-                let scope = bus
+                .get(&None)
+                .and_then(|st| st.open_context_menu.as_ref())
+                .map(|m| m.owner_uid)
+                .is_some_and(|owner| self.shares_window_with(cx, owner));
+            if matches_win {
+                let bus = ensure_bus(cx);
+                if let Some(unassigned) = bus
                     .windows
                     .get_mut(&None)
-                    .and_then(|st| st.menu_cancel_scope.take());
-                let dst = bus.state_mut(self.last_pass_id);
-                dst.open_context_menu = Some(unassigned.clone());
-                dst.menu_cancel_scope = scope;
-                return Some(unassigned);
+                    .and_then(|st| st.open_context_menu.take())
+                {
+                    let scope = bus
+                        .windows
+                        .get_mut(&None)
+                        .and_then(|st| st.menu_cancel_scope.take());
+                    let dst = bus.state_mut(self.last_pass_id);
+                    dst.open_context_menu = Some(unassigned.clone());
+                    dst.menu_cancel_scope = scope;
+                    return Some(unassigned);
+                }
             }
         }
         None
     }
 
     fn take_window_tooltip(&self, cx: &mut Cx) -> Option<TooltipRequest> {
-        let bus = ensure_bus(cx);
-        if bus
+        if ensure_bus(cx)
             .windows
             .get(&self.last_pass_id)
             .and_then(|st| st.active_tooltip.as_ref())
             .is_some()
         {
-            return bus.state_mut(self.last_pass_id).active_tooltip.clone();
+            return ensure_bus(cx)
+                .state_mut(self.last_pass_id)
+                .active_tooltip
+                .clone();
         }
         if self.last_pass_id.is_some() {
-            if let Some(unassigned) = bus
+            let matches_win = ensure_bus(cx)
                 .windows
-                .get_mut(&None)
-                .and_then(|st| st.active_tooltip.take())
-            {
-                bus.state_mut(self.last_pass_id).active_tooltip = Some(unassigned.clone());
-                return Some(unassigned);
+                .get(&None)
+                .and_then(|st| st.active_tooltip.as_ref())
+                .map(|m| m.owner_uid)
+                .is_some_and(|owner| self.shares_window_with(cx, owner));
+            if matches_win {
+                let bus = ensure_bus(cx);
+                if let Some(unassigned) = bus
+                    .windows
+                    .get_mut(&None)
+                    .and_then(|st| st.active_tooltip.take())
+                {
+                    bus.state_mut(self.last_pass_id).active_tooltip = Some(unassigned.clone());
+                    return Some(unassigned);
+                }
             }
         }
         None
@@ -2647,7 +2744,7 @@ impl Widget for KitHost {
             if let Some((ref msg, is_err)) = combo.status_text {
                 let srect = combo.status_rect.unwrap_or(combo.inner_rect);
                 out.push((
-                    3900,
+                    2998,
                     Some(listbox_key),
                     Node {
                         role: if is_err { Role::Alert } else { Role::Status },
@@ -2659,7 +2756,7 @@ impl Widget for KitHost {
             }
             if let Some(rrect) = combo.retry_rect {
                 out.push((
-                    3901,
+                    2999,
                     Some(listbox_key),
                     Node {
                         role: Role::Button,
@@ -2674,8 +2771,11 @@ impl Widget for KitHost {
                     },
                 ));
             }
-            for (index, opt) in combo.options.iter().enumerate() {
-                let bounds_rect = combo.rows.get(index).copied().flatten().unwrap_or(Rect {
+            for (slot_idx, &(index, maybe_rect)) in combo.window_rows.iter().enumerate() {
+                let Some(opt) = combo.options.get(index) else {
+                    continue;
+                };
+                let bounds_rect = maybe_rect.unwrap_or(Rect {
                     pos: combo.inner_rect.pos,
                     size: dvec2(combo.inner_rect.size.x, 0.0),
                 });
@@ -2694,7 +2794,7 @@ impl Widget for KitHost {
                     Actions::empty()
                 };
                 out.push((
-                    3000 + index as u64,
+                    3000 + slot_idx as u64,
                     Some(listbox_key),
                     Node {
                         role: Role::Option,
@@ -2849,7 +2949,7 @@ impl Widget for KitHost {
         };
         let pass_id = self.last_pass_id;
         #[cfg(feature = "forms")]
-        if (3000..=3901).contains(&key) {
+        if (2998..=3512).contains(&key) {
             let owner_uid = ensure_bus(cx)
                 .state_mut(pass_id)
                 .open_combo_menu
@@ -2858,7 +2958,7 @@ impl Widget for KitHost {
             let Some(uid) = owner_uid else {
                 return ActionResult::Unsupported;
             };
-            if key == 3901 {
+            if key == 2999 {
                 if matches!(request.action, A::PRESS | A::SELECT) {
                     let w = cx.widget_tree().widget(uid);
                     let ok = w
@@ -2873,10 +2973,17 @@ impl Widget for KitHost {
                 }
                 return ActionResult::Unhandled;
             }
-            if key == 3900 {
+            if key == 2998 {
                 return ActionResult::Unhandled;
             }
-            let index = (key - 3000) as usize;
+            let slot_idx = (key - 3000) as usize;
+            let Some(index) = self
+                .drawn_combo
+                .as_ref()
+                .and_then(|m| m.window_rows.get(slot_idx).map(|&(i, _)| i))
+            else {
+                return ActionResult::Unsupported;
+            };
             let opt_enabled = ensure_bus(cx)
                 .state_mut(pass_id)
                 .open_combo_menu
@@ -3036,6 +3143,13 @@ impl Widget for KitHost {
             return;
         }
         let pass_id = self.last_pass_id;
+        if matches!(
+            event,
+            Event::KeyDown(_) | Event::KeyUp(_) | Event::TextInput(_)
+        ) && !navigation::window_receives_keys(cx, pass_id)
+        {
+            return;
+        }
 
         if matches!(event, Event::Actions(_)) && self.reconcile_open_popovers(cx, pass_id) {
             cx.redraw_all();
@@ -4877,6 +4991,12 @@ impl KitHostRef {
     }
 
     #[cfg(feature = "forms")]
+    pub fn open_combo_mounted_row_count(&self) -> usize {
+        self.borrow()
+            .map_or(0, |h| h.open_combo_mounted_row_count())
+    }
+
+    #[cfg(feature = "forms")]
     pub fn open_combo_retry_rect(&self) -> Option<Rect> {
         self.borrow().and_then(|h| h.open_combo_retry_rect())
     }
@@ -4890,9 +5010,9 @@ impl KitHost {
             return None;
         }
         drawn
-            .rows
+            .window_rows
             .iter()
-            .position(|slot| slot.is_some_and(|r| r.contains(abs)))
+            .find_map(|&(idx, slot)| slot.is_some_and(|r| r.contains(abs)).then_some(idx))
     }
 
     fn handle_combo_menu_event(&mut self, cx: &mut Cx, pass_id: Option<DrawPassId>, event: &Event) {
@@ -4976,12 +5096,9 @@ impl KitHost {
                     self.redraw_layers(cx);
                     return;
                 }
-                KeyCode::ArrowDown | KeyCode::ArrowUp if !owner_composing => {
-                    let delta = if key.key_code == KeyCode::ArrowDown {
-                        1
-                    } else {
-                        -1
-                    };
+                KeyCode::ArrowDown | KeyCode::ArrowUp | KeyCode::Home | KeyCode::End
+                    if !owner_composing =>
+                {
                     let viewport_h = self
                         .drawn_combo
                         .as_ref()
@@ -4994,7 +5111,12 @@ impl KitHost {
                     let stepped = if let Some(mut cb) =
                         w.borrow_mut::<crate::components::combo_box::KitComboBox>()
                     {
-                        let idx = cb.step_highlight_from_host(cx, delta);
+                        let idx = match key.key_code {
+                            KeyCode::Home => cb.jump_highlight_boundary_from_host(cx, false),
+                            KeyCode::End => cb.jump_highlight_boundary_from_host(cx, true),
+                            KeyCode::ArrowDown => cb.step_highlight_from_host(cx, 1),
+                            _ => cb.step_highlight_from_host(cx, -1),
+                        };
                         Some((idx, cb.highlighted_id().map(str::to_owned)))
                     } else {
                         None
@@ -5326,13 +5448,34 @@ impl KitHost {
         };
 
         let mut max_text_w = 0.0f64;
-        for opt in &open.options {
-            let w = self
-                .draw_item_text
-                .prepare_single_line_run(cx, &opt.label)
-                .map(|r| r.width_in_lpxs as f64)
-                .unwrap_or_else(|| opt.label.chars().count() as f64 * font_px * 0.58);
-            max_text_w = max_text_w.max(w);
+        if open.options.len() <= makepad_kit_model::ComboBoxVirtualWindow::THRESHOLD {
+            for opt in &open.options {
+                let w = self
+                    .draw_item_text
+                    .prepare_single_line_run(cx, &opt.label)
+                    .map(|r| r.width_in_lpxs as f64)
+                    .unwrap_or_else(|| opt.label.chars().count() as f64 * font_px * 0.58);
+                max_text_w = max_text_w.max(w);
+            }
+        } else {
+            // For virtualized long option lists (e.g. 10,000 rows), avoid shaping 10,000 lines per frame:
+            // sample the head 16 options plus the longest-character-count option for stable popup width!
+            for opt in open.options.iter().take(16) {
+                let w = self
+                    .draw_item_text
+                    .prepare_single_line_run(cx, &opt.label)
+                    .map(|r| r.width_in_lpxs as f64)
+                    .unwrap_or_else(|| opt.label.chars().count() as f64 * font_px * 0.58);
+                max_text_w = max_text_w.max(w);
+            }
+            if let Some(longest) = open.options.iter().max_by_key(|o| o.label.len()) {
+                let w = self
+                    .draw_item_text
+                    .prepare_single_line_run(cx, &longest.label)
+                    .map(|r| r.width_in_lpxs as f64)
+                    .unwrap_or_else(|| longest.label.chars().count() as f64 * font_px * 0.58);
+                max_text_w = max_text_w.max(w);
+            }
         }
         if let Some((ref btxt, _, _)) = banner_info {
             let bw = btxt.chars().count() as f64 * font_px * 0.56;
@@ -5543,7 +5686,14 @@ impl KitHost {
             live_open.scroll_y = clamped_scroll;
         }
 
-        let mut rows = Vec::with_capacity(open.options.len());
+        let win = makepad_kit_model::ComboBoxVirtualWindow::compute(
+            open.options.len(),
+            clamped_scroll,
+            item_h,
+            list_inner.size.y,
+            4,
+        );
+        let mut window_rows = Vec::with_capacity(win.mounted_count());
         if list_inner.size.y > 0.5 && !open.options.is_empty() {
             cx.begin_turtle(
                 Walk::fixed(visual_list_inner.size.x, visual_list_inner.size.y)
@@ -5555,14 +5705,15 @@ impl KitHost {
                 },
             );
 
-            for (i, opt) in open.options.iter().enumerate() {
+            for i in win.start..win.end {
+                let opt = &open.options[i];
                 let row_y = list_inner.pos.y + i as f64 * item_h - clamped_scroll;
                 let logical_row_rect = Rect {
                     pos: dvec2(list_inner.pos.x, row_y),
                     size: dvec2(list_inner.size.x, item_h),
                 };
                 let clipped_row = intersect_rect(logical_row_rect, list_inner);
-                rows.push(clipped_row);
+                window_rows.push((i, clipped_row));
                 if clipped_row.is_none() {
                     continue;
                 }
@@ -5635,7 +5786,7 @@ impl KitHost {
         self.drawn_combo = Some(DrawnComboMenu {
             rect: placed.rect,
             inner_rect: list_inner,
-            rows,
+            window_rows,
             options: open.options,
             selected_id: open.selected_id,
             highlighted_id: open.highlighted_id,

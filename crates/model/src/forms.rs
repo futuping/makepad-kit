@@ -2341,6 +2341,58 @@ impl FormSubmitTicket {
     }
 }
 
+/// Optional `O(1)` virtual-row window calculator for long `KitComboBox` popups (`B6`),
+/// shared by `forms` without requiring the `data` feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComboBoxVirtualWindow {
+    pub start: usize,
+    pub end: usize,
+    pub virtualized: bool,
+}
+
+impl ComboBoxVirtualWindow {
+    pub const THRESHOLD: usize = 32;
+
+    pub fn compute(
+        total_options: usize,
+        scroll_y: f64,
+        item_height_px: f64,
+        viewport_height_px: f64,
+        overscan_rows: usize,
+    ) -> Self {
+        if total_options <= Self::THRESHOLD {
+            return Self {
+                start: 0,
+                end: total_options,
+                virtualized: false,
+            };
+        }
+        let h = item_height_px.max(1.0);
+        let vh = viewport_height_px.max(h);
+        let clamped_y = if scroll_y.is_finite() && scroll_y > 0.0 {
+            scroll_y
+        } else {
+            0.0
+        };
+        let first_vis = ((clamped_y / h).floor() as usize).min(total_options.saturating_sub(1));
+        let vis_rows = ((vh / h).ceil() as usize).saturating_add(1);
+        let start = first_vis.saturating_sub(overscan_rows);
+        let end = first_vis
+            .saturating_add(vis_rows)
+            .saturating_add(overscan_rows)
+            .min(total_options);
+        Self {
+            start,
+            end,
+            virtualized: true,
+        }
+    }
+
+    pub fn mounted_count(self) -> usize {
+        self.end.saturating_sub(self.start)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3127,5 +3179,34 @@ mod tests {
         assert_eq!(form.resolve_submit_success(&ticket4), Ok(true));
         assert!(!form.is_dirty());
         assert_eq!(form.committed_value("name"), Some("Release v2"));
+    }
+
+    #[test]
+    fn combobox_virtual_window_bounds_10k_options_and_preserves_short_lists() {
+        let short = ComboBoxVirtualWindow::compute(12, 0.0, 28.0, 224.0, 4);
+        assert!(!short.virtualized);
+        assert_eq!((short.start, short.end), (0, 12));
+
+        let top = ComboBoxVirtualWindow::compute(10_000, 0.0, 28.0, 224.0, 4);
+        assert!(top.virtualized);
+        assert_eq!(top.start, 0);
+        assert!(
+            top.mounted_count() <= 16,
+            "10k ComboBox at top must mount <= 16 rows, got {}",
+            top.mounted_count()
+        );
+
+        let mid = ComboBoxVirtualWindow::compute(10_000, 4_200.0 * 28.0, 28.0, 224.0, 4);
+        assert!(mid.virtualized);
+        assert!(mid.start <= 4_200 && mid.end > 4_207);
+        assert!(
+            mid.mounted_count() <= 20,
+            "10k ComboBox mid-scroll must mount <= 20 rows, got {}",
+            mid.mounted_count()
+        );
+
+        let tail = ComboBoxVirtualWindow::compute(10_000, 9_995.0 * 28.0, 28.0, 224.0, 4);
+        assert_eq!(tail.end, 10_000);
+        assert!(tail.mounted_count() <= 20);
     }
 }

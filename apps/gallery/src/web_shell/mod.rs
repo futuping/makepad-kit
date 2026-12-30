@@ -12,6 +12,7 @@ mod pages_feedback;
 mod pages_forms;
 mod pages_overlays;
 mod pages_workbench;
+mod pages_workbench_block;
 pub mod theme;
 pub mod widgets;
 
@@ -162,6 +163,7 @@ script_mod! {
                             View{ height: 4 width: Fill }
                             nav_settings := SidebarItem{ text: "Workspace Settings" }
                             nav_create_project := SidebarItem{ text: "Create Project" }
+                            nav_data_workbench := SidebarItem{ text: "Data Workbench" }
 
                             View{ height: 18 width: Fill }
                             SidebarSectionLabel{ text: "Components" }
@@ -280,6 +282,7 @@ script_mod! {
                             page_install := InstallPage{ visible: false }
                             page_settings := SettingsPage{ visible: false }
                             page_create_project := CreateProjectPage{ visible: false }
+                            page_data_workbench := DataWorkbenchPage{ visible: false }
                             page_alert := AlertPage{ visible: false }
                             page_badge := BadgePage{ visible: false }
                             page_breadcrumb := BreadcrumbPage{ visible: false }
@@ -522,6 +525,7 @@ script_mod! {
                 }
 
                 CreateProjectModals{}
+                DataWorkbenchModals{}
                 WorkbenchModals{}
 
                 host := KitHost{}
@@ -650,6 +654,15 @@ pub struct PortalState {
     empty_actions: usize,
     #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
     create_project: pages_blocks::CreateProjectBlockState,
+    #[cfg(all(
+        feature = "forms",
+        feature = "overlays",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "data",
+        feature = "dock"
+    ))]
+    data_workbench: pages_workbench_block::DataWorkbenchBlockState,
     #[cfg(feature = "workbench")]
     workbench_pages: pages_workbench::WorkbenchPagesState,
     #[cfg(feature = "data")]
@@ -682,6 +695,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_forms::script_mod(vm);
     pages_overlays::script_mod(vm);
     pages_workbench::script_mod(vm);
+    pages_workbench_block::script_mod(vm);
     pages_data::script_mod(vm);
     pages_dock::script_mod(vm);
     self::script_mod(vm);
@@ -738,6 +752,15 @@ impl PortalState {
         }
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         self.create_project.init(cx, ui);
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        ))]
+        self.data_workbench.init(cx, ui);
         #[cfg(feature = "feedback")]
         {
             let filter_w = ui.widget(cx, ids!(empty_filter_input));
@@ -811,6 +834,20 @@ impl PortalState {
             ui.web_nav_button(cx, ids!(nav_create_project))
                 .set_visible(cx, false);
             ui.view(cx, ids!(page_create_project))
+                .set_visible(cx, false);
+        }
+        #[cfg(not(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        )))]
+        {
+            ui.web_nav_button(cx, ids!(nav_data_workbench))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_data_workbench))
                 .set_visible(cx, false);
         }
         #[cfg(not(feature = "overlays"))]
@@ -1022,6 +1059,17 @@ impl PortalState {
             ui.kit_popover(cx, ids!(cp_quota_pop)).close(cx);
             ui.kit_context_menu(cx, ids!(cp_ctx_menu)).close(cx);
             let _ = ui.kit_toast(cx, ids!(cp_toaster)).clear_all(cx);
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        ))]
+        if target != PageId::DataWorkbench {
+            self.data_workbench.close_overlays(cx, ui);
         }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
@@ -1273,10 +1321,41 @@ impl PortalState {
             return;
         }
         if let Event::KeyDown(ke) = event {
+            #[cfg(all(
+                feature = "forms",
+                feature = "overlays",
+                feature = "feedback",
+                feature = "workbench",
+                feature = "data",
+                feature = "dock"
+            ))]
+            if self.active_page() == PageId::DataWorkbench {
+                if let Some(note) = self.data_workbench.handle_key_event(cx, ui, event) {
+                    self.record_event(cx, ui, note);
+                    return;
+                }
+            }
             let blocked = {
                 #[cfg(feature = "workbench")]
                 {
-                    self.workbench_pages.is_capturing_keys(cx, ui)
+                    let wb_cap = self.workbench_pages.is_capturing_keys(cx, ui);
+                    #[cfg(all(
+                        feature = "forms",
+                        feature = "overlays",
+                        feature = "feedback",
+                        feature = "data",
+                        feature = "dock"
+                    ))]
+                    let dw_cap = self.data_workbench.is_capturing_keys(cx, ui);
+                    #[cfg(not(all(
+                        feature = "forms",
+                        feature = "overlays",
+                        feature = "feedback",
+                        feature = "data",
+                        feature = "dock"
+                    )))]
+                    let dw_cap = false;
+                    wb_cap || dw_cap
                 }
                 #[cfg(not(feature = "workbench"))]
                 {
@@ -1329,6 +1408,17 @@ impl PortalState {
                     );
                 }
             }
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        ))]
+        if matches!(event, Event::Draw(_)) && self.active_page() == PageId::DataWorkbench {
+            self.data_workbench.post_draw_sync(cx, ui);
         }
     }
 
@@ -1617,6 +1707,18 @@ impl PortalState {
         }
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         if self.create_project.handle_actions(cx, ui, actions) {
+            return;
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        ))]
+        if let Some(note) = self.data_workbench.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
             return;
         }
         #[cfg(feature = "workbench")]
@@ -3425,7 +3527,14 @@ mod tests {
             feature = "data",
             feature = "dock"
         ))]
-        assert_eq!(PageId::component_count(), 40);
+        {
+            assert_eq!(PageId::component_count(), 40);
+            assert_eq!(
+                PageId::from_slug("data-workbench"),
+                Some(PageId::DataWorkbench)
+            );
+            assert_eq!(PageId::DataWorkbench.meta().section, TopSection::Blocks);
+        }
     }
 
     #[test]

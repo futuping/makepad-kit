@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 
 struct TabFilter {
     masked: Vec<(DrawListId, usize, Area)>,
+    parked_sweep_locks: Vec<Area>,
+    focused_window_pass: Option<DrawPassId>,
     focused: WidgetWeakRef,
     button_templates: HashSet<(usize, ScriptObject)>,
     keyboard_modality: bool,
@@ -25,11 +27,28 @@ impl Default for TabFilter {
     fn default() -> Self {
         Self {
             masked: Vec::new(),
+            parked_sweep_locks: Vec::new(),
+            focused_window_pass: None,
             focused: WidgetWeakRef::default(),
             button_templates: HashSet::new(),
             keyboard_modality: true,
         }
     }
+}
+
+/// Returns `true` when `pass_id` belongs to the currently focused OS window (or when
+/// window focus has not been partitioned across multiple passes, e.g. single-window / headless).
+pub(crate) fn window_receives_keys(cx: &Cx, pass_id: Option<DrawPassId>) -> bool {
+    let Some(this_pass) = pass_id else {
+        return true;
+    };
+    let Some(focused_pass) = cx
+        .get_global_ref::<TabFilter>()
+        .and_then(|tf| tf.focused_window_pass)
+    else {
+        return true;
+    };
+    this_pass == focused_pass
 }
 
 pub(crate) fn is_keyboard_modality(cx: &Cx) -> bool {
@@ -368,6 +387,72 @@ fn visit_widgets(cx: &Cx, mut visit: impl FnMut(&WidgetRef) -> bool) {
 }
 
 fn on_event(cx: &mut Cx, event: &Event) {
+    // Restore any foreign-window `sweep_lock`s parked during a previous window's pointer event,
+    // then scope `cx.sweep_lock` strictly to the target window's `DrawPassId` so an open menu or
+    // modal in Window B never blocks pointer/scroll interaction in Window A (and vice versa).
+    if !cx.get_global::<TabFilter>().parked_sweep_locks.is_empty() {
+        let parked = std::mem::take(&mut cx.get_global::<TabFilter>().parked_sweep_locks);
+        let mut active = Vec::new();
+        while let Some(top) = cx.sweep_lock_area() {
+            cx.sweep_unlock(top);
+            active.push(top);
+        }
+        active.reverse();
+        for area in parked {
+            if area.is_valid(cx) && !active.contains(&area) {
+                cx.sweep_lock(area);
+            }
+        }
+        for area in active {
+            cx.sweep_lock(area);
+        }
+    }
+    let focus_win = match event {
+        Event::WindowGotFocus(wid) => Some(*wid),
+        Event::MouseDown(e) => Some(e.window_id),
+        Event::TouchUpdate(e) => Some(e.window_id),
+        _ => None,
+    };
+    if let Some(fp) = focus_win
+        .filter(|&wid| cx.windows.is_valid(wid))
+        .and_then(|wid| cx.windows[wid].main_pass_id)
+    {
+        cx.get_global::<TabFilter>().focused_window_pass = Some(fp);
+    }
+
+    let event_win = match event {
+        Event::MouseDown(e) => Some(e.window_id),
+        Event::MouseMove(e) => Some(e.window_id),
+        Event::MouseUp(e) => Some(e.window_id),
+        Event::MouseLeave(e) => Some(e.window_id),
+        Event::TouchUpdate(e) => Some(e.window_id),
+        Event::Scroll(e) => Some(e.window_id),
+        _ => None,
+    };
+    if let Some(target_pass) = event_win
+        .filter(|&wid| cx.windows.is_valid(wid))
+        .and_then(|wid| cx.windows[wid].main_pass_id)
+    {
+        if cx.sweep_lock_area().is_some() {
+            let mut all = Vec::new();
+            while let Some(top) = cx.sweep_lock_area() {
+                cx.sweep_unlock(top);
+                all.push(top);
+            }
+            all.reverse();
+            let mut foreign = Vec::new();
+            for area in all {
+                let lock_pass = crate::components::host::pass_id_for_area(cx, area);
+                if lock_pass.is_some() && lock_pass != Some(target_pass) {
+                    foreign.push(area);
+                } else {
+                    cx.sweep_lock(area);
+                }
+            }
+            cx.get_global::<TabFilter>().parked_sweep_locks = foreign;
+        }
+    }
+
     // Event hooks run before dispatch. Restore on the next event, including
     // before another Tab or a redraw. Never keep a widget alive or write an
     // old area back into a re-recorded list.

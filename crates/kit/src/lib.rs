@@ -6562,4 +6562,254 @@ mod tests {
         assert_eq!(dock_a.groups().len(), 2);
         assert_eq!(dock_b.groups().len(), 3);
     }
+
+    #[cfg(feature = "forms")]
+    fn build_b6_virtual_combo_script(vm: &mut ScriptVm) -> ScriptValue {
+        script_eval!(vm, {
+            use mod.prelude.widgets_internal.*
+            use mod.widgets.*
+            use mod.kit.*
+
+            View{
+                width: 640
+                height: 420
+                flow: Down
+                padding: 20.0
+                cb_10k := KitComboBox{
+                    width: 280.0
+                    a11y_name: "Ten thousand shard jump"
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "forms")]
+    #[test]
+    fn b6_long_combobox_10k_virtual_window_mounts_bounded_rows_under_forms_only() {
+        let mut cx = fresh_test_cx();
+        let val = cx.with_vm(build_b6_virtual_combo_script);
+        let mut root = cx.with_vm(|vm| WidgetRef::script_from_value(vm, val));
+        cx.widget_tree().set_root_widget(root.clone());
+
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 420.0));
+
+        let cb = root.kit_combo_box(&cx, ids!(cb_10k));
+        let opts: Vec<SelectOption> = (0..10_000)
+            .map(|i| {
+                SelectOption::new(format!("shard_{i:04}"), format!("Shard #{i:04} · 区域节点"))
+            })
+            .collect();
+        cb.set_options(&mut cx, opts).expect("unique 10k options");
+        let _ = cb.set_selected_id(&mut cx, "shard_0000");
+
+        win.draw(&mut cx, &mut root, 2.0);
+        cb.open(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        let host_ref = root.widget(&cx, ids!(host)).as_kit_host();
+        let mounted_top = host_ref.open_combo_mounted_row_count();
+        assert!(
+            (8..=20).contains(&mounted_top),
+            "10,000-item KitComboBox must mount bounded virtual window at top (8..=20), got {mounted_top}"
+        );
+        assert!(host_ref.open_combo_row_rect(0).is_some());
+        assert!(host_ref.open_combo_row_rect(5_000).is_none());
+
+        // Check semantic parts: bounded `Role::Option` count (`<= 20`) with `set_size == 10_000`!
+        let mut parts = Vec::new();
+        root.widget(&cx, ids!(host))
+            .borrow::<KitHost>()
+            .expect("KitHost")
+            .semantics_parts(&cx, &mut parts);
+        let opt_parts: Vec<_> = parts
+            .iter()
+            .filter(|(_, _, n)| n.role == makepad_widgets::a11y_tree::Role::Option)
+            .collect();
+        assert_eq!(opt_parts.len(), mounted_top);
+        assert_eq!(opt_parts[0].2.set_size, 10_000);
+        assert_eq!(opt_parts[0].2.pos_in_set, 1);
+
+        // Press `End` key -> jumps highlight to `shard_9999` (row 10,000) in `O(1)` and mounts tail window!
+        cb.input().focus(&mut cx);
+        settle_focus(&mut cx, &root);
+        root.handle_event(
+            &mut cx,
+            &Event::KeyDown(KeyEvent {
+                key_code: KeyCode::End,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 0.2,
+            }),
+            &mut Scope::empty(),
+        );
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let mounted_tail = host_ref.open_combo_mounted_row_count();
+        assert!(
+            (8..=20).contains(&mounted_tail),
+            "10,000-item KitComboBox at tail must stay bounded (8..=20), got {mounted_tail}"
+        );
+        assert!(host_ref.open_combo_row_rect(9_999).is_some());
+
+        let commit_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::KeyDown(KeyEvent {
+                    key_code: KeyCode::ReturnKey,
+                    is_repeat: false,
+                    modifiers: KeyModifiers::default(),
+                    time: 0.3,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert_eq!(
+            cb.changed(&commit_acts).as_deref(),
+            Some("shard_9999"),
+            "committing virtualized tail option must select shard_9999"
+        );
+    }
+
+    fn build_b6_dual_host_window_script(vm: &mut ScriptVm) -> ScriptValue {
+        script_eval!(vm, {
+            use mod.prelude.widgets_internal.*
+            use mod.widgets.*
+            use mod.kit.*
+
+            View{
+                width: 420
+                height: 280
+                flow: Down
+                padding: 16.0
+                sel := KitSelect{
+                    width: 200.0
+                    a11y_name: "Region"
+                    option_ids: ["us-east", "eu-central", "ap-tokyo"]
+                    options: ["US East", "EU Central", "AP Tokyo"]
+                    selected_id: "us-east"
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[test]
+    fn b6_multi_window_menu_sweep_lock_and_escape_isolation() {
+        let mut cx = fresh_test_cx();
+        let val_a = cx.with_vm(build_b6_dual_host_window_script);
+        let mut root_a = cx.with_vm(|vm| WidgetRef::script_from_value(vm, val_a));
+        let val_b = cx.with_vm(build_b6_dual_host_window_script);
+        let mut root_b = cx.with_vm(|vm| WidgetRef::script_from_value(vm, val_b));
+
+        // Combine both window subtrees under one root container so global broadcast events
+        // (such as `Event::KeyDown(Escape)`) reach both `host_a` and `host_b` simultaneously,
+        // matching real multi-window Makepad `Root` dispatch.
+        let win_handle_a = WindowHandle::new(&mut cx);
+        let win_handle_b = WindowHandle::new(&mut cx);
+        let mut hw_a = HeadlessWindow::new(&mut cx, dvec2(420.0, 280.0));
+        let mut hw_b = HeadlessWindow::new(&mut cx, dvec2(420.0, 280.0));
+        win_handle_a.set_pass(&mut cx, &hw_a.pass);
+        win_handle_b.set_pass(&mut cx, &hw_b.pass);
+
+        hw_a.draw(&mut cx, &mut root_a, 2.0);
+        hw_b.draw(&mut cx, &mut root_b, 2.0);
+
+        let sel_a = root_a.kit_select(&cx, ids!(sel));
+        let sel_b = root_b.kit_select(&cx, ids!(sel));
+        let host_a = root_a.widget(&cx, ids!(host)).as_kit_host();
+        let host_b = root_b.widget(&cx, ids!(host)).as_kit_host();
+
+        // 1. Open popup menus in BOTH Window A and Window B simultaneously!
+        sel_a.open(&mut cx);
+        sel_b.open(&mut cx);
+        cx.redraw_id += 1;
+        hw_a.draw(&mut cx, &mut root_a, 2.0);
+        hw_b.draw(&mut cx, &mut root_b, 2.0);
+        assert!(host_a.has_open_menu(&cx), "Window A menu must be open");
+        assert!(host_b.has_open_menu(&cx), "Window B menu must be open");
+
+        // 2. Focus Window B (`WindowGotFocus(win_b)`) and broadcast `Escape` to BOTH windows!
+        //    Only Window B's menu must close; Window A's menu must remain open!
+        let focus_b = Event::WindowGotFocus(win_handle_b.window_id());
+        for hook in cx.event_hooks.clone() {
+            hook(&mut cx, &focus_b);
+        }
+        let esc_kd = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::Escape,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 0.2,
+        });
+        for hook in cx.event_hooks.clone() {
+            hook(&mut cx, &esc_kd);
+        }
+        root_a.handle_event(&mut cx, &esc_kd, &mut Scope::empty());
+        root_b.handle_event(&mut cx, &esc_kd, &mut Scope::empty());
+        cx.redraw_id += 1;
+        hw_a.draw(&mut cx, &mut root_a, 2.0);
+        hw_b.draw(&mut cx, &mut root_b, 2.0);
+
+        assert!(
+            host_a.has_open_menu(&cx),
+            "Escape in focused Window B must NOT close unfocused Window A's open menu"
+        );
+        assert!(
+            !host_b.has_open_menu(&cx),
+            "Escape in focused Window B must close Window B's open menu"
+        );
+
+        // 3. Re-open Window B's menu (so `host_b` pushes its `sweep_lock` on top of `cx`),
+        //    then send a primary click onto row 1 ("EU Central") inside Window A!
+        //    Foreign-window `sweep_lock` parking must allow Window A's click to select `"eu-central"`
+        //    without closing or disturbing Window B's open menu!
+        sel_b.open(&mut cx);
+        cx.redraw_id += 1;
+        hw_a.draw(&mut cx, &mut root_a, 2.0);
+        hw_b.draw(&mut cx, &mut root_b, 2.0);
+        assert!(host_b.has_open_menu(&cx));
+
+        let row1_a = host_a.open_menu_row_rect(1).expect("Window A row 1 rect");
+        let pt_a = dvec2(
+            row1_a.pos.x + row1_a.size.x * 0.5,
+            row1_a.pos.y + row1_a.size.y * 0.5,
+        );
+        let md_a = Event::MouseDown(MouseDownEvent {
+            abs: pt_a,
+            button: MouseButton::PRIMARY,
+            window_id: win_handle_a.window_id(),
+            modifiers: KeyModifiers::default(),
+            handled: std::cell::Cell::new(Area::Empty),
+            time: 0.4,
+        });
+        let mu_a = Event::MouseUp(MouseUpEvent {
+            abs: pt_a,
+            button: MouseButton::PRIMARY,
+            window_id: win_handle_a.window_id(),
+            modifiers: KeyModifiers::default(),
+            time: 0.45,
+        });
+        cx.widget_tree().set_root_widget(root_a.clone());
+        for hook in cx.event_hooks.clone() {
+            hook(&mut cx, &md_a);
+        }
+        root_a.handle_event(&mut cx, &md_a, &mut Scope::empty());
+        for hook in cx.event_hooks.clone() {
+            hook(&mut cx, &mu_a);
+        }
+        root_a.handle_event(&mut cx, &mu_a, &mut Scope::empty());
+
+        cx.redraw_id += 1;
+        hw_a.draw(&mut cx, &mut root_a, 2.0);
+        hw_b.draw(&mut cx, &mut root_b, 2.0);
+        assert!(
+            !host_a.has_open_menu(&cx),
+            "Clicking option in Window A must commit and close Window A's menu"
+        );
+        assert!(
+            host_b.has_open_menu(&cx),
+            "Window B's menu and sweep_lock must stay completely intact"
+        );
+    }
 }

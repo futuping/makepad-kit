@@ -1417,8 +1417,22 @@ impl WidgetNode for KitDockLayout {
         for (i, (_, _, btn)) in self.mounted_menu_btns.iter().enumerate() {
             visit(LiveId::from_num(live_id!(dmenu).0, i as u64), btn.clone());
         }
-        for (i, pw) in self.mounted_panel_widgets.iter().enumerate() {
-            visit(LiveId::from_num(live_id!(dpanel).0, i as u64), pw.clone());
+        for (slot_id, w_ref) in [
+            (live_id!(panel_0), &self.panel_0),
+            (live_id!(panel_1), &self.panel_1),
+            (live_id!(panel_2), &self.panel_2),
+            (live_id!(panel_3), &self.panel_3),
+            (live_id!(panel_4), &self.panel_4),
+            (live_id!(panel_5), &self.panel_5),
+        ] {
+            if !w_ref.is_empty() {
+                visit(slot_id, w_ref.clone());
+            }
+        }
+        for (i, pw) in self.dynamic_panels.values().enumerate() {
+            if !pw.is_empty() {
+                visit(LiveId::from_num(live_id!(dpanel).0, i as u64), pw.clone());
+            }
         }
     }
 
@@ -1702,6 +1716,22 @@ impl Widget for KitDockLayout {
         self.drawn_tabs.clear();
         self.drawn_groups.clear();
         self.drawn_splitters.clear();
+
+        for slot_w in [
+            &self.panel_0,
+            &self.panel_1,
+            &self.panel_2,
+            &self.panel_3,
+            &self.panel_4,
+            &self.panel_5,
+        ]
+        .into_iter()
+        .chain(self.dynamic_panels.values())
+        {
+            if !slot_w.is_empty() {
+                slot_w.set_visible(cx.cx.cx, false);
+            }
+        }
 
         self.draw_surface.focus = 0.0;
         self.draw_surface.begin(

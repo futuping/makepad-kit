@@ -20,7 +20,8 @@ use crate::{
 pub use makepad_kit_model::{
     validate_unique_combo_options, ComboBoxAsyncReject, ComboBoxCommitOutcome,
     ComboBoxDatasetError, ComboBoxEscapeDecision, ComboBoxLoadState, ComboBoxMetrics,
-    ComboBoxQueryTicket, ComboBoxReleaseOutcome, ComboBoxState, SelectOption,
+    ComboBoxQueryTicket, ComboBoxReleaseOutcome, ComboBoxState, ComboBoxVirtualWindow,
+    SelectOption,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -845,6 +846,22 @@ impl KitComboBox {
 
     pub(crate) fn step_highlight_from_host(&mut self, _cx: &mut Cx, delta: isize) -> Option<usize> {
         let _ = self.state.step_highlight(delta);
+        self.state.highlighted_index()
+    }
+
+    pub(crate) fn jump_highlight_boundary_from_host(
+        &mut self,
+        _cx: &mut Cx,
+        to_end: bool,
+    ) -> Option<usize> {
+        let target = if to_end {
+            self.state.visible_options().iter().rposition(|o| o.enabled)
+        } else {
+            self.state.visible_options().iter().position(|o| o.enabled)
+        };
+        if let Some(idx) = target {
+            let _ = self.state.set_highlighted_index(idx);
+        }
         self.state.highlighted_index()
     }
 

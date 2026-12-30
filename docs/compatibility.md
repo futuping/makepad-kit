@@ -25,7 +25,7 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 
 | 平台与图形后端 | 环境声明状态 | 当前状态 | 已执行实测证据（2026-12-28 至 29 UTC） | 未验证边界与实机复核命令 |
 |---|---|---|---|---|
-| **macOS 桌面**<br>`aarch64-darwin`（Apple Silicon · Cocoa / Metal） | 原生组件库、独立消费者与测试窗口 | **通过**（自动化）<br>**待验证**（真实 IME 与 VoiceOver） | Nix、fmt、Clippy、66 项工作区单测（Kit 29、model 34、门户 3）、独立 `navigation` 1 项、离线比较器 3 项，以及十组特性矩阵（`--no-default-features`、`forms`、`overlays`、`feedback`、`workbench`、`data`、`dock`、`forms,overlays,feedback`、`workbench,data,dock`、`forms,overlays,feedback,workbench,data,dock`）与 `cargo tree -e features` 独立消费校验。`scripts/check-ui` 运行 `navigation` 与 `captions`、双倍率的 `foundation`、`forms`、`advanced_forms`、`overlays`、`advanced_overlays`、`feedback`、`create_project`、`workbench_controls`、`data_controls`、`dock_controls`（真实双系统窗口隔离）和 `settings`。两套 Button 一致率为 **99.693%** 与 **99.738%** | 用 `direnv exec . cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example settings` 与 `--features dock --example dock_controls` 检查系统拼音、键盘与 VoiceOver |
+| **macOS 桌面**<br>`aarch64-darwin`（Apple Silicon · Cocoa / Metal） | 原生组件库、独立消费者与测试窗口 | **通过**（自动化）<br>**待验证**（真实 IME 与 VoiceOver） | Nix、fmt、Clippy、69 项工作区单测（Kit 31、model 35、门户 3）、独立 `navigation` 1 项、离线比较器 3 项，以及十组特性矩阵（`--no-default-features`、`forms`、`overlays`、`feedback`、`workbench`、`data`、`dock`、`forms,overlays,feedback`、`workbench,data,dock`、`forms,overlays,feedback,workbench,data,dock`）与 `cargo tree -e features` 独立消费校验。`scripts/check-ui` 运行 `navigation` 与 `captions`、双倍率的 `foundation`、`forms`、`advanced_forms`、`overlays`、`advanced_overlays`、`feedback`、`create_project`、`workbench_controls`、`data_controls`、`dock_controls`、`workbench`（双系统窗口数据工作台端到端集成）和 `settings`。两套 Button 一致率为 **99.693%** 与 **99.738%** | 用 `direnv exec . cargo run --locked --manifest-path tests/fixtures/kit-only/Cargo.toml --example settings` 与 `--features forms,overlays,feedback,workbench,data,dock --example workbench` 检查系统拼音、键盘与 VoiceOver |
 | **Linux 桌面**<br>`x86_64-linux`（X11 / Wayland · OpenGL / EGL / Vulkan） | `flake.nix` 已声明 `x86_64-linux` 工具链、图形/音频动态库（`libx11`、`libxkbcommon`、`wayland`、`libGL`、`vulkan-loader`、`alsa-lib`）与 `-rpath` | **待验证**（尚未在 Linux 实机图形会话编译与运行） | 仅完成跨平台代码级审查（无平台硬编码路径，编辑快捷键按 `cfg!(target_vendor = "apple")` 区分 `Cmd` 与 `Ctrl`）；**未**在本机 macOS 上交叉编译或运行 X11/Wayland 窗口 | 需在具备活动 X11 或 Wayland 桌面会话的 `x86_64-linux` 机器执行：<br>`nix flake check --no-update-lock-file`<br>`nix develop --command cargo test --workspace --locked`<br>`nix develop --command scripts/check-ui` |
 | **Windows 桌面**<br>`x86_64-pc-windows-msvc`（Win32 · Direct3D 11） | 仓库 `flake.nix` 仅面向 macOS 与 Linux；Windows 需使用原生 Rust `1.101.0` MSVC 工具链与 Python 3 + Pillow | **待验证**（尚未在 Windows 实机编译、着色器校验与截图对比） | 仅完成代码级可移植性审查（纯 Rust 模型层、HLSL/Metal/GLSL 共用 Makepad 着色器子集、`Ctrl+Z`/`Ctrl+Shift+Z` 历史快捷键适配）；**未**执行 MSVC 编译、D3D11 着色器编译及 Win32 `125%` DPI 实机窗口测试 | 需在 Windows 10/11 图形桌面会话执行：<br>`cargo test --workspace --locked`<br>`cargo clippy --workspace --all-targets --locked -- -D warnings`<br>`cargo check --manifest-path tests/fixtures/kit-only/Cargo.toml --all-targets --locked`<br>`python scripts/check-ui`（及 NVDA 读屏人工走查） |
 | **macOS Intel**<br>`x86_64-darwin` | 未列入当前 `flake.nix` `forSystems` | **待验证** | 未在 Intel Mac 实机执行 | 如需支持，扩展 `flake.nix` `forSystems` 并在实机运行 `scripts/check-ui` |
@@ -81,16 +81,45 @@ v0.1 面向三大桌面平台设计（Apple Silicon / Intel macOS、Linux X11/Wa
 | **K-039** | **Pagination** (`data`) | `KitPagination` | `pagination/default` | 宿主受控显式 `1`-indexed 页码基准（`page >= 1`），21 条每页 10 条删第 3 页唯一项后仅请求第 2 页一次并在加载期间锁定防连发，变更 `page_size` 保持首行锚点，单调 `epoch` 丢弃过期异步响应，未知总量模式仅按 `has_next` 控制下一页绝不推测伪造末页 | `pagination_21_items_delete_sole_page3_requests_page2_once_locks_loading_and_guards_unknown_total`、`b4_table_10k_x_12_grid_sort_mid_edit_and_pagination_contracts` | `data_controls.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#pagination` 真实交互） |
 | **K-040** | **DockLayout** (`dock`) | `KitDockLayout` | `dock-layout/default` | 版本化 `schema: 1` 分割树、标签组、活动标签与稳定面板键（零持久化 `WidgetRef`/`Area`/PID/行索引），严格六阶段恢复流水线（版本与树深 `<= 8` 校验 → `key_migrations` → 重复键去重与缺失插件过滤 → 空分支折叠 → 主工作区保底可见 → 活动项与比例夹紧 + 焦点对齐），保留 `unrecovered_raw_snapshot` 原文并展示内联 `"Reset default"` 恢复横幅，支持标签拖拽分割/合并、`Dock ▾` 键盘菜单、分隔条拖拽/双击/方向键调整及多窗 `KitHost` 作用域隔离 | `dock_schema1_roundtrips_and_recovers_missing_plugins_duplicates_legacy_keys_bad_ratios_and_deep_trees`、`b5_dock_layout_save_reopen_missing_plugin_keyboard_menu_and_dual_instance_isolation` | `dock_controls.py`（真实双系统窗口 `2×` 与 `1.25×` 明暗双主题 + Web `#dock-layout` 真实交互） |
 | **宿主** | **KitHost** | `KitHost` | 挂载于各 `Window.body` 末尾 | 每窗按 `DrawPassId` 自动去重单菜单层 + 单提示层 + 锚定浮层栈与卸载看门狗，弹层超长裁剪滚动与无障碍 `ListBox`/`Option`/`Menu`/`MenuItem`/`Tooltip` 暴露 | `tooltip_flips_at_edges_*`、`tall_select_menu_clips_and_scrolls_*`、`dialog_traps_focus_*`、`popover_four_corners_*`、`context_menu_submenu_*` | `foundation.py`、`forms.py`、`advanced_forms.py`、`overlays.py`、`advanced_overlays.py`、`feedback.py`、`create_project.py`、`dock_controls.py`、`settings.py` |
-| **端到端 Block** | **Create Project** (`forms` + `overlays` + `feedback`) | `CreateProjectPage`（门户 `#create-project`）+ `examples/create_project.rs` | `blocks/create-project` | 串联全部 26 个 v0.1 + v0.2 组件（本地模拟目录与配额服务）：`KitContextMenu` 恢复默认、`KitPopover` 配额说明、`KitBadge` 方案胶囊、`KitComboBox` 乱序 `B<A` + 同名 `"Lee"` 稳定 ID `u9` + 空结果/错误重试 + 临时移除选项首错精确定位、`KitForm` 无效数字零请求与单次在途防重入锁、`KitProgress` 等待 → 失败 `KitAlert` 保草稿 → 重试成功单条 `KitToast` 与 `Committed#1`、重开模态框五种非保存退出（含开启态 `F3` 亮暗重载保草稿）与显式保存 `Committed#2`（`Echoes: 0`，摘要/日志/语义/截图零密钥明文泄露） | `portal_catalog_has_unique_pages_*` + 五组特性开关矩阵单测 | `create_project.py`（`2×` 与 `1.25×` 明暗双主题 + Web `#create-project` 与 `/settings.html` 浏览器实测） |
+| **端到端 Block** | **Data Workbench** (`forms` + `overlays` + `feedback` + `workbench` + `data` + `dock`) | `DataWorkbenchPage`（门户 `#data-workbench`）+ `examples/workbench.rs` | `blocks/data-workbench` | 串联 v0.3 全量 14 组件与常驻/v0.2 组件（双真实系统窗口 `main_window` + `aux_window`）：`KitTreeView` 树叶点选打开两个同名 `"query.sql"` `KitTabs`（`leaf_east` / `leaf_eu`）→ `10,000 × 12` `KitDataGrid` 编辑 `R42/C3`、列宽调整与明暗切换全程跟随稳定 `(TabId, RowId)`；同一 `cmd.export_row` 跨 `KitToolbar`、`KitContextMenu`、`KitCommandPalette` 与 `⌘E` 快捷键四次触发输出完全一致的 `(command_id, target_id, window_id)` 且禁用后四入口零触发；`KitShortcutRecorder` 冲突取消保留原绑定；`KitDockLayout` 保存重开与卸载 `profiler_plugin` 降级恢复保底显示核心 `editor` 且重置仅改当前窗口；`10,000` 项虚拟化 `KitComboBox` 仅挂载 `<= 16` 行且 `--features forms` 独开零 `data` 依赖；双窗同时打开弹层菜单时 `sweep_lock` 与 `Escape` 严格按窗口隔离 | `combobox_virtual_window_bounds_10k_options_and_preserves_short_lists`、`b6_long_combobox_10k_virtual_window_mounts_bounded_rows_under_forms_only`、`b6_multi_window_menu_sweep_lock_and_escape_isolation` | `workbench.py`（双系统窗口 `2×` 与 `1.25×` 明暗双主题 + Web `#data-workbench` 浏览器实测） |
 
 ---
 
-## 4. 已知限制与后续演进边界（面向 v0.2+）
+## 4. v0.3 B6 万行列表与 `10,000 × 12` 数据网格五轮 Release 性能报告
+
+- **实测环境与复现命令**：
+  - 系统与硬件：`macOS 27.0.1 (Build 26A434)` · `Apple M1 Max` · Metal 渲染后端 · 窗口逻辑尺寸 `1180×780`（`main_window`）+ `620×420`（`aux_window`）· `2.0×` Retina DPR · 60Hz CVDisplayLink 真实时钟（`std::time::Instant`）
+  - 字体与工具链：`Geist 400/500/600` + `LXGWWenKai` CJK 回退 · `rustc 1.101.0 (4fe83d837)` `--release` · Makepad `15cf31c3a0f67f762acf7c382b8322554b6415d3` · 确定性种子 `0..10_000`
+  - 复现命令：`KIT_BENCH_10K=1 MAKEPAD_HIDE_WINDOWS=1 MAKEPAD_MUTE=1 /usr/bin/time -l target/release/examples/workbench`（先执行 20 帧预热，随后对 `10,000` 行变高 `KitVirtualList`（含中途 `audit-4200` 迟到变高 `132px`）与 `10,000 × 12` `KitDataGrid`（含离屏固定编辑 `R42/C3`、中途整表 `C1` 排序与多语言长文本单元格）各执行 **5 轮 × 60 帧** `0 -> 310,000/335,000px -> 0` 全程往返滚动）。
+- **五轮原始分布（CPU+Metal 布局绘制耗时 `DrawPass` 与 VSync 帧间隔 `Frame`）**：
+
+| 工作负载与轮次 | 帧数 | `DrawPass` P50 | `DrawPass` P95（目标 `≤ 16.7ms`） | `DrawPass` P99 | `DrawPass` 最坏帧 | VSync `Frame` P50 | 峰值挂载行数 |
+|---|---|---|---|---|---|---|---|
+| `VirtualList_10k` Round 1 | 60 | `0.714 ms` | **`1.192 ms`** | `3.200 ms` | `3.229 ms` | `16.589 ms` | `13 / 10,000` |
+| `VirtualList_10k` Round 2 | 60 | `0.753 ms` | **`3.185 ms`** | `4.692 ms` | `6.402 ms` | `16.594 ms` | `13 / 10,000` |
+| `VirtualList_10k` Round 3 | 60 | `0.755 ms` | **`3.272 ms`** | `6.162 ms` | `9.164 ms` | `16.667 ms` | `13 / 10,000` |
+| `VirtualList_10k` Round 4 | 60 | `0.567 ms` | **`1.199 ms`** | `1.297 ms` | `1.321 ms` | `16.684 ms` | `13 / 10,000` |
+| `VirtualList_10k` Round 5 | 60 | `1.190 ms` | **`3.710 ms`** | `5.643 ms` | `6.503 ms` | `16.785 ms` | `13 / 10,000` |
+| `DataGrid_10kx12` Round 1 | 60 | `2.573 ms` | **`5.692 ms`** | `7.077 ms` | `15.454 ms`（首轮万行重排帧） | `16.866 ms` | `13 / 10,000` |
+| `DataGrid_10kx12` Round 2 | 60 | `1.467 ms` | **`8.340 ms`** | `13.324 ms` | `13.391 ms` | `16.806 ms` | `13 / 10,000` |
+| `DataGrid_10kx12` Round 3 | 60 | `1.565 ms` | **`2.667 ms`** | `4.405 ms` | `5.395 ms` | `16.664 ms` | `13 / 10,000` |
+| `DataGrid_10kx12` Round 4 | 60 | `1.383 ms` | **`2.947 ms`** | `4.038 ms` | `4.764 ms` | `16.555 ms` | `13 / 10,000` |
+| `DataGrid_10kx12` Round 5 | 60 | `1.515 ms` | **`3.133 ms`** | `4.054 ms` | `5.059 ms` | `16.687 ms` | `13 / 10,000` |
+
+- **峰值内存与 Web 产物体积**：双 Metal 窗口 + `10,000 × 12` 数据网格 + `10,000` 行变高虚拟列表 + `10,000` 项 `ComboBox` 全程峰值 RSS `179,060,736` bytes（`170.77 MiB`），全部 10 轮 `DrawPass` P95（`1.192..8.340 ms`）及最坏单帧（`15.454 ms`）均严格满足 `≤ 16.7 ms` 60Hz 预算；单线程 Release Wasm `makepad-kit-web` 为 `9,718,730` bytes、`makepad-kit-settings` 为 `9,718,739` bytes。
+- **B6 集成实测捕获并修复的 3 项真实跨组件/多窗缺陷**：
+  1. `KitDockLayout` 首帧绘制前 `WidgetNode::children` 仅暴露已绘制 `mounted_panel_widgets`，导致 `Event::Startup` 阶段通过 `ids!(...)` 初始化插槽内 `KitVirtualList` 落空 → 改为无条件暴露非空 `panel_0`..`panel_5` 与 `dynamic_panels` 并在 `draw_walk` 按活动页签精确控制 `visible`。
+  2. `KitContextMenu` 默认 `width: Fit` 包裹 `width: Fill` 的 `KitDataGrid` 时导致网格水平坍缩为 `0px` → 经 `read_file` 截图目检当场发现，补齐外层 `width: Fill` 并在 `workbench.py` 增加像素墨迹与最小尺寸硬断言。
+  3. 上游 Makepad 全局 `cx.sweep_lock` 栈跨系统窗口阻塞指针命中，且 `Root` 将无 `window_id` 的 `Event::KeyDown(Escape)` 广播至未聚焦兄弟窗口 → 在 `navigation.rs` `on_event` 按目标窗口 `DrawPassId` 隔离外窗 `sweep_lock`、追踪当前聚焦窗口 `DrawPassId` 并在 `KitHost` 过滤非聚焦窗口键盘事件（由 `b6_multi_window_menu_sweep_lock_and_escape_isolation` 与 `workbench.py` 双锁定）。
+
+---
+
+## 5. 已知限制与后续演进边界（面向 v0.4+）
 
 1. **Button 零容差模式（`--strict`）与非 Button 像素参考图**：
    - `tests/visual/compare.py` 默认回归门禁（`>= 99%` 严格一致、`MAE <= 0.1/255`）持续通过；`--strict` 零容差模式仍如实报告 M0 既有的 `409` / `623` 个边缘单色阶为主残差（源自 CoreText / Slug 亚像素光栅化与 translucent outline 四采样内裁剪差异）。
    - `K-001`..`K-003` 与 `K-005`..`K-012` 通过 `shadcn/ui Base` 计算样式令牌、几何尺寸断言、无障碍语义树与多倍率实测截图目检把关，暂未单列浏览器逐像素 PNG 对比套件。
-2. **下拉弹层虚拟化**：
-   - `KitHost` 已支持超视口下拉列表（`KitSelect` / `KitComboBox`）的高度夹紧、可视圆角滚动条滑块、`Event::Scroll` 滚轮滚动与键盘上下键/`Home`/`End` 自动滚入可视区；万项级虚拟列表适配将在 `v0.3 B3/B6`（`K-034 VirtualList`）以可选适配接入，防止 `forms` 独开时引入大表格依赖。
+2. **下拉弹层虚拟化（已在 B6 落地）**：
+   - `KitHost` + `ComboBoxVirtualWindow` 已为长列表 `KitComboBox`（`> 32` 项，如 `10,000` 项）启用 `O(1)` 可视区 + `overscan` 虚拟行裁剪（实测 `10,000` 项仅挂载与暴露 `12..16 <= 20` 个 `Role::Option` 节点，支持 `Home`/`End` `O(1)` 首尾跳转），且 `--no-default-features --features forms` 独开零 `data` 依赖。
 3. **跨平台与辅助技术实机签收**：
    - Linux（X11/Wayland）、Windows（Win32/D3D11）图形会话自动化，Safari / Firefox / 移动端浏览器触控软键盘，以及 macOS/Windows 系统输入法候选窗、VoiceOver/NVDA 读屏实机走查保持 `待验证` 状态，待具备对应宿主机环境时按第 2 节命令逐项补齐实测记录。

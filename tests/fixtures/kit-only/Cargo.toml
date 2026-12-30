@@ -17,6 +17,10 @@ data = ["makepad-kit/data"]
 dock = ["makepad-kit/dock"]
 
 [[example]]
+name = "workbench"
+required-features = ["forms", "overlays", "feedback", "workbench", "data", "dock"]
+
+[[example]]
 name = "dock_controls"
 required-features = ["dock"]
 

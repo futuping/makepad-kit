@@ -491,6 +491,34 @@ impl KitContextMenu {
         CapturedOpener::from_parts(area, weak, cx.has_key_focus_from_user(area))
     }
 
+    fn effective_trigger_area(&self) -> Area {
+        let own = self.view.area();
+        if !own.is_empty() {
+            return own;
+        }
+        fn first_non_empty(w: &WidgetRef) -> Option<Area> {
+            let _ = w.try_widget_uid()?;
+            let a = w.area();
+            if !a.is_empty() {
+                return Some(a);
+            }
+            let mut hit = None;
+            w.children(&mut |_, ch| {
+                if hit.is_none() {
+                    hit = first_non_empty(&ch);
+                }
+            });
+            hit
+        }
+        let mut found = None;
+        self.view.children(&mut |_, ch| {
+            if found.is_none() {
+                found = first_non_empty(&ch);
+            }
+        });
+        found.unwrap_or(own)
+    }
+
     pub(crate) fn open_anchored_with_opener(
         &mut self,
         cx: &mut Cx,
@@ -506,7 +534,7 @@ impl KitContextMenu {
         if entries.is_empty() {
             return;
         }
-        let trigger_area = self.view.area();
+        let trigger_area = self.effective_trigger_area();
         let anchor_rect = match point {
             Some(pt) => Rect {
                 pos: pt,
@@ -710,7 +738,7 @@ impl Widget for KitContextMenu {
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
         let step = self.view.draw_walk(cx, scope, walk);
-        let area = self.view.area();
+        let area = self.effective_trigger_area();
         if self.enabled && !area.is_empty() {
             let alive = self
                 .alive_token

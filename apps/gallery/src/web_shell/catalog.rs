@@ -16,6 +16,15 @@ pub enum PageId {
     WorkspaceSettings,
     #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
     CreateProject,
+    #[cfg(all(
+        feature = "forms",
+        feature = "overlays",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "data",
+        feature = "dock"
+    ))]
+    DataWorkbench,
     #[cfg(feature = "feedback")]
     Alert,
     #[cfg(feature = "feedback")]
@@ -109,6 +118,15 @@ impl PageId {
         Self::WorkspaceSettings,
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         Self::CreateProject,
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock"
+        ))]
+        Self::DataWorkbench,
         #[cfg(feature = "feedback")]
         Self::Alert,
         #[cfg(feature = "feedback")]
@@ -208,6 +226,15 @@ impl PageId {
             "settings" | "blocks" => Some(Self::WorkspaceSettings),
             #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
             "createproject" | "new-project" | "project" => Some(Self::CreateProject),
+            #[cfg(all(
+                feature = "forms",
+                feature = "overlays",
+                feature = "feedback",
+                feature = "workbench",
+                feature = "data",
+                feature = "dock"
+            ))]
+            "dataworkbench" | "workbench" | "sql-workbench" => Some(Self::DataWorkbench),
             "check-box" | "kitcheckbox" => Some(Self::Checkbox),
             #[cfg(feature = "forms")]
             "combo-box" | "kitcombobox" => Some(Self::Combobox),
@@ -488,6 +515,44 @@ if let Some(ticket) = form.submitted(actions) {
 }
 // Never log or display password plaintext — use redacted summaries only:
 let secret_summary = password_input.redacted_summary();"#,
+    },
+    #[cfg(all(
+        feature = "forms",
+        feature = "overlays",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "data",
+        feature = "dock"
+    ))]
+    PageMeta {
+        id: PageId::DataWorkbench,
+        slug: "data-workbench",
+        default_case_id: "blocks/data-workbench",
+        feature: Some("forms, overlays, feedback, workbench, data, dock"),
+        section: TopSection::Blocks,
+        sidebar_id: ids!(nav_data_workbench),
+        container_id: ids!(page_data_workbench),
+        title: "Data Workbench",
+        lead: "End-to-end v0.3 Data Workbench block composing `KitTreeView`, duplicate-named `KitTabs`, a `10,000 × 12` editable `KitDataGrid`, unified `CommandId` execution across `KitToolbar` / `KitContextMenu` / `KitCommandPalette` / hotkeys, `KitShortcutRecorder`, `10,000`-option virtualized `KitComboBox`, and `KitDockLayout` recovery.",
+        toc: [
+            ("Workbench Surface", 0.0),
+            ("Unified Command Bus", 380.0),
+            ("Detail & Hotkey Conflict", 680.0),
+            ("Dock Persistence & Recovery", 960.0),
+            ("10k Virtualization Pool", 1220.0),
+        ],
+        keywords: "blocks data workbench v0.3 treeview tabs datagrid 10000 toolbar context-menu command-palette shortcut-recorder dock-layout virtual-list combobox",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["forms", "overlays", "feedback", "workbench", "data", "dock"] }
+dw_toolbar := KitToolbar{ window_id: "main-win" target_id: "R42" }
+dw_tree := KitTreeView{ width: 180 height: 320 }
+dw_tabs := KitTabs{ width: Fill }
+dw_grid := KitDataGrid{ width: Fill height: 260 }
+dw_dock := KitDockLayout{ width: Fill height: 220 window_id: "main-win" }"#,
+        usage_code: r#"// Toolbar, ContextMenu, CommandPalette, and hotkeys all emit the exact same
+// `CommandInvoke { command_id, target_id, window_id }` and halt when disabled:
+if let Some(inv) = registry.resolve_shortcut(&shortcut, "main-win", false, false) {
+    // Same `(inv.command_id, inv.target_id, inv.window_id)` across all 4 entry points!
+}"#,
     },
     #[cfg(feature = "feedback")]
     PageMeta {
