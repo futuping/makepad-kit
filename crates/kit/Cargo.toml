@@ -19,6 +19,7 @@ inspector = ["forms", "workbench"]
 rich-text = []
 adaptive = []
 pickers = []
+dropzone = []
 
 [dependencies]
 makepad-widgets.workspace = true

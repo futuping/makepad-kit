@@ -20,6 +20,11 @@ inspector = ["makepad-kit/inspector"]
 rich-text = ["makepad-kit/rich-text"]
 adaptive = ["makepad-kit/adaptive"]
 pickers = ["makepad-kit/pickers"]
+dropzone = ["makepad-kit/dropzone"]
+
+[[example]]
+name = "content_input_controls"
+required-features = ["feedback", "dropzone"]
 
 [[example]]
 name = "picker_controls"

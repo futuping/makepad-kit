@@ -29,6 +29,8 @@ pub mod drawer;
 #[cfg(feature = "feedback")]
 pub mod empty_state;
 pub mod field;
+#[cfg(feature = "dropzone")]
+pub mod file_drop;
 #[cfg(feature = "forms")]
 pub mod form;
 #[cfg(feature = "graph")]
@@ -70,6 +72,8 @@ pub mod select;
 pub mod shortcut_recorder;
 #[cfg(feature = "workbench")]
 pub mod sidebar;
+#[cfg(feature = "feedback")]
+pub mod skeleton;
 #[cfg(feature = "forms")]
 pub mod slider;
 #[cfg(feature = "workbench")]

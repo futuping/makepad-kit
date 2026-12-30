@@ -65,6 +65,8 @@ pub enum PageId {
     #[cfg(feature = "feedback")]
     EmptyState,
     Field,
+    #[cfg(feature = "dropzone")]
+    FileDrop,
     #[cfg(feature = "forms")]
     Form,
     #[cfg(feature = "graph")]
@@ -98,6 +100,8 @@ pub enum PageId {
     ShortcutRecorder,
     #[cfg(feature = "workbench")]
     Sidebar,
+    #[cfg(feature = "feedback")]
+    Skeleton,
     #[cfg(feature = "forms")]
     Slider,
     #[cfg(feature = "workbench")]
@@ -204,6 +208,8 @@ impl PageId {
         #[cfg(feature = "feedback")]
         Self::EmptyState,
         Self::Field,
+        #[cfg(feature = "dropzone")]
+        Self::FileDrop,
         #[cfg(feature = "forms")]
         Self::Form,
         #[cfg(feature = "graph")]
@@ -237,6 +243,8 @@ impl PageId {
         Self::ShortcutRecorder,
         #[cfg(feature = "workbench")]
         Self::Sidebar,
+        #[cfg(feature = "feedback")]
+        Self::Skeleton,
         #[cfg(feature = "forms")]
         Self::Slider,
         #[cfg(feature = "workbench")]
@@ -351,6 +359,10 @@ impl PageId {
             "kitprogress" | "progress-bar" => Some(Self::Progress),
             #[cfg(feature = "feedback")]
             "kittoast" | "toaster" | "sonner" => Some(Self::Toast),
+            #[cfg(feature = "feedback")]
+            "kitskeleton" | "shimmer" | "placeholder" => Some(Self::Skeleton),
+            #[cfg(feature = "dropzone")]
+            "filedrop" | "kitfiledrop" | "dropzone" | "upload" => Some(Self::FileDrop),
             #[cfg(feature = "workbench")]
             "commandpalette" | "kitcommandpalette" | "command" | "cmdk" => {
                 Some(Self::CommandPalette)
@@ -1324,6 +1336,42 @@ if let Some(val) = field.changed(actions) {
     let _ = field.input().sync_external_text(cx, &normalized);
 }"#,
     },
+    #[cfg(feature = "dropzone")]
+    PageMeta {
+        id: PageId::FileDrop,
+        slug: "file-drop",
+        default_case_id: "file-drop/default",
+        feature: Some("dropzone"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_file_drop),
+        container_id: ids!(page_file_drop),
+        title: "File Drop",
+        lead: "Unified drag-and-drop and keyboard file intake zone (`features = [\"dropzone\"]`) sharing one `FileIntakeIntent` pipeline with per-file host validation, nested drop single-consume, non-destructive picker cancel, and 100% keyboard fallback.",
+        toc: [
+            ("Overview", 0.0),
+            ("Shared Intake & Per-File Reject", 440.0),
+            ("Nested Zones & Keyboard Fallback", 760.0),
+            ("Installation", 1060.0),
+            ("Usage", 1340.0),
+        ],
+        keywords: "file drop file-drop dropzone upload drag picker reject nested keyboard dropzone",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["dropzone"] }
+use mod.kit.*
+
+upload := KitFileDrop{
+    zone_id: "dataset-drop"
+    title: "Drop files here, or use Choose files"
+    button_text: "Choose files..."
+}"#,
+        usage_code: r#"let upload = self.ui.kit_file_drop(cx, ids!(upload));
+if upload.picker_requested(actions) {
+    // Open system file dialog or pass FileDescriptor batch via `upload.receive_intake(...)`
+}
+if let Some((source, report)) = upload.intake_processed(actions) {
+    // Identical `report.accepted` & `report.rejected` across drag-drop and button picker
+    let _ = (source, report);
+}"#,
+    },
     #[cfg(feature = "forms")]
     PageMeta {
         id: PageId::Form,
@@ -1904,6 +1952,41 @@ sb.set_collapsed(cx, true); // 48px icon rail keeps selected_id + tooltips
 if let Some(id) = sb.selected(actions) {
     // Stable navigation item `id`
 }"#,
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Skeleton,
+        slug: "skeleton",
+        default_case_id: "skeleton/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_skeleton),
+        container_id: ids!(page_skeleton),
+        title: "Skeleton",
+        lead: "Geometry-preserving loading placeholder (`features = [\"feedback\"]`) that reserves exact target height (`0px` layout shift), suppresses short-request flashes, hides individual bars from screen readers (`States::BUSY` on parent), and halts `NextFrame` redraws on `reduced_motion` or completion.",
+        toc: [
+            ("Overview", 0.0),
+            ("Layout Stability & Anti-Flash", 420.0),
+            ("Reduced Motion & Busy Semantics", 720.0),
+            ("Installation", 1020.0),
+            ("Usage", 1300.0),
+        ],
+        keywords: "skeleton shimmer placeholder loading busy anti-flash layout-shift reduced-motion feedback",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["feedback"] }
+use mod.kit.*
+
+region := KitSkeletonRegion{
+    reserved_height: 108.0
+    anti_flash_delay_ms: 120
+    skeleton_slot +: {
+        KitSkeletonCircle{}
+        KitSkeletonText{ width: 240.0 }
+    }
+}"#,
+        usage_code: r#"let region = self.ui.kit_skeleton_region(cx, ids!(region));
+let epoch = region.begin_request(cx);
+// Fast completion (< 120ms) suppresses skeleton flash; slow load reserves exact 108px height:
+region.resolve_loaded(cx, epoch);"#,
     },
     #[cfg(feature = "forms")]
     PageMeta {

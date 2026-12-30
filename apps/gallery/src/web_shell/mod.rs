@@ -7,6 +7,7 @@ mod pages_a;
 mod pages_adaptive;
 mod pages_b;
 mod pages_blocks;
+mod pages_content_input;
 mod pages_data;
 mod pages_dock;
 mod pages_feedback;
@@ -192,6 +193,7 @@ script_mod! {
                             nav_drawer := SidebarItem{ text: "Drawer" }
                             nav_empty_state := SidebarItem{ text: "Empty State" }
                             nav_field := SidebarItem{ text: "Field" }
+                            nav_file_drop := SidebarItem{ text: "File Drop" }
                             nav_form := SidebarItem{ text: "Form" }
                             nav_graph_controls := SidebarItem{ text: "Graph Controls" }
                             nav_icon := SidebarItem{ text: "Icon" }
@@ -210,6 +212,7 @@ script_mod! {
                             nav_search_input := SidebarItem{ text: "Search Input" }
                             nav_shortcut_recorder := SidebarItem{ text: "Shortcut Recorder" }
                             nav_sidebar := SidebarItem{ text: "Sidebar" }
+                            nav_skeleton := SidebarItem{ text: "Skeleton" }
                             nav_slider := SidebarItem{ text: "Slider" }
                             nav_split_pane := SidebarItem{ text: "Split Pane" }
                             nav_textarea := SidebarItem{ text: "Textarea" }
@@ -322,6 +325,7 @@ script_mod! {
                             page_drawer := DrawerPage{ visible: false }
                             page_empty_state := EmptyStatePage{ visible: false }
                             page_field := FieldPage{ visible: false }
+                            page_file_drop := FileDropPage{ visible: false }
                             page_form := FormPage{ visible: false }
                             page_graph_controls := GraphControlsPage{ visible: false }
                             page_icon := IconPage{ visible: false }
@@ -340,6 +344,7 @@ script_mod! {
                             page_search_input := SearchInputPage{ visible: false }
                             page_shortcut_recorder := ShortcutRecorderPage{ visible: false }
                             page_sidebar := SidebarPage{ visible: false }
+                            page_skeleton := SkeletonPage{ visible: false }
                             page_slider := SliderPage{ visible: false }
                             page_split_pane := SplitPanePage{ visible: false }
                             page_textarea := TextareaPage{ visible: false }
@@ -719,6 +724,7 @@ pub struct PortalState {
     adaptive_pages: pages_adaptive::AdaptivePagesState,
     #[cfg(feature = "pickers")]
     pickers_pages: pages_pickers::PickersPagesState,
+    content_input_pages: pages_content_input::ContentInputPagesState,
     inspector_pages: pages_inspector::InspectorPagesState,
 
     // Embedded Workspace Settings Block state
@@ -753,6 +759,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_graph::script_mod(vm);
     pages_adaptive::script_mod(vm);
     pages_pickers::script_mod(vm);
+    pages_content_input::script_mod(vm);
     pages_inspector::register_scripts(vm);
     self::script_mod(vm);
 }
@@ -845,6 +852,7 @@ impl PortalState {
         self.adaptive_pages.init(cx, ui);
         #[cfg(feature = "pickers")]
         self.pickers_pages.init(cx, ui);
+        self.content_input_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -952,11 +960,18 @@ impl PortalState {
                 (ids!(nav_badge), ids!(page_badge)),
                 (ids!(nav_empty_state), ids!(page_empty_state)),
                 (ids!(nav_progress), ids!(page_progress)),
+                (ids!(nav_skeleton), ids!(page_skeleton)),
                 (ids!(nav_toast), ids!(page_toast)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
             }
+        }
+        #[cfg(not(feature = "dropzone"))]
+        {
+            ui.web_nav_button(cx, ids!(nav_file_drop))
+                .set_visible(cx, false);
+            ui.view(cx, ids!(page_file_drop)).set_visible(cx, false);
         }
         #[cfg(not(feature = "workbench"))]
         {
@@ -1903,6 +1918,10 @@ impl PortalState {
         }
         #[cfg(feature = "pickers")]
         if let Some(note) = self.pickers_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        if let Some(note) = self.content_input_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3776,6 +3795,18 @@ mod tests {
             assert_eq!(PageId::from_slug("tag-input"), Some(PageId::TagInput));
             assert_eq!(PageId::TagInput.meta().default_case_id, "tag-input/default");
         }
+        #[cfg(feature = "feedback")]
+        {
+            assert_eq!(PageId::from_slug("skeleton"), Some(PageId::Skeleton));
+            assert_eq!(PageId::Skeleton.meta().default_case_id, "skeleton/default");
+            assert_eq!(PageId::Skeleton.meta().feature, Some("feedback"));
+        }
+        #[cfg(feature = "dropzone")]
+        {
+            assert_eq!(PageId::from_slug("file-drop"), Some(PageId::FileDrop));
+            assert_eq!(PageId::FileDrop.meta().default_case_id, "file-drop/default");
+            assert_eq!(PageId::FileDrop.meta().feature, Some("dropzone"));
+        }
         #[cfg(all(
             feature = "forms",
             feature = "overlays",
@@ -3787,9 +3818,10 @@ mod tests {
             feature = "inspector",
             feature = "rich-text",
             feature = "adaptive",
-            feature = "pickers"
+            feature = "pickers",
+            feature = "dropzone"
         ))]
-        assert_eq!(PageId::component_count(), 54);
+        assert_eq!(PageId::component_count(), 56);
 
         // Guard against duplicate top-level `id := Widget{...}` bindings across live page modules:
         let mut seen = std::collections::BTreeMap::<String, String>::new();

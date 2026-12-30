@@ -211,8 +211,25 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                     || item
                         .borrow::<crate::components::toast::KitToast>()
                         .is_some()
+                    || item
+                        .borrow::<crate::components::skeleton::KitSkeleton>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::skeleton::KitSkeletonRegion>()
+                        .is_some()
             }
             #[cfg(not(feature = "feedback"))]
+            {
+                false
+            }
+        }
+        || {
+            #[cfg(feature = "dropzone")]
+            {
+                item.borrow::<crate::components::file_drop::KitFileDrop>()
+                    .is_some()
+            }
+            #[cfg(not(feature = "dropzone"))]
             {
                 false
             }

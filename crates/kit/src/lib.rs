@@ -65,6 +65,13 @@ pub mod prelude {
         KitDockLayoutRef, KitDockLayoutWidgetExt, KitDockLayoutWidgetRefExt, CURRENT_DOCK_SCHEMA,
         MAX_DOCK_DEPTH, MAX_DOCK_RATIO, MIN_DOCK_RATIO,
     };
+    #[cfg(feature = "dropzone")]
+    pub use crate::components::file_drop::{
+        DropEventClaimToken, FileBatchIntakeReport, FileDescriptor, FileDropState,
+        FileIntakeIntent, FileIntakePolicy, FileIntakeSource, FileRejectReason, KitFileDrop,
+        KitFileDropAction, KitFileDropRef, KitFileDropWidgetExt, KitFileDropWidgetRefExt,
+        RejectedFileEntry,
+    };
     #[cfg(feature = "rich-text")]
     pub use crate::components::markdown_view::{
         classify_markdown_url, plain_text_of_spans, sample_c3_markdown_primary,
@@ -90,6 +97,12 @@ pub mod prelude {
         progress::{
             KitProgress, KitProgressRef, KitProgressWidgetExt, KitProgressWidgetRefExt,
             ProgressMetrics, ProgressSpec, ProgressState,
+        },
+        skeleton::{
+            AsyncContentPhase, KitSkeleton, KitSkeletonRef, KitSkeletonRegion,
+            KitSkeletonRegionRef, KitSkeletonRegionWidgetExt, KitSkeletonRegionWidgetRefExt,
+            KitSkeletonWidgetExt, KitSkeletonWidgetRefExt, SkeletonBarState, SkeletonMetrics,
+            SkeletonRegionController, SkeletonShape,
         },
         toast::{
             KitToast, KitToastAction, KitToastCard, KitToastCardRef, KitToastCardWidgetExt,
@@ -392,6 +405,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::alert::script_mod(vm);
         components::toast::script_mod(vm);
         components::empty_state::script_mod(vm);
+        components::skeleton::script_mod(vm);
+    }
+    #[cfg(feature = "dropzone")]
+    {
+        components::file_drop::script_mod(vm);
     }
     #[cfg(feature = "workbench")]
     {
@@ -8488,5 +8506,238 @@ mod tests {
         assert_eq!(tp.committed(), Some(LocalTime::MIDNIGHT));
         assert_eq!(cp.committed(), orig_col);
         assert_eq!(ti.tags().len(), 4);
+    }
+
+    #[cfg(all(feature = "feedback", feature = "dropzone"))]
+    fn build_d3_content_input_script(vm: &mut ScriptVm) -> ScriptValue {
+        register_kit(vm);
+        vm.eval(script! {
+            use mod.prelude.widgets.*
+            use mod.kit.*
+
+            View{
+                width: 720.0
+                height: 540.0
+                flow: Down
+                spacing: 12.0
+                clip_x: false
+                clip_y: false
+
+                region := KitSkeletonRegion{
+                    width: 400.0
+                    reserved_height: 116.0
+                    anti_flash_delay_ms: 120
+                    a11y_name: "Analytics card loading region"
+                    skeleton_slot +: {
+                        sk_avatar := KitSkeletonCircle{}
+                        sk_line_a := KitSkeletonText{ width: 280.0 }
+                        sk_line_b := KitSkeletonText{ width: 210.0 }
+                    }
+                    content_slot +: {
+                        loaded_lbl := KitLabel{ text: "Loaded analytics card" }
+                    }
+                }
+
+                outer_drop := KitFileDrop{
+                    width: 460.0
+                    zone_id: "outer-zone"
+                    title: "Outer workspace drop zone"
+                    drop_box +: {
+                        nested_slot +: {
+                            inner_drop := KitFileDrop{
+                                width: 380.0
+                                zone_id: "inner-zone"
+                                title: "Nested attachment drop zone"
+                            }
+                        }
+                    }
+                }
+
+                mirror_drop := KitFileDrop{
+                    width: 460.0
+                    zone_id: "mirror-zone"
+                    title: "Button picker parity drop zone"
+                }
+
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(all(feature = "feedback", feature = "dropzone"))]
+    #[test]
+    fn d3_skeleton_and_file_drop_enforce_zero_layout_shift_reduced_motion_halt_shared_intake_nested_once_and_cancel_keep(
+    ) {
+        let mut cx = fresh_test_cx();
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(720.0, 540.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_d3_content_input_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 1. K-055 Skeleton: fast load (<120ms) suppresses flash, slow load shows skeleton with
+        //    exact 0px layout shift across Pending -> ShowingSkeleton -> Loaded -> Empty -> Error,
+        //    individual bars have 0 Tab stops and HIDDEN a11y, and reduced_motion halts redraws!
+        let region = root.kit_skeleton_region(&cx, ids!(region));
+        let sk_line = root.kit_skeleton(&cx, ids!(region.skeleton_slot.sk_line_a));
+        let box_initial = root.widget(&cx, ids!(region)).area().rect(&cx).size;
+        assert!((box_initial.y - 116.0).abs() < 0.01);
+
+        let fast_ep = region.begin_request(&mut cx);
+        let _ = region.advance_time_ms(&mut cx, 60);
+        assert_eq!(region.phase(), AsyncContentPhase::PendingAntiFlash);
+        assert!(region.resolve_loaded(&mut cx, fast_ep));
+        assert_eq!(region.skeleton_flash_count(), 0);
+
+        let slow_ep = region.begin_request(&mut cx);
+        let _ = region.advance_time_ms(&mut cx, 150);
+        assert_eq!(region.phase(), AsyncContentPhase::ShowingSkeleton);
+        assert_eq!(region.skeleton_flash_count(), 1);
+        hw.draw(&mut cx, &mut root, 2.0);
+        let box_skel = root.widget(&cx, ids!(region)).area().rect(&cx).size;
+        assert!((box_skel.x - box_initial.x).abs() < 0.01);
+        assert!((box_skel.y - box_initial.y).abs() < 0.01);
+        assert!(sk_line.should_animate());
+
+        // Individual skeleton bars are decorative (`HIDDEN`) while parent owns `BUSY`:
+        let reg_a11y = inspect_node::<KitSkeletonRegion>(&cx, &root.widget(&cx, ids!(region)));
+        assert!(reg_a11y.states.contains(a11y_tree::States::BUSY));
+        let bar_a11y = inspect_node::<KitSkeleton>(
+            &cx,
+            &root.widget(&cx, ids!(region.skeleton_slot.sk_line_a)),
+        );
+        assert!(bar_a11y.states.contains(a11y_tree::States::HIDDEN));
+
+        // Active non-reduced-motion schedules NextFrame and triggers redraw on tick:
+        let nf_set: std::collections::HashSet<NextFrame> = (0..64).map(NextFrame).collect();
+        cx.new_draw_event = DrawEvent::default();
+        root.handle_event(
+            &mut cx,
+            &Event::NextFrame(NextFrameEvent {
+                frame: 1,
+                time: 0.4,
+                set: nf_set.clone(),
+            }),
+            &mut Scope::empty(),
+        );
+        assert!(cx.new_draw_event.will_redraw());
+
+        // Reduced motion halts NextFrame scheduling (`will_redraw() == false`):
+        region.set_reduced_motion(&mut cx, true);
+        hw.draw(&mut cx, &mut root, 2.0);
+        cx.new_draw_event = DrawEvent::default();
+        root.handle_event(
+            &mut cx,
+            &Event::NextFrame(NextFrameEvent {
+                frame: 2,
+                time: 0.8,
+                set: nf_set.clone(),
+            }),
+            &mut Scope::empty(),
+        );
+        assert!(!sk_line.should_animate());
+        assert!(!cx.new_draw_event.will_redraw());
+
+        // Resolve to Loaded / Empty / Error: 0px layout shift and BUSY cleared!
+        region.set_reduced_motion(&mut cx, false);
+        assert!(region.resolve_empty(&mut cx, slow_ep));
+        hw.draw(&mut cx, &mut root, 2.0);
+        cx.new_draw_event = DrawEvent::default();
+        root.handle_event(
+            &mut cx,
+            &Event::NextFrame(NextFrameEvent {
+                frame: 3,
+                time: 1.2,
+                set: nf_set,
+            }),
+            &mut Scope::empty(),
+        );
+        assert_eq!(
+            root.widget(&cx, ids!(region)).area().rect(&cx).size,
+            box_initial
+        );
+        assert!(!cx.new_draw_event.will_redraw());
+        let reg_done = inspect_node::<KitSkeletonRegion>(&cx, &root.widget(&cx, ids!(region)));
+        assert!(!reg_done.states.contains(a11y_tree::States::BUSY));
+
+        // 2. K-056 FileDrop: identical intake across DragAndDrop vs KeyboardOrButtonPicker,
+        //    nested drop single-consume (inner claims, outer ignores), and picker cancel preserves accepted!
+        let inner = root.kit_file_drop(&cx, ids!(outer_drop.drop_box.nested_slot.inner_drop));
+        let outer = root.kit_file_drop(&cx, ids!(outer_drop));
+        let mirror = root.kit_file_drop(&cx, ids!(mirror_drop));
+
+        let mixed = vec![
+            FileDescriptor::new("f-ok-1", "events.csv", "text/csv", 240_000),
+            FileDescriptor::new(
+                "f-big",
+                "raw_dump.parquet",
+                "application/octet-stream",
+                25 * 1024 * 1024,
+            ),
+            FileDescriptor::new(
+                "f-bad-ext",
+                "installer.exe",
+                "application/x-msdownload",
+                4_096,
+            ),
+            FileDescriptor::new("f-ok-2", "schema.json", "application/json", 8_192),
+        ];
+
+        // Nested drop seq 77: inner claims, outer ignores duplicate!
+        let rep_inner = inner.receive_intake(
+            &mut cx,
+            FileIntakeSource::DragAndDrop,
+            mixed.clone(),
+            Some(77),
+        );
+        let rep_outer = outer.receive_intake(
+            &mut cx,
+            FileIntakeSource::DragAndDrop,
+            mixed.clone(),
+            Some(77),
+        );
+        assert!(!rep_inner.ignored_nested_duplicate);
+        assert!(rep_outer.ignored_nested_duplicate);
+        assert!(outer.accepted_files().is_empty());
+
+        // Button picker produces the exact same accepted & rejected report as drag-and-drop:
+        let rep_btn = mirror.receive_intake(
+            &mut cx,
+            FileIntakeSource::KeyboardOrButtonPicker,
+            mixed,
+            None,
+        );
+        assert_eq!(rep_inner.accepted, rep_btn.accepted);
+        assert_eq!(rep_inner.rejected, rep_btn.rejected);
+        assert_eq!(inner.accepted_files().len(), 2);
+        assert_eq!(inner.last_rejections().len(), 2);
+
+        // Cancelling the file picker preserves already-accepted files!
+        inner.cancel_file_picker(&mut cx);
+        assert_eq!(inner.picker_cancel_count(), 1);
+        assert_eq!(inner.accepted_files().len(), 2);
+
+        // Real Makepad `Event::Drop` over inner drop zone rect is also claimed strictly by `inner`!
+        hw.draw(&mut cx, &mut root, 2.0);
+        let inner_center = inner.zone_rect().pos + inner.zone_rect().size * 0.5;
+        let drop_ev = Event::Drop(DropEvent {
+            window_id: WindowId(0, 1),
+            modifiers: KeyModifiers::default(),
+            handled: std::sync::Arc::new(std::sync::Mutex::new(false)),
+            abs: inner_center,
+            items: std::sync::Arc::new(vec![DragItem::VirtualFile(
+                makepad_platform::file_dialogs::VirtualFile {
+                    name: "preview.png".to_owned(),
+                    mime: "image/png".to_owned(),
+                    bytes: std::sync::Arc::from(&b"png"[..]),
+                    size: 4_096,
+                },
+            )]),
+        });
+        root.handle_event(&mut cx, &drop_ev, &mut Scope::empty());
+        assert_eq!(inner.accepted_files().len(), 3);
+        assert_eq!(outer.accepted_files().len(), 0);
     }
 }
