@@ -2,6 +2,7 @@
 //! Hover, key focus, pointer capture and activation belong to Makepad.
 #![forbid(unsafe_code)]
 
+pub mod adaptive;
 pub mod data;
 pub mod data_grid;
 pub mod dock;
@@ -15,6 +16,7 @@ pub mod node_graph;
 pub mod overlays;
 pub mod workbench;
 pub mod workbench_nav;
+pub use adaptive::*;
 pub use data::*;
 pub use data_grid::*;
 pub use dock::*;

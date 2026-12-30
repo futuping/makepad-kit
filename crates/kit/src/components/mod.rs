@@ -20,6 +20,8 @@ pub mod dialog;
 pub mod divider;
 #[cfg(feature = "dock")]
 pub mod dock_layout;
+#[cfg(feature = "adaptive")]
+pub mod drawer;
 #[cfg(feature = "feedback")]
 pub mod empty_state;
 pub mod field;
@@ -39,6 +41,8 @@ pub mod label;
 pub mod markdown_view;
 #[cfg(feature = "graph")]
 pub mod mini_map;
+#[cfg(feature = "adaptive")]
+pub mod navigation_stack;
 #[cfg(feature = "graph")]
 pub mod node_graph;
 #[cfg(feature = "forms")]

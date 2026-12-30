@@ -291,6 +291,20 @@ pub mod prelude {
             VirtualListError, VirtualListMetrics, VirtualListState, VirtualRowSpec, VirtualWindow,
         },
     };
+    #[cfg(feature = "adaptive")]
+    pub use crate::components::{
+        drawer::{
+            DrawerCloseReason, DrawerMetrics, DrawerModeTransition, DrawerPresentationMode,
+            DrawerSide, DrawerState, DrawerSwipeEnd, DrawerSwipeUpdate, KitDrawer, KitDrawerAction,
+            KitDrawerRef, KitDrawerWidgetExt, KitDrawerWidgetRefExt, SafeAreaInsets,
+        },
+        navigation_stack::{
+            DeepLinkRecoveryReport, KitNavigationStack, KitNavigationStackAction,
+            KitNavigationStackRef, KitNavigationStackWidgetExt, KitNavigationStackWidgetRefExt,
+            NavBackOutcome, NavListItem, NavPageSnapshot, NavRouteEntry, NavigationStackState,
+            RestoredRouteView,
+        },
+    };
     #[cfg(feature = "inspector")]
     pub use crate::components::{
         inspector_panel::{
@@ -393,6 +407,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::graph_controls::script_mod(vm);
         components::node_graph::script_mod(vm);
         components::mini_map::script_mod(vm);
+    }
+    #[cfg(feature = "adaptive")]
+    {
+        components::drawer::script_mod(vm);
+        components::navigation_stack::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -8034,5 +8053,244 @@ mod tests {
         hw.draw(&mut cx, &mut root, 2.0);
         assert_eq!(md.doc_epoch(), 3);
         assert_eq!(md.last_copied_code(), None);
+    }
+
+    #[cfg(feature = "adaptive")]
+    #[test]
+    fn d1_drawer_and_navigation_stack_preserve_live_draft_single_scrim_lock_r812_restore_and_layered_escape(
+    ) {
+        let mut cx = Cx::new(Box::new(|_, _| {}));
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(1180.0, 760.0));
+        let mut root = cx.with_vm(|vm| {
+            register_kit(vm);
+            let value = vm.eval(script! {
+                use mod.prelude.widgets.*
+                use mod.kit.*
+
+                View{
+                    width: Fill
+                    height: Fill
+                    flow: Right
+                    spacing: 12.0
+                    clip_x: false
+                    clip_y: false
+
+                    main_col := View{
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 8.0
+                        clip_x: false
+                        clip_y: false
+
+                        open_drawer_btn := KitButtonOutline{ text: "Open Drawer" }
+                        nav_stack := KitNavigationStack{
+                            width: Fill
+                            height: 300.0
+                            page_0_key: "list"
+                            page_0_title: "Records"
+                            page_1_key: "detail"
+                            page_1_title: "Record Detail"
+                            page_2_key: "edit"
+                            page_2_title: "Edit Record"
+                            page_1 +: {
+                                detail_btn := KitButtonOutline{ text: "Edit R812" }
+                            }
+                            page_2 +: {
+                                edit_note := KitTextInput{
+                                    width: Fill
+                                    a11y_name: "Record edit note"
+                                    text: "Initial R812 note"
+                                }
+                            }
+                        }
+                    }
+
+                    drawer := KitDrawerBottom{
+                        title: "Inspector Drawer"
+                        description: "Live draft survives narrow Modal <-> wide Docked transitions."
+                        dock_breakpoint_px: 900.0
+                        viewport_width_override: 390.0
+                        confirm_text: "Save"
+                        cancel_text: "Cancel"
+                        sheet +: {
+                            body +: {
+                                draft_input := KitTextInput{
+                                    width: Fill
+                                    a11y_name: "Drawer live draft"
+                                    text: "草稿 Draft R812 Alpha"
+                                }
+                                spacer_a := View{ width: Fill height: 220.0 }
+                                spacer_b := View{ width: Fill height: 220.0 }
+                            }
+                        }
+                    }
+
+                    host := KitHost{}
+                }
+            });
+            WidgetRef::script_from_value(vm, value)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 1. Seed 1,000 records (`R0..R999`), scroll to `R812` -> push `Detail` -> push `Edit`:
+        let nav = root.kit_navigation_stack(&cx, ids!(nav_stack));
+        let items: Vec<NavListItem> = (0..1_000)
+            .map(|i| NavListItem::new(format!("R{i}"), format!("流式分片记录 Shard #{i}")))
+            .collect();
+        nav.set_list_items(&mut cx, items);
+        assert!(nav.scroll_to_and_select(&mut cx, "R812"));
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        let saved_r812_scroll = nav.list_scroll_y();
+        assert!(saved_r812_scroll > 25_000.0);
+
+        assert!(nav
+            .push(
+                &mut cx,
+                NavRouteEntry::new("detail", "Detail R812").with_param("id", "R812")
+            )
+            .is_some());
+        assert!(nav
+            .push(
+                &mut cx,
+                NavRouteEntry::new("edit", "Edit R812").with_param("id", "R812")
+            )
+            .is_some());
+        assert_eq!(nav.depth(), 3);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 2. Open `KitDrawerBottom` from `open_drawer_btn` on narrow viewport (`390px` -> `Modal`):
+        let open_btn_area = root.button(&cx, ids!(open_drawer_btn)).area();
+        cx.set_key_focus(open_btn_area);
+        settle_focus(&mut cx, &root);
+
+        let drawer = root.kit_drawer(&cx, ids!(drawer));
+        drawer.open(&mut cx);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(drawer.is_open());
+        assert_eq!(drawer.mode(), DrawerPresentationMode::Modal);
+        assert!(drawer.holds_scrim_lock());
+        assert!(cx.sweep_lock_area().is_some());
+
+        // Focus `draft_input`, edit live text, set non-collapsed selection `(3, 8)`, and scroll `body` to `96.0`:
+        let draft_inp = root.kit_text_input(&cx, ids!(draft_input));
+        draft_inp.focus(&mut cx);
+        settle_focus(&mut cx, &root);
+        if let Some(mut inp) = root
+            .widget(&cx, ids!(draft_input))
+            .borrow_mut::<KitTextInput>()
+        {
+            inp.set_text(&mut cx, "草稿 Draft R812 Beta");
+            inp.inner.set_selection(
+                &mut cx,
+                Selection {
+                    anchor: Cursor {
+                        index: 3,
+                        prefer_next_row: false,
+                    },
+                    cursor: Cursor {
+                        index: 8,
+                        prefer_next_row: false,
+                    },
+                },
+            );
+        }
+        drawer.set_body_scroll_y(&mut cx, 96.0);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 3. Resize across breakpoint (`390px -> 1280px` Docked -> `390px` Modal):
+        //    Live text, selection `(3, 8)`, and scroll (`96.0`) MUST survive; scrim lock drops to 0 in Docked
+        //    and returns to strictly 1 in Modal!
+        drawer.set_viewport_width_override(&mut cx, 1280.0);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(drawer.mode(), DrawerPresentationMode::Docked);
+        assert!(!drawer.holds_scrim_lock());
+        assert!(cx.sweep_lock_area().is_none());
+        assert_eq!(draft_inp.text(), "草稿 Draft R812 Beta");
+
+        drawer.set_viewport_width_override(&mut cx, 390.0);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(drawer.mode(), DrawerPresentationMode::Modal);
+        assert!(drawer.holds_scrim_lock());
+        assert!(cx.sweep_lock_area().is_some());
+        assert_eq!(draft_inp.text(), "草稿 Draft R812 Beta");
+        let sel_pair = root
+            .widget(&cx, ids!(draft_input))
+            .borrow::<KitTextInput>()
+            .map(|i| {
+                let s = i.inner.selection();
+                (s.anchor.index, s.cursor.index)
+            });
+        assert_eq!(sel_pair, Some((3, 8)));
+        assert!((drawer.body_scroll_pos(&mut cx).y - 96.0).abs() < 1.0);
+
+        // 4. Layered Escape unwinding:
+        //    - First Escape closes the topmost modal `KitDrawer` (restoring `open_drawer_btn` focus)
+        //      and MUST NOT pop `KitNavigationStack` (`depth` stays 3)!
+        let esc1 = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::Escape,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 2.0,
+        });
+        let _ = cx.capture_actions(|cx| {
+            for hook in cx.event_hooks.clone() {
+                hook(cx, &esc1);
+            }
+            root.handle_event(cx, &esc1, &mut Scope::empty());
+        });
+        settle_focus(&mut cx, &root);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(!drawer.is_open());
+        assert!(cx.sweep_lock_area().is_none());
+        assert!(cx.has_key_focus(root.button(&cx, ids!(open_drawer_btn)).area()));
+        assert_eq!(nav.depth(), 3);
+
+        //    - Second Escape pops `edit -> detail` (`depth == 2`), AND a duplicate Escape in the same
+        //      `redraw_id` epoch is suppressed (zero double-pop!):
+        let _ = cx.capture_actions(|cx| {
+            for hook in cx.event_hooks.clone() {
+                hook(cx, &esc1);
+            }
+            root.handle_event(cx, &esc1, &mut Scope::empty());
+            root.handle_event(cx, &esc1, &mut Scope::empty());
+        });
+        assert_eq!(nav.depth(), 2);
+        assert_eq!(nav.active_route_key(), "detail");
+
+        //    - Third Escape (next frame) pops `detail -> list` (`depth == 1`) and restores exact `R812`!
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        let _ = cx.capture_actions(|cx| {
+            for hook in cx.event_hooks.clone() {
+                hook(cx, &esc1);
+            }
+            root.handle_event(cx, &esc1, &mut Scope::empty());
+        });
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(nav.depth(), 1);
+        assert_eq!(nav.selected_list_id().as_deref(), Some("R812"));
+        assert!((nav.list_scroll_y() - saved_r812_scroll).abs() < 1.0);
+
+        // 5. Delete `R812` while inside `Detail`, then pop -> neighbor fallback selects `R813`!
+        let _ = nav.push(
+            &mut cx,
+            NavRouteEntry::new("detail", "Detail R812").with_param("id", "R812"),
+        );
+        assert!(nav.delete_list_item(&mut cx, "R812"));
+        cx.redraw_id += 1;
+        let _ = nav.pop(&mut cx);
+        assert_eq!(nav.selected_list_id().as_deref(), Some("R813"));
+        assert!(nav.last_used_deleted_fallback());
     }
 }

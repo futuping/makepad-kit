@@ -17,6 +17,7 @@ dock = ["workbench"]
 graph = []
 inspector = ["forms", "workbench"]
 rich-text = []
+adaptive = []
 
 [dependencies]
 makepad-widgets.workspace = true

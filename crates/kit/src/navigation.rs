@@ -68,7 +68,7 @@ pub(crate) fn register_text_editor_area(cx: &mut Cx, area: Area) {
     cx.get_global::<TabFilter>().text_editor_areas.insert(area);
 }
 
-#[cfg(any(feature = "workbench", feature = "graph"))]
+#[cfg(any(feature = "workbench", feature = "graph", feature = "adaptive"))]
 fn classify_widget_is_text_editor(w: &WidgetRef) -> bool {
     if w.try_widget_uid().is_none() {
         return false;
@@ -88,7 +88,7 @@ fn classify_widget_is_text_editor(w: &WidgetRef) -> bool {
 
 /// Checks whether keyboard focus currently sits inside a text-editing control (`TextInput`,
 /// `KitTextInput`, or `KitTextArea`) without borrowing any currently executing ancestor container.
-#[cfg(any(feature = "workbench", feature = "graph"))]
+#[cfg(any(feature = "workbench", feature = "graph", feature = "adaptive"))]
 pub(crate) fn is_text_editor_focused(cx: &Cx) -> bool {
     let focus = cx.key_focus();
     if focus.is_empty() {
@@ -590,7 +590,7 @@ fn on_event(cx: &mut Cx, event: &Event) {
             cx.get_global::<TabFilter>().keyboard_modality = false;
         }
         Event::KeyDown(key) => {
-            #[cfg(any(feature = "workbench", feature = "graph"))]
+            #[cfg(any(feature = "workbench", feature = "graph", feature = "adaptive"))]
             {
                 let focus = cx.key_focus();
                 if focus.is_empty() {

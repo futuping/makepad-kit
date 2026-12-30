@@ -56,6 +56,8 @@ pub enum PageId {
     Divider,
     #[cfg(feature = "dock")]
     DockLayout,
+    #[cfg(feature = "adaptive")]
+    Drawer,
     #[cfg(feature = "feedback")]
     EmptyState,
     Field,
@@ -74,6 +76,8 @@ pub enum PageId {
     MarkdownView,
     #[cfg(feature = "graph")]
     MiniMap,
+    #[cfg(feature = "adaptive")]
+    NavigationStack,
     #[cfg(feature = "graph")]
     NodeGraph,
     #[cfg(feature = "forms")]
@@ -183,6 +187,8 @@ impl PageId {
         Self::Divider,
         #[cfg(feature = "dock")]
         Self::DockLayout,
+        #[cfg(feature = "adaptive")]
+        Self::Drawer,
         #[cfg(feature = "feedback")]
         Self::EmptyState,
         Self::Field,
@@ -201,6 +207,8 @@ impl PageId {
         Self::MarkdownView,
         #[cfg(feature = "graph")]
         Self::MiniMap,
+        #[cfg(feature = "adaptive")]
+        Self::NavigationStack,
         #[cfg(feature = "graph")]
         Self::NodeGraph,
         #[cfg(feature = "forms")]
@@ -357,6 +365,12 @@ impl PageId {
             "virtuallist" | "kitvirtuallist" | "portallist" => Some(Self::VirtualList),
             #[cfg(feature = "dock")]
             "docklayout" | "kitdocklayout" | "dock" => Some(Self::DockLayout),
+            #[cfg(feature = "adaptive")]
+            "kitdrawer" | "sheet" | "slide-panel" => Some(Self::Drawer),
+            #[cfg(feature = "adaptive")]
+            "navigationstack" | "kitnavigationstack" | "nav-stack" | "stack-navigation" => {
+                Some(Self::NavigationStack)
+            }
             #[cfg(feature = "graph")]
             "canvasviewport" | "kitcanvasviewport" | "camera" | "viewport" => {
                 Some(Self::CanvasViewport)
@@ -1121,6 +1135,37 @@ if report.degraded {
     // Primary workspace stays visible; `report.unrecovered_raw_snapshot` preserved for host!
 }"#,
     },
+    #[cfg(feature = "adaptive")]
+    PageMeta {
+        id: PageId::Drawer,
+        slug: "drawer",
+        default_case_id: "drawer/default",
+        feature: Some("adaptive"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_drawer),
+        container_id: ids!(page_drawer),
+        title: "Drawer",
+        lead: "Adaptive side/bottom modal sheet & wide-screen docked panel (`features = [\"adaptive\"]`) preserving live input drafts, selection ranges, and inner scroll positions across breakpoints with strictly one modal scrim lock.",
+        toc: [
+            ("Overview", 0.0),
+            ("Modal <-> Docked & Swipe", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "drawer sheet slide panel bottom modal docked adaptive breakpoint safe-area swipe escape",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["adaptive"] }
+use mod.kit.*
+
+inspector_drawer := KitDrawer{
+    title: "Record R812 Inspector"
+    dock_breakpoint_px: 900.0
+    confirm_text: "Save"
+    cancel_text: "Cancel"
+}"#,
+        usage_code: r#"let drawer = self.ui.kit_drawer(cx, ids!(inspector_drawer));
+drawer.open(cx); // Narrow (< 900px): Modal + 1 scrim lock; Wide (>= 900px): Docked + 0 scrim locks"#,
+    },
     #[cfg(feature = "feedback")]
     PageMeta {
         id: PageId::EmptyState,
@@ -1463,6 +1508,38 @@ minimap := KitMiniMap{ width: 176.0 height: 118.0 }"#,
 let minimap = self.ui.kit_mini_map(cx, ids!(minimap));
 // One-way intent (`minimap -> graph`) + echo-free projection (`graph -> minimap`):
 minimap.sync_node_graph_actions(cx, actions, &graph);"#,
+    },
+    #[cfg(feature = "adaptive")]
+    PageMeta {
+        id: PageId::NavigationStack,
+        slug: "navigation-stack",
+        default_case_id: "navigation-stack/default",
+        feature: Some("adaptive"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_navigation_stack),
+        container_id: ids!(page_navigation_stack),
+        title: "Navigation Stack",
+        lead: "Identity-preserving route stack (`features = [\"adaptive\"]`) restoring exact list scroll & selection across `List (R812) -> Detail -> Edit -> Back × 2`, falling back to surviving neighbors on delete, and recovering missing deep-link parents.",
+        toc: [
+            ("Overview", 0.0),
+            ("Identity & Fallback", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "navigation stack navigation-stack route push pop back scroll restore deep-link adaptive",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["adaptive"] }
+use mod.kit.*
+
+nav := KitNavigationStack{
+    width: Fill height: 308.0
+    page_0_key: "list"   page_0_title: "Records"
+    page_1_key: "detail" page_1_title: "Detail"
+    page_2_key: "edit"   page_2_title: "Edit"
+}"#,
+        usage_code: r#"let nav = self.ui.kit_navigation_stack(cx, ids!(nav));
+nav.push(cx, NavRouteEntry::new("detail", "Detail R812").with_param("id", "R812"));
+// Popping restores R812 by identity (or neighbor R813 if R812 was deleted)!"#,
     },
     #[cfg(feature = "graph")]
     PageMeta {

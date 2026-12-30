@@ -4,6 +4,7 @@ use makepad_kit::prelude::*;
 
 pub mod catalog;
 mod pages_a;
+mod pages_adaptive;
 mod pages_b;
 mod pages_blocks;
 mod pages_data;
@@ -72,7 +73,7 @@ script_mod! {
                         SecondaryPill{
                             height: 20
                             padding: Inset{left: 7 right: 7}
-                            header_version_pill := KitLabelCaption{ text: "v0.4" }
+                            header_version_pill := KitLabelCaption{ text: "v0.5" }
                         }
                     }
 
@@ -185,6 +186,7 @@ script_mod! {
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
                             nav_dock_layout := SidebarItem{ text: "Dock Layout" }
+                            nav_drawer := SidebarItem{ text: "Drawer" }
                             nav_empty_state := SidebarItem{ text: "Empty State" }
                             nav_field := SidebarItem{ text: "Field" }
                             nav_form := SidebarItem{ text: "Form" }
@@ -196,6 +198,7 @@ script_mod! {
                             nav_inspector_panel := SidebarItem{ text: "Inspector Panel" }
                             nav_markdown_view := SidebarItem{ text: "Markdown View" }
                             nav_mini_map := SidebarItem{ text: "Mini Map" }
+                            nav_navigation_stack := SidebarItem{ text: "Navigation Stack" }
                             nav_node_graph := SidebarItem{ text: "Node Graph" }
                             nav_number_input := SidebarItem{ text: "Number Input" }
                             nav_pagination := SidebarItem{ text: "Pagination" }
@@ -309,6 +312,7 @@ script_mod! {
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
                             page_dock_layout := DockLayoutPage{ visible: false }
+                            page_drawer := DrawerPage{ visible: false }
                             page_empty_state := EmptyStatePage{ visible: false }
                             page_field := FieldPage{ visible: false }
                             page_form := FormPage{ visible: false }
@@ -320,6 +324,7 @@ script_mod! {
                             page_inspector_panel := InspectorPanelPage{ visible: false }
                             page_markdown_view := MarkdownViewPage{ visible: false }
                             page_mini_map := MiniMapPage{ visible: false }
+                            page_navigation_stack := NavigationStackPage{ visible: false }
                             page_node_graph := NodeGraphPage{ visible: false }
                             page_number_input := NumberInputPage{ visible: false }
                             page_pagination := PaginationPage{ visible: false }
@@ -701,6 +706,8 @@ pub struct PortalState {
     dock_pages: pages_dock::DockPagesState,
     #[cfg(feature = "graph")]
     graph_pages: pages_graph::GraphPagesState,
+    #[cfg(feature = "adaptive")]
+    adaptive_pages: pages_adaptive::AdaptivePagesState,
     inspector_pages: pages_inspector::InspectorPagesState,
 
     // Embedded Workspace Settings Block state
@@ -733,6 +740,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_data::script_mod(vm);
     pages_dock::script_mod(vm);
     pages_graph::script_mod(vm);
+    pages_adaptive::script_mod(vm);
     pages_inspector::register_scripts(vm);
     self::script_mod(vm);
 }
@@ -821,6 +829,8 @@ impl PortalState {
         ))]
         self.graph_studio.init(cx, ui);
         self.inspector_pages.init(cx, ui);
+        #[cfg(feature = "adaptive")]
+        self.adaptive_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -967,6 +977,16 @@ impl PortalState {
             ui.web_nav_button(cx, ids!(nav_dock_layout))
                 .set_visible(cx, false);
             ui.view(cx, ids!(page_dock_layout)).set_visible(cx, false);
+        }
+        #[cfg(not(feature = "adaptive"))]
+        {
+            for (nav_id, page_id) in [
+                (ids!(nav_drawer), ids!(page_drawer)),
+                (ids!(nav_navigation_stack), ids!(page_navigation_stack)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
         }
         #[cfg(not(feature = "graph"))]
         {
@@ -1141,6 +1161,10 @@ impl PortalState {
         ))]
         if target != PageId::DataWorkbench {
             self.data_workbench.close_overlays(cx, ui);
+        }
+        #[cfg(feature = "adaptive")]
+        if target != PageId::Drawer {
+            self.adaptive_pages.close_overlays(cx, ui);
         }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
@@ -1380,6 +1404,8 @@ impl PortalState {
         if let Event::WindowGeomChange(geom) = event {
             self.apply_responsive_chrome(cx, ui, geom.new_geom.inner_size.x);
         }
+        #[cfg(feature = "adaptive")]
+        self.adaptive_pages.handle_event(cx, ui, event);
         if matches!(event, Event::Signal) {
             if let Some(target) = Self::web_hash_page(cx) {
                 if Some(target) != self.current_page {
@@ -1839,6 +1865,11 @@ impl PortalState {
             return;
         }
         if let Some(note) = self.inspector_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(feature = "adaptive")]
+        if let Some(note) = self.adaptive_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3671,6 +3702,26 @@ mod tests {
             assert_eq!(PageId::NodeGraph.meta().feature, Some("graph"));
             assert_eq!(PageId::MiniMap.meta().feature, Some("graph"));
         }
+        #[cfg(feature = "adaptive")]
+        {
+            assert_eq!(PageId::from_slug("drawer"), Some(PageId::Drawer));
+            assert_eq!(PageId::from_slug("sheet"), Some(PageId::Drawer));
+            assert_eq!(PageId::Drawer.meta().default_case_id, "drawer/default");
+            assert_eq!(PageId::Drawer.meta().feature, Some("adaptive"));
+            assert_eq!(
+                PageId::from_slug("navigation-stack"),
+                Some(PageId::NavigationStack)
+            );
+            assert_eq!(
+                PageId::from_slug("nav-stack"),
+                Some(PageId::NavigationStack)
+            );
+            assert_eq!(
+                PageId::NavigationStack.meta().default_case_id,
+                "navigation-stack/default"
+            );
+            assert_eq!(PageId::NavigationStack.meta().feature, Some("adaptive"));
+        }
         #[cfg(all(
             feature = "forms",
             feature = "overlays",
@@ -3680,9 +3731,10 @@ mod tests {
             feature = "dock",
             feature = "graph",
             feature = "inspector",
-            feature = "rich-text"
+            feature = "rich-text",
+            feature = "adaptive"
         ))]
-        assert_eq!(PageId::component_count(), 48);
+        assert_eq!(PageId::component_count(), 50);
 
         // Guard against duplicate top-level `id := Widget{...}` bindings across live page modules:
         let mut seen = std::collections::BTreeMap::<String, String>::new();

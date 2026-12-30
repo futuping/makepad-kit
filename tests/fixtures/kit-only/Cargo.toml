@@ -18,6 +18,11 @@ dock = ["makepad-kit/dock"]
 graph = ["makepad-kit/graph"]
 inspector = ["makepad-kit/inspector"]
 rich-text = ["makepad-kit/rich-text"]
+adaptive = ["makepad-kit/adaptive"]
+
+[[example]]
+name = "adaptive_controls"
+required-features = ["adaptive"]
 
 [[example]]
 name = "graph_studio"
