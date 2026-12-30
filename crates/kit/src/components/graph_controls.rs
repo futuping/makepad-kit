@@ -464,7 +464,7 @@ impl Widget for KitGraphControls {
             return;
         }
 
-        if self.listen_shortcuts {
+        if self.listen_shortcuts && cx.sweep_lock_area().is_none() {
             if let Event::KeyDown(ke) = event {
                 let pass_id = crate::components::host::pass_id_for_area(cx, self.area);
                 if navigation::window_receives_keys(cx, pass_id) {
@@ -557,6 +557,44 @@ impl KitGraphControlsRef {
             c.paired_viewport_area = vp_area;
             c.set_state(cx, st);
         }
+    }
+
+    pub fn sync_from_node_graph(
+        &self,
+        cx: &mut Cx,
+        graph: &crate::components::node_graph::KitNodeGraphRef,
+    ) {
+        let ng_area = graph.borrow().map(|g| g.area()).unwrap_or(Area::Empty);
+        let st = graph.controls_state();
+        if let Some(mut c) = self.borrow_mut() {
+            c.paired_viewport_area = ng_area;
+            c.set_state(cx, st);
+        }
+    }
+
+    /// Synchronizes `KitGraphControls` with a `KitNodeGraph` across zoom/fit/reset buttons,
+    /// keyboard shortcuts, wheel/drag viewport gestures, and node selection changes.
+    pub fn sync_node_graph_actions(
+        &self,
+        cx: &mut Cx,
+        actions: &Actions,
+        graph: &crate::components::node_graph::KitNodeGraphRef,
+    ) -> Option<ViewportChange> {
+        if let Some(cmd) = self.command_triggered(actions) {
+            let change = graph.apply_viewport_command_and_emit(cx, cmd.to_viewport_command());
+            self.sync_from_node_graph(cx, graph);
+            return change;
+        }
+        if graph.selection_changed(actions).is_some()
+            || graph.move_commit_requested(actions).is_some()
+        {
+            self.sync_from_node_graph(cx, graph);
+        }
+        if let Some(change) = graph.viewport_changed(actions) {
+            self.sync_from_node_graph(cx, graph);
+            return Some(change);
+        }
+        None
     }
 
     pub fn dispatch_counts(&self) -> (usize, usize, usize, usize) {

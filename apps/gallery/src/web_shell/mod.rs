@@ -189,6 +189,8 @@ script_mod! {
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
+                            nav_mini_map := SidebarItem{ text: "Mini Map" }
+                            nav_node_graph := SidebarItem{ text: "Node Graph" }
                             nav_number_input := SidebarItem{ text: "Number Input" }
                             nav_pagination := SidebarItem{ text: "Pagination" }
                             nav_password_input := SidebarItem{ text: "Password Input" }
@@ -306,6 +308,8 @@ script_mod! {
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
+                            page_mini_map := MiniMapPage{ visible: false }
+                            page_node_graph := NodeGraphPage{ visible: false }
                             page_number_input := NumberInputPage{ visible: false }
                             page_pagination := PaginationPage{ visible: false }
                             page_password_input := PasswordInputPage{ visible: false }
@@ -3580,6 +3584,15 @@ mod tests {
             );
             assert_eq!(PageId::CanvasViewport.meta().feature, Some("graph"));
             assert_eq!(PageId::GraphControls.meta().feature, Some("graph"));
+            assert_eq!(PageId::from_slug("node-graph"), Some(PageId::NodeGraph));
+            assert_eq!(PageId::from_slug("mini-map"), Some(PageId::MiniMap));
+            assert_eq!(
+                PageId::NodeGraph.meta().default_case_id,
+                "node-graph/default"
+            );
+            assert_eq!(PageId::MiniMap.meta().default_case_id, "mini-map/default");
+            assert_eq!(PageId::NodeGraph.meta().feature, Some("graph"));
+            assert_eq!(PageId::MiniMap.meta().feature, Some("graph"));
         }
         #[cfg(all(
             feature = "forms",
@@ -3590,7 +3603,7 @@ mod tests {
             feature = "dock",
             feature = "graph"
         ))]
-        assert_eq!(PageId::component_count(), 42);
+        assert_eq!(PageId::component_count(), 44);
     }
 
     #[test]

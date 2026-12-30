@@ -57,6 +57,10 @@ pub enum PageId {
     Icon,
     IconButton,
     Input,
+    #[cfg(feature = "graph")]
+    MiniMap,
+    #[cfg(feature = "graph")]
+    NodeGraph,
     #[cfg(feature = "forms")]
     NumberInput,
     #[cfg(feature = "data")]
@@ -163,6 +167,10 @@ impl PageId {
         Self::Icon,
         Self::IconButton,
         Self::Input,
+        #[cfg(feature = "graph")]
+        Self::MiniMap,
+        #[cfg(feature = "graph")]
+        Self::NodeGraph,
         #[cfg(feature = "forms")]
         Self::NumberInput,
         #[cfg(feature = "data")]
@@ -312,6 +320,10 @@ impl PageId {
             }
             #[cfg(feature = "graph")]
             "graphcontrols" | "kitgraphcontrols" | "zoom-controls" => Some(Self::GraphControls),
+            #[cfg(feature = "graph")]
+            "minimap" | "kitminimap" | "overview-map" => Some(Self::MiniMap),
+            #[cfg(feature = "graph")]
+            "nodegraph" | "kitnodegraph" | "flowgraph" | "dag" => Some(Self::NodeGraph),
             _ => None,
         }
     }
@@ -1239,6 +1251,67 @@ KitIcon{ a11y_name: "Sync verified" draw_icon.svg: mod.kit.icons.check }"#,
         usage_code: r#"let email = self.ui.kit_text_input(cx, ids!(email));
 if let Some(value) = email.changed(actions) {
     // Minimal UTF-8 diff write-back preserves caret & undo stack
+}"#,
+    },
+    #[cfg(feature = "graph")]
+    PageMeta {
+        id: PageId::MiniMap,
+        slug: "mini-map",
+        default_case_id: "mini-map/default",
+        feature: Some("graph"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_mini_map),
+        container_id: ids!(page_mini_map),
+        title: "Mini Map",
+        lead: "Experimental world-bounds overview & one-way viewport navigator (`features = [\"graph\"]`) projecting node/group envelopes with a draggable main-viewport lens and zero recursive camera feedback.",
+        toc: [
+            ("Overview", 0.0),
+            ("One-Way Navigation & Zero Feedback", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "mini map minimap overview navigator lens viewport graph experimental",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["graph"] } // Experimental
+use mod.kit.*
+
+graph := KitNodeGraph{ width: Fill height: 320.0 }
+minimap := KitMiniMap{ width: 176.0 height: 118.0 }"#,
+        usage_code: r#"let graph = self.ui.kit_node_graph(cx, ids!(graph));
+let minimap = self.ui.kit_mini_map(cx, ids!(minimap));
+// One-way intent (`minimap -> graph`) + echo-free projection (`graph -> minimap`):
+minimap.sync_node_graph_actions(cx, actions, &graph);"#,
+    },
+    #[cfg(feature = "graph")]
+    PageMeta {
+        id: PageId::NodeGraph,
+        slug: "node-graph",
+        default_case_id: "node-graph/default",
+        feature: Some("graph"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_node_graph),
+        container_id: ids!(page_node_graph),
+        title: "Node Graph",
+        lead: "Experimental self-drawn read-only DAG & hyperedge projection (`features = [\"graph\"]`) with `Port > Node > Edge > Background` hit priority, 100-move single-commit drag transactions, explicit connection rejection reasons, and keyboard alternatives.",
+        toc: [
+            ("Overview", 0.0),
+            ("Transactions, Hit Priority & Hyperedges", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "node graph nodegraph dag canvas ports edges hyperedge marquee connect drag undo experimental",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["graph"] } // Experimental
+use mod.kit.*
+
+controls := KitGraphControls{}
+graph := KitNodeGraph{ width: Fill height: 340.0 }"#,
+        usage_code: r#"let graph = self.ui.kit_node_graph(cx, ids!(graph));
+if let Some(commit) = graph.move_commit_requested(actions) {
+    // 100 pointer moves across 3 selected nodes emit strictly 1 atomic commit!
+    if apply_move_commit_to_document(&mut doc, &commit).is_ok() {
+        graph.accept_move(cx, commit.tx_id, doc.clone());
+    }
 }"#,
     },
     #[cfg(feature = "forms")]

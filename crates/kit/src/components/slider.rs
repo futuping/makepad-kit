@@ -570,6 +570,7 @@ impl Widget for KitSlider {
                 }
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                cx.claim_finger_drag(fe.digit_id);
                 navigation::set_keyboard_modality(cx, false);
                 self.pointer_focus_pending = true;
                 self.focus_visible = false;

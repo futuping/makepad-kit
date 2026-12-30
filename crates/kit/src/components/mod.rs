@@ -31,6 +31,10 @@ pub mod host;
 pub mod icon;
 pub mod icon_button;
 pub mod label;
+#[cfg(feature = "graph")]
+pub mod mini_map;
+#[cfg(feature = "graph")]
+pub mod node_graph;
 #[cfg(feature = "forms")]
 pub mod number_input;
 #[cfg(feature = "data")]

@@ -1220,6 +1220,7 @@ impl Widget for KitVirtualList {
         if let Some(thumb) = self.last_thumb_rect {
             match event.hits(cx, self.draw_scrollbar.area()) {
                 Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                    cx.claim_finger_drag(fe.digit_id);
                     self.scrollbar_drag = Some((fe.abs.y, self.state.scroll_y_px()));
                     self.draw_scrollbar.redraw(cx);
                     return;

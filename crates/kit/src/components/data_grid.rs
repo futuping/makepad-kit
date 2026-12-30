@@ -1196,11 +1196,13 @@ impl Widget for KitDataGrid {
         if let Event::MouseDown(md) = event {
             if md.button.is_primary() && cx.sweep_lock_area().is_none() {
                 if self.last_v_thumb_rect.is_some_and(|r| r.contains(md.abs)) {
+                    cx.claim_finger_drag(live_id!(mouse).into());
                     self.v_scroll_drag = Some((md.abs.y, self.state.scroll_y_px()));
                     self.redraw(cx);
                     return;
                 }
                 if self.last_h_thumb_rect.is_some_and(|r| r.contains(md.abs)) {
+                    cx.claim_finger_drag(live_id!(mouse).into());
                     self.h_scroll_drag = Some((md.abs.x, self.state.scroll_x_px()));
                     self.redraw(cx);
                     return;
@@ -1209,6 +1211,7 @@ impl Widget for KitDataGrid {
                     match self.hit_column_at_x(md.abs.x, true) {
                         Some(Err(col_id)) => {
                             if let Some((_, w)) = self.state.column_x_span(&col_id) {
+                                cx.claim_finger_drag(live_id!(mouse).into());
                                 self.resize_drag = Some(ColumnResizeDrag {
                                     col_id,
                                     start_mouse_x: md.abs.x,

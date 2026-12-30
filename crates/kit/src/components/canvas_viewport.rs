@@ -1016,6 +1016,7 @@ impl Widget for KitCanvasViewport {
                 let is_primary = fe.mouse_button().is_none_or(|b| b.is_primary());
                 let is_middle = fe.mouse_button().is_some_and(|b| b.is_middle());
                 if is_primary || is_middle {
+                    cx.claim_finger_drag(fe.digit_id);
                     let world_pt = self.world_at_screen(cx, ScreenPoint::new(fe.abs.x, fe.abs.y));
                     if is_primary
                         && !self.space_held

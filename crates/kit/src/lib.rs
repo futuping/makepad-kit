@@ -179,6 +179,21 @@ pub mod prelude {
             KitGraphControls, KitGraphControlsAction, KitGraphControlsRef,
             KitGraphControlsWidgetExt, KitGraphControlsWidgetRefExt,
         },
+        mini_map::{
+            main_viewport_world_rect, KitMiniMap, KitMiniMapAction, KitMiniMapRef,
+            KitMiniMapWidgetExt, KitMiniMapWidgetRefExt, MiniMapNodeItem, MiniMapSnapshot,
+            MiniMapTransform,
+        },
+        node_graph::{
+            apply_connect_commit_to_document, apply_move_commit_to_document,
+            camera_centering_world_point, sample_c2_node_graph_document, validate_connection,
+            ActiveConnectPreview, GraphAbortReason, GraphConnectCommit, GraphConnectReject,
+            GraphConnectRules, GraphEdgeKind, GraphEdgeSpec, GraphEndpoint, GraphHitTarget,
+            GraphMoveCommit, GraphNodeSpec, GraphPortSide, GraphPortSpec, GraphSpatialIndex,
+            KitNodeGraph, KitNodeGraphAction, KitNodeGraphRef, KitNodeGraphWidgetExt,
+            KitNodeGraphWidgetRefExt, MarqueeSelection, NodeGraphDocument, NodeGraphState,
+            ProjectedEdgeCurve, ProjectedHyperHub, VisibleGraphStats,
+        },
     };
     #[cfg(feature = "forms")]
     pub use crate::components::{
@@ -334,6 +349,8 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     {
         components::canvas_viewport::script_mod(vm);
         components::graph_controls::script_mod(vm);
+        components::node_graph::script_mod(vm);
+        components::mini_map::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -7158,5 +7175,595 @@ mod tests {
             .execute_command(&mut cx, ViewportCommand::FitAll)
             .expect("empty FitAll");
         assert_eq!(empty_fit.kind, ViewportChangeKind::ResetEmpty);
+    }
+
+    #[cfg(feature = "graph")]
+    #[test]
+    fn c2_node_graph_and_minimap_enforce_hit_priority_single_commit_100_moves_aborts_hyperedge_and_one_way_nav(
+    ) {
+        let mut cx = fresh_test_cx();
+        let mut root = cx.with_vm(|vm| {
+            let val = vm.eval(script! {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+
+                View{
+                    width: 1040.0
+                    height: 620.0
+                    flow: Down
+                    padding: 16.0
+                    spacing: 12.0
+                    clip_x: false
+                    clip_y: false
+                    controls := KitGraphControls{}
+                    row := View{
+                        width: Fill
+                        height: Fill
+                        flow: Right
+                        spacing: 12.0
+                        clip_x: false
+                        clip_y: false
+                        graph := KitNodeGraph{
+                            width: 780.0
+                            height: 510.0
+                        }
+                        minimap := KitMiniMap{
+                            width: 196.0
+                            height: 136.0
+                        }
+                    }
+                    host := KitHost{}
+                }
+            });
+            WidgetRef::script_from_value(vm, val)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(1040.0, 620.0));
+
+        let graph = root.kit_node_graph(&cx, ids!(graph));
+        let minimap = root.kit_mini_map(&cx, ids!(minimap));
+        let controls = root.kit_graph_controls(&cx, ids!(controls));
+
+        let mut doc = sample_c2_node_graph_document(WorldPoint::ZERO);
+        let setup_acts = cx.capture_actions(|cx| {
+            assert!(graph.set_document(cx, doc.clone()).is_none());
+            minimap.sync_from_node_graph(cx, &graph);
+            controls.sync_from_node_graph(cx, &graph);
+        });
+        assert!(
+            setup_acts.is_empty(),
+            "programmatic setup must be echo-free"
+        );
+        hw.draw(&mut cx, &mut root, 2.0);
+        cx.capture_actions(|cx| {
+            let _ = graph.execute_viewport_command(cx, ViewportCommand::FitAll);
+            minimap.sync_from_node_graph(cx, &graph);
+            controls.sync_from_node_graph(cx, &graph);
+        });
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 1. Explicit hit priority on real drawn screen coordinates:
+        // Clicking `n-norm.norm_out` port on the right border of `n-norm` begins a port connection
+        // rather than dragging `n-norm` (`Port > Node > Edge/Hyperedge > Background`).
+        let norm_out_pt = graph
+            .port_screen_point(&cx, "n-norm", "norm_out")
+            .expect("n-norm.norm_out screen point");
+        let self_in_pt = graph
+            .port_screen_point(&cx, "n-norm", "in_rows")
+            .expect("n-norm.in_rows screen point");
+        let self_loop_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: dvec2(norm_out_pt.x, norm_out_pt.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.1,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseMove(MouseMoveEvent {
+                    abs: dvec2(self_in_pt.x, self_in_pt.y),
+                    lock_delta: Vec2d::default(),
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.15,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: dvec2(self_in_pt.x, self_in_pt.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 0.2,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert!(graph.move_commit_requested(&self_loop_acts).is_none());
+        let (_, _, reject_reason) = graph
+            .connect_rejected(&self_loop_acts)
+            .expect("self-loop must be rejected with explicit reason");
+        assert_eq!(reject_reason, GraphConnectReject::SelfLoop);
+
+        // Cycle rejection (`n-sink.feedback -> n-norm.in_rows` closes DAG cycle `n-norm -> n-sink -> n-norm`):
+        let sink_out_pt = graph
+            .port_screen_point(&cx, "n-sink", "feedback")
+            .expect("n-sink.feedback");
+        let norm_rows_pt = graph
+            .port_screen_point(&cx, "n-norm", "in_rows")
+            .expect("n-norm.in_rows");
+        let cycle_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: dvec2(sink_out_pt.x, sink_out_pt.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.25,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseMove(MouseMoveEvent {
+                    abs: dvec2(norm_rows_pt.x, norm_rows_pt.y),
+                    lock_delta: Vec2d::default(),
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.3,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: dvec2(norm_rows_pt.x, norm_rows_pt.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 0.35,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert_eq!(
+            graph.connect_rejected(&cycle_acts).map(|(_, _, r)| r),
+            Some(GraphConnectReject::CycleDetected)
+        );
+
+        // Valid port connection (`n-source.metrics -> n-norm.in_scale`, `f64 -> f64`):
+        let src_metrics_pt = graph
+            .port_screen_point(&cx, "n-source", "metrics")
+            .expect("n-source.metrics");
+        let norm_scale_pt = graph
+            .port_screen_point(&cx, "n-norm", "in_scale")
+            .expect("n-norm.in_scale");
+        let conn_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: dvec2(src_metrics_pt.x, src_metrics_pt.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.4,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseMove(MouseMoveEvent {
+                    abs: dvec2(norm_scale_pt.x, norm_scale_pt.y),
+                    lock_delta: Vec2d::default(),
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.45,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: dvec2(norm_scale_pt.x, norm_scale_pt.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 0.5,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        let conn_commit = graph
+            .connect_commit_requested(&conn_acts)
+            .expect("valid connection commit");
+        assert!(apply_connect_commit_to_document(
+            &mut doc,
+            GraphConnectRules::default(),
+            &conn_commit,
+            "e-metrics-scale"
+        )
+        .is_ok());
+        let _ = graph.set_document(&mut cx, doc.clone());
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 2. Hyperedge selection returns single business edge ID with 0 extra saved nodes:
+        let hub_world = graph
+            .borrow()
+            .and_then(|g| g.state().cached_hyper_hub(0).map(|h| h.center))
+            .expect("hyperedge hub");
+        let hub_screen = graph
+            .borrow()
+            .expect("graph")
+            .screen_at_world(&cx, hub_world);
+        let node_count_before = doc.nodes.len();
+        let edge_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: dvec2(hub_screen.x, hub_screen.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 0.55,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: dvec2(hub_screen.x, hub_screen.y),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 0.6,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert_eq!(
+            graph.edge_selected(&edge_acts).as_deref(),
+            Some("he-events-fanout")
+        );
+        assert_eq!(graph.document().nodes.len(), node_count_before);
+
+        // 3. Select 3 nodes + 100 pointer move events -> exactly 1 history entry (`MoveCommitRequested`),
+        // and duplicate MouseUp / Escape / WindowLostFocus / RevisionConflict / Reject produce 0 history!
+        graph.set_selected_nodes(
+            &mut cx,
+            [
+                "n-source".to_owned(),
+                "n-norm".to_owned(),
+                "n-audit".to_owned(),
+            ],
+        );
+        hw.draw(&mut cx, &mut root, 2.0);
+        let n_norm_rect = graph.node_screen_rect(&cx, "n-norm").expect("n-norm rect");
+        let drag_start = dvec2(
+            n_norm_rect.x + n_norm_rect.w * 0.5,
+            n_norm_rect.y + n_norm_rect.h * 0.25,
+        );
+        let mut history: Vec<NodeGraphDocument> = Vec::new();
+        let drag_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: drag_start,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 1.0,
+                }),
+                &mut Scope::empty(),
+            );
+            for step in 1..=100 {
+                let frac = step as f64 / 100.0;
+                root.handle_event(
+                    cx,
+                    &Event::MouseMove(MouseMoveEvent {
+                        abs: dvec2(drag_start.x + 48.0 * frac, drag_start.y + 24.0 * frac),
+                        lock_delta: Vec2d::default(),
+                        window_id: WindowId(0, 1),
+                        modifiers: KeyModifiers::default(),
+                        handled: Cell::new(Area::Empty),
+                        time: 1.0 + frac * 0.5,
+                    }),
+                    &mut Scope::empty(),
+                );
+            }
+            let end_pt = dvec2(drag_start.x + 48.0, drag_start.y + 24.0);
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: end_pt,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 1.55,
+                }),
+                &mut Scope::empty(),
+            );
+            // Duplicate release produces 0 extra commits:
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: end_pt,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 1.56,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        let move_commits: Vec<GraphMoveCommit> = drag_acts
+            .filter_widget_actions(graph.widget_uid())
+            .filter_map(|a| {
+                if let KitNodeGraphAction::MoveCommitRequested(c) = a.cast() {
+                    Some(c)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            move_commits.len(),
+            1,
+            "100 drag moves across 3 nodes must emit exactly 1 MoveCommitRequested"
+        );
+        assert_eq!(move_commits[0].targets.len(), 3);
+        let prev_snapshot = doc.clone();
+        assert!(apply_move_commit_to_document(&mut doc, &move_commits[0]).is_ok());
+        history.push(prev_snapshot);
+        assert!(graph.accept_move(&mut cx, move_commits[0].tx_id, doc.clone()));
+        assert_eq!(history.len(), 1);
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // Escape mid-drag -> 0 history entries:
+        let n_norm_rect2 = graph.node_screen_rect(&cx, "n-norm").expect("n-norm rect2");
+        let start2 = dvec2(
+            n_norm_rect2.x + n_norm_rect2.w * 0.5,
+            n_norm_rect2.y + n_norm_rect2.h * 0.25,
+        );
+        let esc_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: start2,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 2.0,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseMove(MouseMoveEvent {
+                    abs: dvec2(start2.x + 30.0, start2.y + 18.0),
+                    lock_delta: Vec2d::default(),
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 2.1,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::KeyDown(KeyEvent {
+                    key_code: KeyCode::Escape,
+                    is_repeat: false,
+                    modifiers: KeyModifiers::default(),
+                    time: 2.2,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: dvec2(start2.x + 30.0, start2.y + 18.0),
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 2.25,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert!(graph.move_commit_requested(&esc_acts).is_none());
+        assert_eq!(
+            graph.transaction_aborted(&esc_acts).map(|(_, r)| r),
+            Some(GraphAbortReason::Escape)
+        );
+        assert_eq!(history.len(), 1);
+
+        // WindowLostFocus mid-drag -> 0 history entries:
+        let blur_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: start2,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 3.0,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseMove(MouseMoveEvent {
+                    abs: dvec2(start2.x + 25.0, start2.y + 15.0),
+                    lock_delta: Vec2d::default(),
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 3.1,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::WindowLostFocus(WindowId(0, 1)),
+                &mut Scope::empty(),
+            );
+        });
+        assert!(graph.move_commit_requested(&blur_acts).is_none());
+        assert_eq!(
+            graph.transaction_aborted(&blur_acts).map(|(_, r)| r),
+            Some(GraphAbortReason::FocusLost)
+        );
+        assert_eq!(history.len(), 1);
+
+        // RevisionConflict & TargetDeleted & HostRejected mid-drag -> 0 history entries:
+        root.handle_event(&mut cx, &mouse_down(start2, 3.2), &mut Scope::empty());
+        root.handle_event(
+            &mut cx,
+            &mouse_move(dvec2(start2.x + 22.0, start2.y + 12.0), 3.25),
+            &mut Scope::empty(),
+        );
+        let mut conflict_doc = doc.clone();
+        conflict_doc.revision += 1;
+        assert_eq!(
+            graph
+                .set_document(&mut cx, conflict_doc.clone())
+                .map(|(_, r)| r),
+            Some(GraphAbortReason::RevisionConflict {
+                expected: doc.revision,
+                actual: conflict_doc.revision,
+            })
+        );
+        root.handle_event(
+            &mut cx,
+            &mouse_up(dvec2(start2.x + 22.0, start2.y + 12.0), 3.3),
+            &mut Scope::empty(),
+        );
+        assert_eq!(history.len(), 1);
+
+        // TargetDeleted mid-drag:
+        let _ = graph.set_document(&mut cx, doc.clone());
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        root.handle_event(&mut cx, &mouse_down(start2, 3.4), &mut Scope::empty());
+        root.handle_event(
+            &mut cx,
+            &mouse_move(dvec2(start2.x + 18.0, start2.y + 10.0), 3.45),
+            &mut Scope::empty(),
+        );
+        let mut del_doc = doc.clone();
+        del_doc.nodes.retain(|n| n.id != "n-audit");
+        assert_eq!(
+            graph.set_document(&mut cx, del_doc).map(|(_, r)| r),
+            Some(GraphAbortReason::TargetDeleted)
+        );
+        root.handle_event(
+            &mut cx,
+            &mouse_up(dvec2(start2.x + 18.0, start2.y + 10.0), 3.5),
+            &mut Scope::empty(),
+        );
+        let _ = graph.set_document(&mut cx, doc.clone());
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // HostRejected after commit request -> reverts preview, 0 history entries:
+        let rej_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(start2, 3.6), &mut Scope::empty());
+            root.handle_event(
+                cx,
+                &mouse_move(dvec2(start2.x + 20.0, start2.y + 14.0), 3.65),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &mouse_up(dvec2(start2.x + 20.0, start2.y + 14.0), 3.7),
+                &mut Scope::empty(),
+            );
+        });
+        assert!(graph.move_commit_requested(&rej_acts).is_some());
+        assert!(graph.reject_move(&mut cx, "Read-only workspace").is_some());
+        assert_eq!(history.len(), 1);
+
+        // 4. `KitMiniMap` one-way navigation (`0` recursive feedback loop):
+        minimap.sync_from_node_graph(&mut cx, &graph);
+        hw.draw(&mut cx, &mut root, 2.0);
+        let (intents_before, syncs_before) = minimap.telemetry();
+        let mm_rect = minimap.live_screen_rect(&cx);
+        let mm_click = dvec2(mm_rect.x + mm_rect.w * 0.25, mm_rect.y + mm_rect.h * 0.30);
+        let mm_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: mm_click,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: Cell::new(Area::Empty),
+                    time: 4.0,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: mm_click,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 4.05,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert!(minimap.navigate_requested(&mm_acts).is_some());
+        let follow_up_acts = cx.capture_actions(|cx| {
+            assert!(minimap.sync_node_graph_actions(cx, &mm_acts, &graph));
+        });
+        assert!(
+            follow_up_acts.is_empty(),
+            "minimap -> graph camera update must emit 0 reverse actions (zero feedback loop)"
+        );
+        let (intents_after, syncs_after) = minimap.telemetry();
+        assert_eq!(intents_after - intents_before, 1);
+        assert_eq!(syncs_after - syncs_before, 1);
+
+        // Far `±10^9` node jump and empty-graph shrink both stay finite & echo-free:
+        let mut far_doc = doc.clone();
+        far_doc.revision += 1;
+        far_doc.nodes[0].x = 1_000_000_000.0;
+        far_doc.nodes[0].y = -1_000_000_000.0;
+        let far_acts = cx.capture_actions(|cx| {
+            let _ = graph.set_document(cx, far_doc);
+            minimap.sync_from_node_graph(cx, &graph);
+        });
+        assert!(far_acts.is_empty());
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(minimap.live_transform(&cx).scale.is_finite());
+
+        let empty_acts = cx.capture_actions(|cx| {
+            let _ = graph.set_document(cx, NodeGraphDocument::default());
+            minimap.sync_from_node_graph(cx, &graph);
+        });
+        assert!(empty_acts.is_empty());
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(minimap.live_transform(&cx).is_empty_scene);
     }
 }

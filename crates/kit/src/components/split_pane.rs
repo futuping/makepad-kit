@@ -558,6 +558,7 @@ impl Widget for KitSplitPane {
                 self.draw_handle.redraw(cx);
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                cx.claim_finger_drag(fe.digit_id);
                 cx.set_cursor(cursor);
                 self.pointer_focus_pending = true;
                 self.focus_visible = false;

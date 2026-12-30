@@ -304,6 +304,12 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                     || item
                         .borrow::<crate::components::graph_controls::KitGraphControls>()
                         .is_some()
+                    || item
+                        .borrow::<crate::components::node_graph::KitNodeGraph>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::mini_map::KitMiniMap>()
+                        .is_some()
             }
             #[cfg(not(feature = "graph"))]
             {
@@ -418,6 +424,14 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "graph")]
     if let Some(cv) = item.borrow::<crate::components::canvas_viewport::KitCanvasViewport>() {
         return (!cv.enabled()).then(|| cv.area());
+    }
+    #[cfg(feature = "graph")]
+    if let Some(ng) = item.borrow::<crate::components::node_graph::KitNodeGraph>() {
+        return (!ng.enabled()).then(|| ng.area());
+    }
+    #[cfg(feature = "graph")]
+    if let Some(mm) = item.borrow::<crate::components::mini_map::KitMiniMap>() {
+        return (!mm.enabled()).then(|| mm.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

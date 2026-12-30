@@ -22,6 +22,10 @@ name = "graph_controls"
 required-features = ["graph"]
 
 [[example]]
+name = "node_graph"
+required-features = ["graph"]
+
+[[example]]
 name = "workbench"
 required-features = ["forms", "overlays", "feedback", "workbench", "data", "dock"]
 

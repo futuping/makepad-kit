@@ -1635,6 +1635,7 @@ impl Widget for KitDockLayout {
                         self.last_splitter_click = None;
                         let _ = self.set_split_ratio(cx, &sp.split_path, 0.5);
                     } else {
+                        cx.claim_finger_drag(live_id!(mouse).into());
                         self.splitter_drag = Some(SplitterDrag {
                             split_path: sp.split_path,
                             axis: sp.axis,
@@ -1658,6 +1659,7 @@ impl Widget for KitDockLayout {
                         return;
                     }
                     let _ = self.activate_panel(cx, &thit.panel_id);
+                    cx.claim_finger_drag(live_id!(mouse).into());
                     self.tab_drag = Some(TabDrag {
                         panel_id: thit.panel_id,
                         start_pos: md.abs,
