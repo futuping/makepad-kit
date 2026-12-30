@@ -122,6 +122,26 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "feedback")]
+            {
+                item.borrow::<crate::components::alert::KitAlert>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::badge::KitBadge>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::progress::KitProgress>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::toast::KitToast>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "feedback"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -202,6 +222,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "overlays")]
     if let Some(cm) = item.borrow::<crate::components::context_menu::KitContextMenu>() {
         return (!cm.enabled()).then(|| cm.area());
+    }
+    #[cfg(feature = "feedback")]
+    if let Some(badge) = item.borrow::<crate::components::badge::KitBadge>() {
+        return (!badge.interactive || !badge.enabled).then(|| badge.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

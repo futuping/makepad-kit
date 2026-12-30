@@ -2,8 +2,10 @@
 //! Hover, key focus, pointer capture and activation belong to Makepad.
 #![forbid(unsafe_code)]
 
+pub mod feedback;
 pub mod forms;
 pub mod overlays;
+pub use feedback::*;
 pub use forms::*;
 pub use overlays::*;
 
@@ -689,6 +691,12 @@ mod tests {
         assert!(DialogMetrics::TEMPLATE.starts_with("KitDialog"));
         assert!(DialogMetrics::HOST_TEMPLATE.starts_with("KitHost"));
         assert_eq!(FormMetrics::TEMPLATE, "KitForm");
+        assert_eq!(ToastMetrics::TEMPLATE, "KitToast");
+        assert_eq!(AlertMetrics::TEMPLATE, "KitAlert");
+        assert_eq!(ProgressMetrics::TEMPLATE, "KitProgress");
+        let badges = BadgeVariant::ALL.map(BadgeVariant::template);
+        assert!(badges.iter().all(|n| n.starts_with("KitBadge")));
+        assert_eq!(badges.into_iter().collect::<HashSet<_>>().len(), 4);
     }
 
     #[test]

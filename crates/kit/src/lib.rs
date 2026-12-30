@@ -58,6 +58,27 @@ macro_rules! kit_app_main {
 }
 
 pub mod prelude {
+    #[cfg(feature = "feedback")]
+    pub use crate::components::{
+        alert::{
+            should_wrap_alert_action, AlertAnnouncementTracker, AlertMetrics, AlertTone, KitAlert,
+            KitAlertAction, KitAlertRef, KitAlertWidgetExt, KitAlertWidgetRefExt,
+        },
+        badge::{
+            resolve_badge_display, BadgeDisplay, BadgeMetrics, BadgeVariant, BadgeZeroPolicy,
+            KitBadge, KitBadgeAction, KitBadgeRef, KitBadgeWidgetExt, KitBadgeWidgetRefExt,
+        },
+        progress::{
+            KitProgress, KitProgressRef, KitProgressWidgetExt, KitProgressWidgetRefExt,
+            ProgressMetrics, ProgressSpec, ProgressState,
+        },
+        toast::{
+            KitToast, KitToastAction, KitToastCard, KitToastCardRef, KitToastCardWidgetExt,
+            KitToastCardWidgetRefExt, KitToastRef, KitToastWidgetExt, KitToastWidgetRefExt,
+            ToastDismissReason, ToastEnqueueOutcome, ToastEntry, ToastMetrics, ToastQueue,
+            ToastSpec, ToastTone,
+        },
+    };
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
         check_box::{
@@ -180,6 +201,13 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     {
         components::popover::script_mod(vm);
         components::context_menu::script_mod(vm);
+    }
+    #[cfg(feature = "feedback")]
+    {
+        components::badge::script_mod(vm);
+        components::progress::script_mod(vm);
+        components::alert::script_mod(vm);
+        components::toast::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -4968,5 +4996,307 @@ mod tests {
         assert_eq!(owner_cb.changed(&cancel_acts), None);
         assert_eq!(quota_num.committed(&cancel_acts), None);
         assert_eq!(form.field_changed(&cancel_acts), None);
+    }
+
+    #[cfg(feature = "feedback")]
+    #[test]
+    fn toast_alert_badge_and_progress_enforce_queue_pause_wrap_exact_a11y_and_reduced_motion_halt()
+    {
+        fn build_feedback_script(vm: &mut ScriptVm) -> ScriptValue {
+            script_eval!(vm, {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+                View{
+                    width: 640 height: 480 flow: Down padding: 12 spacing: 10
+                    active_inp := KitTextInput{
+                        width: 240
+                        a11y_name: "Focused editor"
+                        text: "Keep focus here"
+                    }
+                    View{
+                        width: Fill height: Fit flow: Right spacing: 8
+                        b_zero_hide := KitBadge{
+                            has_count: true
+                            count: 0
+                            hide_zero: true
+                            a11y_prefix: "Hidden unread"
+                        }
+                        b_zero_show := KitBadgeSecondary{
+                            has_count: true
+                            count: 0
+                            hide_zero: false
+                            a11y_prefix: "Queue"
+                        }
+                        b_over := KitBadgeDestructive{
+                            has_count: true
+                            count: 100
+                            max_count: 99
+                            a11y_prefix: "Unread"
+                        }
+                        b_btn := KitBadgeButton{
+                            text: "Plan: Pro"
+                        }
+                    }
+                    alert_info := KitAlertSuccess{
+                        title: "Deployment ready"
+                        description: "All regional health checks passed."
+                        action_text: "Inspect logs"
+                        dismissable: true
+                    }
+                    View{
+                        width: 260 height: Fit flow: Down
+                        alert_narrow := KitAlertDestructive{
+                            title: "配额即将耗尽"
+                            description: "窄窗口长中文与 200% 字号下操作按钮自动换行保持可达。"
+                            action_text: "立即扩容"
+                            dismissable: true
+                            font_scale: 2.0
+                        }
+                    }
+                    prog := KitProgress{
+                        width: 300
+                        label: "Creating project"
+                        show_value: true
+                        indeterminate: true
+                    }
+                    toaster := KitToast{
+                        max_visible: 2
+                    }
+                    host := KitHost{}
+                }
+            })
+        }
+
+        let mut cx = fresh_test_cx();
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(640.0, 480.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_feedback_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+
+        let active_inp = root.kit_text_input(&cx, ids!(active_inp));
+        let b_zero_hide = root.kit_badge(&cx, ids!(b_zero_hide));
+        let b_zero_show = root.kit_badge(&cx, ids!(b_zero_show));
+        let b_over = root.kit_badge(&cx, ids!(b_over));
+        let b_btn = root.kit_badge(&cx, ids!(b_btn));
+        let alert_info = root.kit_alert(&cx, ids!(alert_info));
+        let alert_narrow = root.kit_alert(&cx, ids!(alert_narrow));
+        let prog = root.kit_progress(&cx, ids!(prog));
+        let toaster = root.kit_toast(&cx, ids!(toaster));
+
+        win.draw(&mut cx, &mut root, 2.0);
+        active_inp.focus(&mut cx);
+        settle_focus(&mut cx, &root);
+        assert_eq!(cx.key_focus(), active_inp.area());
+
+        // 1. K-025 Badge: HideZero hides, ShowZero renders "0", 100 > 99 renders "99+" visually
+        //    while preserving exact "100" in accessible name & value, and static badges never take focus.
+        assert_eq!(b_zero_hide.display().map(|d| d.visible), Some(false));
+        assert_eq!(
+            b_zero_show.display().map(|d| (d.visual_text, d.a11y_label)),
+            Some(("0".to_owned(), "Queue: 0".to_owned()))
+        );
+        assert_eq!(
+            b_over.display().map(|d| (d.visual_text, d.a11y_label)),
+            Some(("99+".to_owned(), "Unread: 100".to_owned()))
+        );
+        let over_node =
+            inspect_node::<components::badge::KitBadge>(&cx, &root.widget(&cx, ids!(b_over)));
+        assert_eq!(root.widget(&cx, ids!(b_over)).text(), "99+");
+        assert_eq!(over_node.name.as_str(), "Unread: 100");
+        assert_eq!(over_node.value.as_str(), "100");
+        assert!(!over_node.states.contains(a11y_tree::States::FOCUSABLE));
+
+        let btn_node =
+            inspect_node::<components::badge::KitBadge>(&cx, &root.widget(&cx, ids!(b_btn)));
+        assert_eq!(btn_node.role, a11y_tree::Role::Button);
+        assert!(btn_node.states.contains(a11y_tree::States::FOCUSABLE));
+        let b_pt = root.widget(&cx, ids!(b_btn)).area().rect(&cx).pos + dvec2(18.0, 10.0);
+        let b_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &mouse_down(b_pt, 1.0), &mut Scope::empty());
+            root.handle_event(cx, &mouse_up(b_pt, 1.02), &mut Scope::empty());
+        });
+        assert!(b_btn.clicked(&b_acts));
+
+        // Re-focus active_inp to prove Toast NEVER steals input focus!
+        active_inp.focus(&mut cx);
+        settle_focus(&mut cx, &root);
+        assert_eq!(cx.key_focus(), active_inp.area());
+
+        // 2. K-024 Alert: Polite Status vs Assertive Alert, non-color-only prefix,
+        //    non-repeating live announcements across redraws, and narrow/200% action wrap!
+        let info_node =
+            inspect_node::<components::alert::KitAlert>(&cx, &root.widget(&cx, ids!(alert_info)));
+        assert_eq!(info_node.role, a11y_tree::Role::Status);
+        assert_eq!(info_node.live, a11y_tree::Live::Polite);
+        assert!(info_node.name.starts_with("Success: Deployment ready"));
+        assert!(!alert_info.is_action_wrapped());
+        assert_eq!(alert_info.announcement_count(), 1);
+
+        let narrow_node =
+            inspect_node::<components::alert::KitAlert>(&cx, &root.widget(&cx, ids!(alert_narrow)));
+        assert_eq!(narrow_node.role, a11y_tree::Role::Alert);
+        assert_eq!(narrow_node.live, a11y_tree::Live::Assertive);
+        assert!(narrow_node.name.starts_with("Error: 配额即将耗尽"));
+        assert!(alert_narrow.is_action_wrapped());
+
+        // Redrawing unchanged alerts MUST NOT increment announcement_count!
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(alert_info.announcement_count(), 1);
+
+        // 3. K-026 Progress: indeterminate animates -> 40% -> 100% -> retry with reduced_motion
+        //    schedules ZERO continuous redraws (`!cx.new_draw_event.will_redraw()`), and min==max safe!
+        assert!(prog.is_indeterminate());
+        assert!(cx.new_draw_event.will_redraw());
+
+        prog.set_value(&mut cx, 40.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let _ = std::mem::take(&mut cx.new_draw_event);
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(!cx.new_draw_event.will_redraw());
+        assert_eq!(
+            inspect_node::<components::progress::KitProgress>(&cx, &root.widget(&cx, ids!(prog)))
+                .value
+                .as_str(),
+            "40%"
+        );
+
+        prog.set_value(&mut cx, 100.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let _ = std::mem::take(&mut cx.new_draw_event);
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(prog.is_complete());
+        assert!(!cx.new_draw_event.will_redraw());
+
+        // Retry (indeterminate) WITH `reduced_motion: true` -> 0 continuous redraws!
+        prog.set_reduced_motion(&mut cx, true);
+        prog.set_indeterminate(&mut cx, true);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let _ = std::mem::take(&mut cx.new_draw_event);
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(
+            !cx.new_draw_event.will_redraw(),
+            "reduced_motion indeterminate progress must not schedule continuous NextFrame redraws"
+        );
+
+        prog.set_bounds(&mut cx, 10.0, 10.0);
+        prog.set_value(&mut cx, 10.0);
+        assert_eq!(prog.ratio(), Some(1.0));
+
+        // 4. K-023 Toast: dedup, cap=2 + pending FIFO, zero focus theft, hover pause & resume,
+        //    same-frame manual close + timeout single removal, theme reload, and timer teardown!
+        assert_eq!(
+            toaster.show(
+                &mut cx,
+                ToastSpec::new("t1", "Project created")
+                    .with_tone(ToastTone::Success)
+                    .with_action("Undo")
+                    .with_duration_ms(1_000),
+            ),
+            ToastEnqueueOutcome::ShownNew
+        );
+        assert_eq!(
+            toaster.show(
+                &mut cx,
+                ToastSpec::new("t2", "Quota warning")
+                    .with_tone(ToastTone::Warning)
+                    .with_duration_ms(2_000),
+            ),
+            ToastEnqueueOutcome::ShownNew
+        );
+        assert_eq!(
+            toaster.show(
+                &mut cx,
+                ToastSpec::new("t3", "Queued third")
+                    .with_tone(ToastTone::Info)
+                    .with_duration_ms(1_500),
+            ),
+            ToastEnqueueOutcome::QueuedPending
+        );
+        assert_eq!(
+            toaster.show(
+                &mut cx,
+                ToastSpec::new("t1", "Project created (dedup)")
+                    .with_tone(ToastTone::Success)
+                    .with_action("Undo")
+                    .with_duration_ms(1_000),
+            ),
+            ToastEnqueueOutcome::UpdatedVisible
+        );
+        assert_eq!(toaster.visible_count(), 2);
+        assert_eq!(toaster.pending_count(), 1);
+        assert!(toaster.is_timer_active());
+        assert_eq!(
+            cx.key_focus(),
+            active_inp.area(),
+            "showing toasts must NEVER steal focus from the user's active input"
+        );
+
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+
+        // Hover over visible toast stack pauses countdown!
+        root.handle_event(
+            &mut cx,
+            &mouse_move(dvec2(600.0, 440.0), 2.0),
+            &mut Scope::empty(),
+        );
+        assert!(toaster.is_paused());
+        assert!(!toaster.is_timer_active());
+        assert!(toaster.advance_time_ms(&mut cx, 3_000).is_empty());
+        assert_eq!(toaster.remaining_ms("t1"), Some(1_000));
+
+        // Leave hover resumes exact remaining duration!
+        root.handle_event(
+            &mut cx,
+            &mouse_move(dvec2(10.0, 10.0), 2.1),
+            &mut Scope::empty(),
+        );
+        assert!(!toaster.is_paused());
+        assert!(toaster.is_timer_active());
+        assert!(toaster.advance_time_ms(&mut cx, 600).is_empty());
+        assert_eq!(toaster.remaining_ms("t1"), Some(400));
+
+        // Theme reload preserves active toast queue and reduced-motion progress!
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                makepad_widgets::script_mod(vm);
+                super::script_mod(vm);
+                let reloaded_val = build_feedback_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        set_base_theme(&mut cx, BaseTheme::Light);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(toaster.visible_count(), 2);
+        assert_eq!(toaster.pending_count(), 1);
+
+        // Same-frame manual close + timeout advance removes `t1` STRICTLY ONCE!
+        let race_acts = cx.capture_actions(|cx| {
+            assert!(toaster.dismiss(cx, "t1"));
+            let _ = toaster.advance_time_ms(cx, 500);
+        });
+        let dismissed = toaster.dismissed(&race_acts);
+        assert_eq!(
+            dismissed,
+            vec![("t1".to_owned(), ToastDismissReason::ManualClose)],
+            "same-frame close + timeout must emit strictly ONE removal for t1"
+        );
+        assert_eq!(toaster.visible_ids(), vec!["t2", "t3"]);
+        assert_eq!(cx.key_focus(), active_inp.area());
+
+        // Teardown on window destroy stops all timers cleanly!
+        toaster.teardown(&mut cx);
+        assert_eq!(toaster.visible_count(), 0);
+        assert_eq!(toaster.pending_count(), 0);
+        assert!(!toaster.is_timer_active());
     }
 }

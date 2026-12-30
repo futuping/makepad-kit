@@ -25,6 +25,9 @@ script_mod! {
         close: crate_resource("self:resources/icons/x.svg")
         copy: crate_resource("self:resources/icons/copy.svg")
         info: crate_resource("self:resources/icons/info.svg")
+        circle_check: crate_resource("self:resources/icons/circle-check.svg")
+        triangle_alert: crate_resource("self:resources/icons/triangle-alert.svg")
+        circle_alert: crate_resource("self:resources/icons/circle-alert.svg")
         eye: crate_resource("self:resources/icons/eye.svg")
         eye_off: crate_resource("self:resources/icons/eye-off.svg")
     }

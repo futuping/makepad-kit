@@ -1,6 +1,6 @@
 # Makepad Kit
 
-A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline and **v0.1**'s 12 resident controls (`KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog`) plus per-window `KitHost`, **v0.2** introduces optional feature-gated component families including `forms` (`KitTextArea`, `KitPasswordInput`, `KitNumberInput`, `KitRadioGroup`, `KitSlider`, `KitSearchInput`, `KitComboBox`, `KitForm`) and `overlays` (`KitPopover`, `KitContextMenu`), alongside the [Workspace Settings sample](tests/fixtures/kit-only/examples/settings.rs), [Advanced Forms consumer](tests/fixtures/kit-only/examples/advanced_forms.rs), [Advanced Overlays consumer](tests/fixtures/kit-only/examples/advanced_overlays.rs), and [compatibility matrix](docs/compatibility.md), with light and dark palettes aligned to [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
+A community UI kit for [Makepad](https://github.com/makepad/makepad), written in Rust. Building on the M0 Button baseline and **v0.1**'s 12 resident controls (`KitLabel`, `KitIcon`, `KitDivider`, `KitButton`, `KitIconButton`, `KitTextInput`, `KitCheckBox`, `KitSwitch`, `KitField`, `KitSelect`, `KitTooltip`, `KitDialog`) plus per-window `KitHost`, **v0.2** introduces optional feature-gated component families including `forms` (`KitTextArea`, `KitPasswordInput`, `KitNumberInput`, `KitRadioGroup`, `KitSlider`, `KitSearchInput`, `KitComboBox`, `KitForm`), `overlays` (`KitPopover`, `KitContextMenu`), and `feedback` (`KitToast`, `KitAlert`, `KitBadge`, `KitProgress`), alongside the [Workspace Settings sample](tests/fixtures/kit-only/examples/settings.rs), [Advanced Forms consumer](tests/fixtures/kit-only/examples/advanced_forms.rs), [Advanced Overlays consumer](tests/fixtures/kit-only/examples/advanced_overlays.rs), [Feedback consumer](tests/fixtures/kit-only/examples/feedback.rs), and [compatibility matrix](docs/compatibility.md), with light and dark palettes aligned to [shadcn/ui Base](https://ui.shadcn.com/docs/components/base/button).
 
 [**Live Web Gallery**](https://futuping.github.io/makepad-kit/) · [**Live Settings Demo**](https://futuping.github.io/makepad-kit/settings.html) · [Run the portal locally](#run-the-web-portal) · [Settings sample](tests/fixtures/kit-only/examples/settings.rs) · [Minimal consumer](tests/fixtures/kit-only/src/main.rs) · [Foundation consumer](tests/fixtures/kit-only/examples/foundation.rs) · [Forms consumer](tests/fixtures/kit-only/examples/forms.rs) · [Overlays consumer](tests/fixtures/kit-only/examples/overlays.rs) · [Compatibility](docs/compatibility.md) · [Visual checks](tests/visual/README.md) · [路线与开发交接](HANDOFF.md)
 
@@ -32,7 +32,7 @@ The [external consumer](tests/fixtures/kit-only) depends only on `makepad-kit`. 
 [dependencies]
 makepad-kit = { path = "../makepad-kit/crates/kit", default-features = false }
 # Enable optional v0.2+ families as needed, e.g.:
-# makepad-kit = { path = "../makepad-kit/crates/kit", default-features = false, features = ["forms", "overlays"] }
+# makepad-kit = { path = "../makepad-kit/crates/kit", default-features = false, features = ["forms", "overlays", "feedback"] }
 ```
 
 Expose the Makepad crate at the app root for macro expansion.
@@ -141,6 +141,10 @@ host := KitHost{}
 | `KitSelectSm` / `KitSelect` | Trigger `28` / `32`; item `28` (`4px` popup pad) | Geist Regular `12.8` / `14` + `16px` chevron | `8` / `10` (popup `10`, item `8`) |
 | `KitPopover` (`features = ["overlays"]`) | Default `288` (`min 160`, `10px` pad/gap, `4px` offset) | `14px` Medium title + `14px` Regular description | `10` |
 | `KitContextMenu` (`features = ["overlays"]`) | Min `144` (`max 320`, `4px` pad, `28px` rows, `9px` sep) | Geist Regular `14` + `12px` shortcut / `14px` chevron | `10` (item `8`) |
+| `KitToast` / `KitToaster` (`features = ["feedback"]`) | Card `356` (`14×12` pad, `10px` gap, `8px` stack gap) | `14px` Medium title + `12.8px` Regular description + `16px` tone icon | `10` (action/close `7`) |
+| `KitAlert` + `Info`/`Success`/`Warning`/`Destructive` (`features = ["feedback"]`) | `Fill` × `Fit` (`12×10` pad, `10px` col gap, `< 360px` / `200%` action wrap) | `14px` Medium title + `14px` Regular body + `16px` tone icon | `10` |
+| `KitBadge` + `Secondary`/`Outline`/`Destructive`/`Button` (`features = ["feedback"]`) | Height `20` (`8px` pad, max `180px`, `99+` visual / exact a11y) | Geist Medium `12` | Pill (`10`) |
+| `KitProgress` (`features = ["feedback"]`) | `Fill` × `Fit` (`4px` track, `8px` header gap, reduced-motion static halt) | `14px` Medium label + `14px` Regular percent | Track `2` |
 | `KitTooltip` | `Fit` (`12×6` pad, `6px` gap, max `260px`) | Geist Regular `12` | `8` |
 | `KitDialog` + `KitHost` | Card `420` (`20px` pad, `16px` gap); host `0×0` | `16px` SemiBold title + `14px` Regular description | `14` |
 

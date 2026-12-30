@@ -5,6 +5,7 @@ use makepad_kit::prelude::*;
 pub mod catalog;
 mod pages_a;
 mod pages_b;
+mod pages_feedback;
 mod pages_forms;
 mod pages_overlays;
 pub mod theme;
@@ -156,6 +157,8 @@ script_mod! {
                             View{ height: 18 width: Fill }
                             SidebarSectionLabel{ text: "Components" }
                             View{ height: 4 width: Fill }
+                            nav_alert := SidebarItem{ text: "Alert" }
+                            nav_badge := SidebarItem{ text: "Badge" }
                             nav_button := SidebarItem{ text: "Button" active: true }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
                             nav_combobox := SidebarItem{ text: "Combobox" }
@@ -175,8 +178,10 @@ script_mod! {
                             nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
                             nav_popover := SidebarItem{ text: "Popover" }
+                            nav_progress := SidebarItem{ text: "Progress" }
                             nav_select := SidebarItem{ text: "Select" }
                             nav_switch := SidebarItem{ text: "Switch" }
+                            nav_toast := SidebarItem{ text: "Toast" }
                             nav_tooltip := SidebarItem{ text: "Tooltip" }
                         }
                         SolidView{ width: 1 height: Fill draw_bg.color: wp.subtle_border }
@@ -251,6 +256,8 @@ script_mod! {
                             page_intro := IntroPage{ visible: false }
                             page_install := InstallPage{ visible: false }
                             page_settings := SettingsPage{ visible: false }
+                            page_alert := AlertPage{ visible: false }
+                            page_badge := BadgePage{ visible: false }
                             page_button := ButtonPage{ visible: true }
                             page_checkbox := CheckboxPage{ visible: false }
                             page_combobox := ComboboxPage{ visible: false }
@@ -270,8 +277,10 @@ script_mod! {
                             page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
                             page_popover := PopoverPage{ visible: false }
+                            page_progress := ProgressPage{ visible: false }
                             page_select := SelectPage{ visible: false }
                             page_switch := SwitchPage{ visible: false }
+                            page_toast := ToastPage{ visible: false }
                             page_tooltip := TooltipPage{ visible: false }
 
                             // Shared Component Installation & Usage Section
@@ -586,6 +595,16 @@ pub struct PortalState {
     pop_trigger_mounted: bool,
     #[cfg(feature = "overlays")]
     ctx_hero_invocations: usize,
+    #[cfg(feature = "feedback")]
+    alert_hero_actions: usize,
+    #[cfg(feature = "feedback")]
+    badge_btn_clicks: usize,
+    #[cfg(feature = "feedback")]
+    toast_actions: usize,
+    #[cfg(feature = "feedback")]
+    toast_dismissed: usize,
+    #[cfg(feature = "feedback")]
+    toast_seq: usize,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -607,6 +626,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     theme::script_mod(vm);
     pages_a::script_mod(vm);
     pages_b::script_mod(vm);
+    pages_feedback::script_mod(vm);
     pages_forms::script_mod(vm);
     pages_overlays::script_mod(vm);
     self::script_mod(vm);
@@ -722,6 +742,18 @@ impl PortalState {
             for (nav_id, page_id) in [
                 (ids!(nav_context_menu), ids!(page_context_menu)),
                 (ids!(nav_popover), ids!(page_popover)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
+        }
+        #[cfg(not(feature = "feedback"))]
+        {
+            for (nav_id, page_id) in [
+                (ids!(nav_alert), ids!(page_alert)),
+                (ids!(nav_badge), ids!(page_badge)),
+                (ids!(nav_progress), ids!(page_progress)),
+                (ids!(nav_toast), ids!(page_toast)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
@@ -866,6 +898,10 @@ impl PortalState {
             ui.kit_popover(cx, ids!(pop_corner_tr)).close(cx);
             ui.kit_popover(cx, ids!(pop_ephemeral)).close(cx);
             ui.kit_context_menu(cx, ids!(ctx_hero)).close(cx);
+        }
+        #[cfg(feature = "feedback")]
+        if target != PageId::Toast {
+            let _ = ui.kit_toast(cx, ids!(portal_toaster)).clear_all(cx);
         }
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
@@ -1440,6 +1476,10 @@ impl PortalState {
         if self.handle_overlays_page_actions(cx, ui, actions) {
             return;
         }
+        #[cfg(feature = "feedback")]
+        if self.handle_feedback_page_actions(cx, ui, actions) {
+            return;
+        }
 
         // 9. Embedded Workspace Settings Block Actions
         self.handle_settings_block_actions(cx, ui, actions);
@@ -1629,6 +1669,279 @@ impl PortalState {
                 self.record_event(cx, ui, format!("{tid} -> {cmd}"));
                 return true;
             }
+        }
+        false
+    }
+
+    #[cfg(feature = "feedback")]
+    fn handle_feedback_page_actions(
+        &mut self,
+        cx: &mut Cx,
+        ui: &WidgetRef,
+        actions: &Actions,
+    ) -> bool {
+        // K-024 Alert demos
+        let alert_ok = ui.kit_alert(cx, ids!(alert_hero_success));
+        let alert_err = ui.kit_alert(cx, ids!(alert_hero_err));
+        if ui.button(cx, ids!(alert_restore_btn)).clicked(actions) {
+            ui.widget(cx, ids!(alert_hero_success))
+                .set_visible(cx, true);
+            ui.label(cx, ids!(alert_hero_status)).set_text(
+                cx,
+                &format!(
+                    "alert/default · Restored · Actions: {}",
+                    self.alert_hero_actions
+                ),
+            );
+            return true;
+        }
+        if alert_ok.action_clicked(actions) || alert_err.action_clicked(actions) {
+            self.alert_hero_actions += 1;
+            ui.label(cx, ids!(alert_hero_status)).set_text(
+                cx,
+                &format!(
+                    "alert/default · Role::Status vs Role::Alert · Actions: {}",
+                    self.alert_hero_actions
+                ),
+            );
+            self.record_event(cx, ui, format!("Alert action #{}", self.alert_hero_actions));
+            return true;
+        }
+        if alert_ok.dismissed(actions) {
+            ui.label(cx, ids!(alert_hero_status)).set_text(
+                cx,
+                &format!(
+                    "alert/default · Dismissed success alert · Actions: {}",
+                    self.alert_hero_actions
+                ),
+            );
+            self.record_event(cx, ui, "Dismissed Alert");
+            return true;
+        }
+
+        let alert_narrow = ui.kit_alert(cx, ids!(alert_narrow));
+        if let Some(scale_200) = ui.kit_switch(cx, ids!(alert_200_sw)).changed(actions) {
+            let scale = if scale_200 { 2.0 } else { 1.0 };
+            alert_narrow.set_font_scale(cx, scale);
+            ui.label(cx, ids!(alert_narrow_status)).set_text(
+                cx,
+                &format!(
+                    "alert/narrow-action · Wrapped: true · Scale: {}%",
+                    (scale * 100.0) as u32
+                ),
+            );
+            self.record_event(
+                cx,
+                ui,
+                format!("Alert font scale -> {}%", (scale * 100.0) as u32),
+            );
+            return true;
+        }
+        if ui.button(cx, ids!(alert_narrow_reset_btn)).clicked(actions) {
+            ui.widget(cx, ids!(alert_narrow)).set_visible(cx, true);
+            return true;
+        }
+        if alert_narrow.action_clicked(actions) {
+            self.record_event(cx, ui, "Clicked wrapped narrow Alert action");
+            return true;
+        }
+
+        // K-025 Badge demos
+        let badge_btn = ui.kit_badge(cx, ids!(badge_interactive_btn));
+        if badge_btn.clicked(actions) {
+            self.badge_btn_clicks += 1;
+            ui.label(cx, ids!(badge_hero_status)).set_text(
+                cx,
+                &format!(
+                    "badge/default · Static badges skip Tab; KitBadgeButton clicks: {}",
+                    self.badge_btn_clicks
+                ),
+            );
+            self.record_event(
+                cx,
+                ui,
+                format!("BadgeButton click #{}", self.badge_btn_clicks),
+            );
+            return true;
+        }
+        let badge_count = ui.kit_badge(cx, ids!(badge_count));
+        let mut badge_changed = false;
+        if ui.button(cx, ids!(badge_set_0_btn)).clicked(actions) {
+            badge_count.set_count(cx, 0);
+            badge_changed = true;
+        }
+        if ui.button(cx, ids!(badge_set_99_btn)).clicked(actions) {
+            badge_count.set_count(cx, 99);
+            badge_changed = true;
+        }
+        if ui.button(cx, ids!(badge_set_100_btn)).clicked(actions) {
+            badge_count.set_count(cx, 100);
+            badge_changed = true;
+        }
+        if let Some(hide_zero) = ui.kit_switch(cx, ids!(badge_hide_zero_sw)).changed(actions) {
+            badge_count.set_zero_policy(
+                cx,
+                if hide_zero {
+                    BadgeZeroPolicy::HideZero
+                } else {
+                    BadgeZeroPolicy::ShowZero
+                },
+            );
+            badge_changed = true;
+        }
+        if badge_changed {
+            if let Some(d) = badge_count.display() {
+                ui.label(cx, ids!(badge_overflow_status)).set_text(
+                    cx,
+                    &format!(
+                        "badge/overflow · Visible: {} · Visual: {:?} · Accessible: {:?}",
+                        d.visible, d.visual_text, d.a11y_label
+                    ),
+                );
+            }
+            return true;
+        }
+
+        // K-026 Progress demos
+        let prog_hero = ui.kit_progress(cx, ids!(prog_hero));
+        if ui.button(cx, ids!(prog_indet_btn)).clicked(actions) {
+            prog_hero.set_indeterminate(cx, true);
+            ui.label(cx, ids!(prog_hero_status)).set_text(
+                cx,
+                "progress/default · Mode: Indeterminate · Complete: false",
+            );
+            self.record_event(cx, ui, "Progress -> Indeterminate");
+            return true;
+        }
+        if ui.button(cx, ids!(prog_40_btn)).clicked(actions) {
+            prog_hero.set_value(cx, 40.0);
+            ui.label(cx, ids!(prog_hero_status)).set_text(
+                cx,
+                "progress/default · Mode: Determinate(40%) · Complete: false",
+            );
+            self.record_event(cx, ui, "Progress -> 40%");
+            return true;
+        }
+        if ui.button(cx, ids!(prog_100_btn)).clicked(actions) {
+            prog_hero.set_value(cx, 100.0);
+            ui.label(cx, ids!(prog_hero_status)).set_text(
+                cx,
+                "progress/default · Mode: Determinate(100%) · Complete: true",
+            );
+            self.record_event(cx, ui, "Progress -> 100% (complete)");
+            return true;
+        }
+
+        let prog_rm = ui.kit_progress(cx, ids!(prog_rm));
+        if let Some(rm) = ui.kit_switch(cx, ids!(prog_rm_sw)).changed(actions) {
+            prog_rm.set_reduced_motion(cx, rm);
+            ui.label(cx, ids!(prog_rm_status)).set_text(
+                cx,
+                &format!("progress/reduced-motion · ContinuousRedraw: {}", !rm),
+            );
+            return true;
+        }
+
+        // K-023 Toast demos
+        let toaster = ui.kit_toast(cx, ids!(portal_toaster));
+        let mut toast_touched = false;
+        if ui.button(cx, ids!(toast_success_btn)).clicked(actions) {
+            self.toast_seq += 1;
+            let _ = toaster.show(
+                cx,
+                ToastSpec::new("toast-project", "Project workspace created")
+                    .with_tone(ToastTone::Success)
+                    .with_description(format!("Revision #{} committed locally.", self.toast_seq)),
+            );
+            toast_touched = true;
+            self.record_event(cx, ui, "Enqueued Success Toast (focus preserved)");
+        }
+        if ui.button(cx, ids!(toast_err_btn)).clicked(actions) {
+            self.toast_seq += 1;
+            let _ = toaster.show(
+                cx,
+                ToastSpec::new(
+                    format!("toast-err-{}", self.toast_seq),
+                    "Deploy rollback available",
+                )
+                .with_tone(ToastTone::Destructive)
+                .with_description("Canary metrics exceeded threshold.")
+                .with_action("Undo"),
+            );
+            toast_touched = true;
+            self.record_event(cx, ui, "Enqueued Destructive Toast with Undo");
+        }
+        if ui.button(cx, ids!(toast_dedup_btn)).clicked(actions) {
+            self.toast_seq += 1;
+            let _ = toaster.show(
+                cx,
+                ToastSpec::new(
+                    "toast-project",
+                    format!("Project updated (v{})", self.toast_seq),
+                )
+                .with_tone(ToastTone::Info)
+                .with_description("Deduplicated in place by stable ID `toast-project`."),
+            );
+            toast_touched = true;
+            self.record_event(cx, ui, "Deduplicated Toast `toast-project`");
+        }
+        if ui.button(cx, ids!(toast_burst_btn)).clicked(actions) {
+            for i in 1..=5 {
+                self.toast_seq += 1;
+                let _ = toaster.show(
+                    cx,
+                    ToastSpec::new(
+                        format!("burst-{}-{i}", self.toast_seq),
+                        format!("Queued job #{i}"),
+                    )
+                    .with_tone(if i % 2 == 0 {
+                        ToastTone::Info
+                    } else {
+                        ToastTone::Success
+                    })
+                    .with_duration_ms(4_000),
+                );
+            }
+            toast_touched = true;
+            self.record_event(cx, ui, "Enqueued 5 concurrent Toasts (3 visible + 2 FIFO)");
+        }
+        if ui.button(cx, ids!(toast_step_btn)).clicked(actions) {
+            let _ = toaster.advance_time_ms(cx, 2_000);
+            toast_touched = true;
+        }
+        if ui.button(cx, ids!(toast_clear_btn)).clicked(actions) {
+            let _ = toaster.clear_all(cx);
+            toast_touched = true;
+        }
+        if let Some(id) = toaster.action_clicked(actions) {
+            self.toast_actions += 1;
+            toast_touched = true;
+            self.record_event(cx, ui, format!("Toast Action Undo ({id})"));
+        }
+        let dismissed = toaster.dismissed(actions);
+        if !dismissed.is_empty() {
+            self.toast_dismissed += dismissed.len();
+            toast_touched = true;
+        }
+        if toast_touched {
+            ui.label(cx, ids!(toast_hero_status)).set_text(
+                cx,
+                &format!(
+                    "toast/default · Visible: {} · Queued: {} · Actions: {}",
+                    toaster.visible_count(),
+                    toaster.pending_count(),
+                    self.toast_actions
+                ),
+            );
+            ui.label(cx, ids!(toast_queue_status)).set_text(
+                cx,
+                &format!(
+                    "toast/pause-queue · Paused: {} · Dismissed: {}",
+                    toaster.is_paused(),
+                    self.toast_dismissed
+                ),
+            );
+            return true;
         }
         false
     }
@@ -2802,6 +3115,20 @@ mod tests {
             assert_eq!(PageId::from_slug("popover"), Some(PageId::Popover));
             assert_eq!(PageId::Popover.meta().default_case_id, "popover/default");
             assert_eq!(PageId::Popover.meta().feature, Some("overlays"));
+        }
+        #[cfg(feature = "feedback")]
+        {
+            assert_eq!(PageId::from_slug("alert"), Some(PageId::Alert));
+            assert_eq!(PageId::Alert.meta().default_case_id, "alert/default");
+            assert_eq!(PageId::Alert.meta().feature, Some("feedback"));
+            assert_eq!(PageId::from_slug("badge"), Some(PageId::Badge));
+            assert_eq!(PageId::Badge.meta().default_case_id, "badge/default");
+            assert_eq!(PageId::from_slug("progress"), Some(PageId::Progress));
+            assert_eq!(PageId::Progress.meta().default_case_id, "progress/default");
+            assert_eq!(PageId::from_slug("toast"), Some(PageId::Toast));
+            assert_eq!(PageId::from_slug("sonner"), Some(PageId::Toast));
+            assert_eq!(PageId::Toast.meta().default_case_id, "toast/default");
+            assert!(PageId::component_count() >= 26);
         }
     }
 

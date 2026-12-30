@@ -14,6 +14,10 @@ pub enum PageId {
     Introduction,
     Installation,
     WorkspaceSettings,
+    #[cfg(feature = "feedback")]
+    Alert,
+    #[cfg(feature = "feedback")]
+    Badge,
     Button,
     Checkbox,
     #[cfg(feature = "forms")]
@@ -43,8 +47,12 @@ pub enum PageId {
     Label,
     #[cfg(feature = "overlays")]
     Popover,
+    #[cfg(feature = "feedback")]
+    Progress,
     Select,
     Switch,
+    #[cfg(feature = "feedback")]
+    Toast,
     Tooltip,
 }
 
@@ -69,6 +77,10 @@ impl PageId {
         Self::Introduction,
         Self::Installation,
         Self::WorkspaceSettings,
+        #[cfg(feature = "feedback")]
+        Self::Alert,
+        #[cfg(feature = "feedback")]
+        Self::Badge,
         Self::Button,
         Self::Checkbox,
         #[cfg(feature = "forms")]
@@ -98,8 +110,12 @@ impl PageId {
         Self::Label,
         #[cfg(feature = "overlays")]
         Self::Popover,
+        #[cfg(feature = "feedback")]
+        Self::Progress,
         Self::Select,
         Self::Switch,
+        #[cfg(feature = "feedback")]
+        Self::Toast,
         Self::Tooltip,
     ];
 
@@ -153,6 +169,14 @@ impl PageId {
             "contextmenu" | "kitcontextmenu" => Some(Self::ContextMenu),
             #[cfg(feature = "overlays")]
             "kitpopover" => Some(Self::Popover),
+            #[cfg(feature = "feedback")]
+            "kitalert" => Some(Self::Alert),
+            #[cfg(feature = "feedback")]
+            "kitbadge" => Some(Self::Badge),
+            #[cfg(feature = "feedback")]
+            "kitprogress" | "progress-bar" => Some(Self::Progress),
+            #[cfg(feature = "feedback")]
+            "kittoast" | "toaster" | "sonner" => Some(Self::Toast),
             _ => None,
         }
     }
@@ -323,6 +347,75 @@ two_fa_sw := KitSwitch{
 self.ui
     .kit_select(cx, ids!(region_select))
     .restore_selected_id(cx, &self.committed.region_id);"#,
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Alert,
+        slug: "alert",
+        default_case_id: "alert/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_alert),
+        container_id: ids!(page_alert),
+        title: "Alert",
+        lead: "Displays a callout for user attention (`features = [\"feedback\"]`) across `Default`, `Info`, `Success`, `Warning`, and `Destructive` tones with non-color-only icons, polite vs assertive live semantics, and narrow/200% action wrapping.",
+        toc: [
+            ("Overview", 0.0),
+            ("Narrow Viewport & 200% Font Wrap", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "alert callout banner status info success warning error destructive wrap feedback",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["feedback"] }
+use mod.kit.*
+
+KitAlertSuccess{
+    title: "Project workspace provisioned"
+    description: "All regional TLS certificates and audit sinks are active."
+    action_text: "View audit log"
+    dismissable: true
+}"#,
+        usage_code: r#"let alert = self.ui.kit_alert(cx, ids!(deploy_alert));
+if alert.action_clicked(actions) {
+    // Handle inline or wrapped alert action
+}
+if alert.dismissed(actions) {
+    // Alert dismissed cleanly
+}"#,
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Badge,
+        slug: "badge",
+        default_case_id: "badge/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_badge),
+        container_id: ids!(page_badge),
+        title: "Badge",
+        lead: "Displays a 20px status or numeric count pill (`features = [\"feedback\"]`) with zero-value display policies, `99+` overflow formatting preserving exact accessible counts, and optional button semantics.",
+        toc: [
+            ("Overview", 0.0),
+            ("Zero Policy, Overflow Cap & Ellipsis", 420.0),
+            ("Installation", 900.0),
+            ("Usage", 1180.0),
+            ("Accessibility", 1440.0),
+        ],
+        keywords: "badge pill tag chip count status overflow zero unread feedback",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["feedback"] }
+use mod.kit.*
+
+View{
+    flow: Right spacing: 8
+    KitBadge{ text: "Default" }
+    KitBadgeSecondary{ text: "Secondary" }
+    KitBadgeOutline{ text: "Outline" }
+    KitBadgeDestructive{ has_count: true count: 100 max_count: 99 a11y_prefix: "Unread" }
+}"#,
+        usage_code: r#"let badge = self.ui.kit_badge(cx, ids!(unread_badge));
+badge.set_zero_policy(cx, BadgeZeroPolicy::HideZero);
+badge.set_count(cx, 128); // Visual: "99+", accessible name: "Unread: 128""#,
     },
     PageMeta {
         id: PageId::Button,
@@ -1010,6 +1103,40 @@ if let Some(reason) = pop.closed(actions) {
     let _ = reason;
 }"#,
     },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Progress,
+        slug: "progress",
+        default_case_id: "progress/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_progress),
+        container_id: ids!(page_progress),
+        title: "Progress",
+        lead: "Displays determinate or indeterminate task progress (`features = [\"feedback\"]`) on a 4px rounded track with zero-span `NaN` guards and reduced-motion redraw halting.",
+        toc: [
+            ("Overview", 0.0),
+            ("Reduced Motion & Zero-Span Guard", 420.0),
+            ("Installation", 880.0),
+            ("Usage", 1160.0),
+            ("Accessibility", 1420.0),
+        ],
+        keywords: "progress bar loading indicator determinate indeterminate reduced-motion feedback",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["feedback"] }
+use mod.kit.*
+
+KitProgress{
+    width: Fill
+    label: "Provisioning cluster"
+    show_value: true
+    value: 40.0
+}"#,
+        usage_code: r#"let prog = self.ui.kit_progress(cx, ids!(deploy_progress));
+prog.set_indeterminate(cx, true);
+// When reduced_motion is enabled or value reaches 100%, continuous redraws stop:
+prog.set_reduced_motion(cx, true);
+prog.set_value(cx, 100.0);"#,
+    },
     PageMeta {
         id: PageId::Select,
         slug: "select",
@@ -1066,6 +1193,40 @@ if let Some(reason) = pop.closed(actions) {
 }"#,
         usage_code: r#"if let Some(on) = self.ui.kit_switch(cx, ids!(two_fa)).changed(actions) {
     // With `controlled: true`, visual state waits for set_checked(cx, on)
+}"#,
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Toast,
+        slug: "toast",
+        default_case_id: "toast/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_toast),
+        container_id: ids!(page_toast),
+        title: "Toast",
+        lead: "Non-modal per-window notification queue (`features = [\"feedback\"]`) with stable-ID deduplication, FIFO overflow queueing, hover/focus timer pause & resume, zero focus theft, and clean timer teardown.",
+        toc: [
+            ("Overview", 0.0),
+            ("Overflow Queue, Hover Pause & Clear", 440.0),
+            ("Installation", 900.0),
+            ("Usage", 1180.0),
+            ("Accessibility", 1440.0),
+        ],
+        keywords: "toast toaster sonner notification snackbar queue pause undo feedback",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["feedback"] }
+use mod.kit.*
+
+toaster := KitToast{ max_visible: 3 }"#,
+        usage_code: r#"let toaster = self.ui.kit_toast(cx, ids!(toaster));
+toaster.show(
+    cx,
+    ToastSpec::new("project-created", "Project created")
+        .with_tone(ToastTone::Success)
+        .with_action("Undo"),
+);
+if let Some(id) = toaster.action_clicked(actions) {
+    // Handle Undo for toast `id`
 }"#,
     },
     PageMeta {

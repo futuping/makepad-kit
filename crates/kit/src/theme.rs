@@ -48,6 +48,17 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     destructive_ink: #xe7000b
                     ink_p3: vec3(0.830311,0.140499,0.133175)
                     destructive_ring: #xe7000b33
+                    card: #xffffff
+                    card_stroke: #xe5e5e5
+                    info_ink: #x0284c7
+                    info_bg: vec4(2. / 255.,132. / 255.,199. / 255.,0.08)
+                    info_stroke: vec4(2. / 255.,132. / 255.,199. / 255.,0.30)
+                    success_ink: #x15803d
+                    success_bg: vec4(21. / 255.,128. / 255.,61. / 255.,0.08)
+                    success_stroke: vec4(21. / 255.,128. / 255.,61. / 255.,0.30)
+                    warning_ink: #xb45309
+                    warning_bg: vec4(180. / 255.,83. / 255.,9. / 255.,0.08)
+                    warning_stroke: vec4(180. / 255.,83. / 255.,9. / 255.,0.32)
                 }
             }
         });
@@ -94,6 +105,17 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     destructive_ink: #xff6467
                     ink_p3: vec3(0.933523,0.431714,0.42346)
                     destructive_ring: #xff646766
+                    card: #x121212
+                    card_stroke: vec4(1.0,1.0,1.0,0.12)
+                    info_ink: #x38bdf8
+                    info_bg: vec4(56. / 255.,189. / 255.,248. / 255.,0.14)
+                    info_stroke: vec4(56. / 255.,189. / 255.,248. / 255.,0.36)
+                    success_ink: #x4ade80
+                    success_bg: vec4(74. / 255.,222. / 255.,128. / 255.,0.14)
+                    success_stroke: vec4(74. / 255.,222. / 255.,128. / 255.,0.36)
+                    warning_ink: #xfbbf24
+                    warning_bg: vec4(251. / 255.,191. / 255.,36. / 255.,0.14)
+                    warning_stroke: vec4(251. / 255.,191. / 255.,36. / 255.,0.38)
                 }
             }
         });

@@ -1,3 +1,7 @@
+#[cfg(feature = "feedback")]
+pub mod alert;
+#[cfg(feature = "feedback")]
+pub mod badge;
 pub mod button;
 pub mod check_box;
 #[cfg(feature = "forms")]
@@ -19,6 +23,8 @@ pub mod number_input;
 pub mod password_input;
 #[cfg(feature = "overlays")]
 pub mod popover;
+#[cfg(feature = "feedback")]
+pub mod progress;
 #[cfg(feature = "forms")]
 pub mod radio_group;
 #[cfg(feature = "forms")]
@@ -30,4 +36,6 @@ pub mod switch;
 #[cfg(feature = "forms")]
 pub mod text_area;
 pub mod text_input;
+#[cfg(feature = "feedback")]
+pub mod toast;
 pub mod tooltip;
