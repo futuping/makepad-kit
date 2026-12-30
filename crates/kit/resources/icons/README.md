@@ -11,8 +11,10 @@ These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/luc
 | `mod.kit.icons.chevron_left` | `chevron-left.svg` | `chevron-left` |
 | `mod.kit.icons.chevron_right` | `chevron-right.svg` | `chevron-right` |
 | `mod.kit.icons.ellipsis` | `ellipsis.svg` | `ellipsis` |
+| `mod.kit.icons.arrow_up_down` | `arrow-up-down.svg` | `arrow-up-down` |
 | `mod.kit.icons.file` | `file.svg` | `file` |
 | `mod.kit.icons.folder` | `folder.svg` | `folder` |
+| `mod.kit.icons.folder_open` | `folder-open.svg` | `folder-open` |
 | `mod.kit.icons.panel_left` | `panel-left.svg` | `panel-left` |
 | `mod.kit.icons.search` | `search.svg` | `search` |
 | `mod.kit.icons.settings` | `settings.svg` | `settings` |

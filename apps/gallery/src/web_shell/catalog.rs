@@ -70,6 +70,10 @@ pub enum PageId {
     #[cfg(feature = "workbench")]
     Toolbar,
     Tooltip,
+    #[cfg(feature = "data")]
+    TreeView,
+    #[cfg(feature = "data")]
+    VirtualList,
 }
 
 pub struct PageMeta {
@@ -149,6 +153,10 @@ impl PageId {
         #[cfg(feature = "workbench")]
         Self::Toolbar,
         Self::Tooltip,
+        #[cfg(feature = "data")]
+        Self::TreeView,
+        #[cfg(feature = "data")]
+        Self::VirtualList,
     ];
 
     pub fn component_count() -> usize {
@@ -229,6 +237,10 @@ impl PageId {
             "kittabs" | "tabbar" => Some(Self::Tabs),
             #[cfg(feature = "workbench")]
             "kittoolbar" | "actionbar" => Some(Self::Toolbar),
+            #[cfg(feature = "data")]
+            "treeview" | "kittreeview" | "filetree" | "tree" => Some(Self::TreeView),
+            #[cfg(feature = "data")]
+            "virtuallist" | "kitvirtuallist" | "portallist" => Some(Self::VirtualList),
             _ => None,
         }
     }
@@ -1567,5 +1579,59 @@ if let Some(inv) = toolbar.invoked(actions) {
         usage_code: r#"// Mount `KitHost{}` once at the end of Window.body to render
 // the single per-window tooltip and select menu overlay layers.
 host := KitHost{}"#,
+    },
+    #[cfg(feature = "data")]
+    PageMeta {
+        id: PageId::TreeView,
+        slug: "tree-view",
+        default_case_id: "tree-view/default",
+        feature: Some("data"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_tree_view),
+        container_id: ids!(page_tree_view),
+        title: "Tree View",
+        lead: "Hierarchical file/node explorer (`features = [\"data\"]`) separating `expanded_ids` from `selected_id` with cycle protection, lazy async epoch guards, focus retreat on collapse, and stable-ID reorder across duplicate names.",
+        toc: [
+            ("Overview", 0.0),
+            ("Duplicate Reorder & Epoch Guard", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "tree view treeview filetree hierarchy folder expand collapse lazy reorder data",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["data"] }
+use mod.kit.*
+
+tree := KitTreeView{ width: 280 height: 300 }"#,
+        usage_code: r#"let tree = self.ui.kit_tree_view(cx, ids!(tree));
+if let Some((node_id, epoch)) = tree.load_children_requested(actions) {
+    // Resolve async children keyed by `(node_id, epoch)` (stale responses auto-discarded)
+}"#,
+    },
+    #[cfg(feature = "data")]
+    PageMeta {
+        id: PageId::VirtualList,
+        slug: "virtual-list",
+        default_case_id: "virtual-list/default",
+        feature: Some("data"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_virtual_list),
+        container_id: ids!(page_virtual_list),
+        title: "Virtual List",
+        lead: "10,000+ variable-height row virtualizer (`features = [\"data\"]`) mounting only the visible viewport + bounded overscan window, backed by an O(log N) Fenwick prefix tree and stationary `(RowId, px)` scroll anchors.",
+        toc: [
+            ("Overview", 0.0),
+            ("Prefix Correction & Recycle Isolation", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "virtual list virtuallist portallist 10000 fenwick variable height recycle scroll anchor data",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["data"] }
+use mod.kit.*
+
+vlist := KitVirtualList{ width: Fill height: 288.0 }"#,
+        usage_code: r#"let vlist = self.ui.kit_virtual_list(cx, ids!(vlist));
+assert!(vlist.mounted_row_count() <= 18); // Bounded pool even for 10,000+ rows!"#,
     },
 ];

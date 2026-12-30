@@ -12,6 +12,7 @@ forms = []
 overlays = []
 feedback = []
 workbench = []
+data = []
 
 [dependencies]
 makepad-widgets.workspace = true

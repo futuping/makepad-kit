@@ -13,6 +13,11 @@ forms = ["makepad-kit/forms"]
 overlays = ["makepad-kit/overlays"]
 feedback = ["makepad-kit/feedback"]
 workbench = ["makepad-kit/workbench"]
+data = ["makepad-kit/data"]
+
+[[example]]
+name = "data_controls"
+required-features = ["data"]
 
 [[example]]
 name = "advanced_forms"

@@ -37,6 +37,8 @@ run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Ca
     "--features", "forms,overlays,feedback", "--example", "create_project", "--target-dir", target)
 run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Cargo.toml",
     "--features", "workbench", "--example", "workbench_controls", "--target-dir", target)
+run("cargo", "build", "--locked", "--manifest-path", "tests/fixtures/kit-only/Cargo.toml",
+    "--features", "data", "--example", "data_controls", "--target-dir", target)
 # Compare this run's frames even when other tests run concurrently.
 scenario = runpy.run_path("tests/scenarios/button.py")
 folder = scenario["main"]()
@@ -57,6 +59,8 @@ create_project = runpy.run_path("tests/scenarios/create_project.py")
 create_project["main"]()
 workbench_controls = runpy.run_path("tests/scenarios/workbench_controls.py")
 workbench_controls["main"]()
+data_controls = runpy.run_path("tests/scenarios/data_controls.py")
+data_controls["main"]()
 settings = runpy.run_path("tests/scenarios/settings.py")
 settings["main"]()
 # Run both comparisons even if one fails, including in zero-tolerance mode.

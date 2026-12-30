@@ -175,6 +175,26 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "data")]
+            {
+                item.borrow::<crate::components::virtual_list::KitVirtualList>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::virtual_list::KitVirtualRowWidget>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::tree_view::KitTreeView>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::tree_view::KitTreeRowWidget>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "data"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -267,6 +287,14 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "workbench")]
     if let Some(sp) = item.borrow::<crate::components::split_pane::KitSplitPane>() {
         return (!sp.enabled()).then(|| sp.area());
+    }
+    #[cfg(feature = "data")]
+    if let Some(vl) = item.borrow::<crate::components::virtual_list::KitVirtualList>() {
+        return (!vl.enabled).then(|| vl.area());
+    }
+    #[cfg(feature = "data")]
+    if let Some(tv) = item.borrow::<crate::components::tree_view::KitTreeView>() {
+        return (!tv.enabled).then(|| tv.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

@@ -204,6 +204,20 @@ pub mod prelude {
             OverlaySide, PopoverMetrics,
         },
     };
+    #[cfg(feature = "data")]
+    pub use crate::components::{
+        tree_view::{
+            FlatTreeRow, KitTreeView, KitTreeViewAction, KitTreeViewRef, KitTreeViewWidgetExt,
+            KitTreeViewWidgetRefExt, TreeDataError, TreeExpandOutcome, TreeKeyAction,
+            TreeLoadState, TreeMoveError, TreeNodeSpec, TreeViewMetrics, TreeViewState,
+            MAX_TREE_DEPTH,
+        },
+        virtual_list::{
+            FenwickHeights, KitVirtualList, KitVirtualListAction, KitVirtualListRef,
+            KitVirtualListWidgetExt, KitVirtualListWidgetRefExt, MountedVirtualRow, ScrollAnchor,
+            VirtualListError, VirtualListMetrics, VirtualListState, VirtualRowSpec, VirtualWindow,
+        },
+    };
     pub use crate::makepad_widgets::*;
     pub use crate::{kit_app_main, KIT_FONT_ASSETS};
 }
@@ -256,6 +270,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::sidebar::script_mod(vm);
         components::split_pane::script_mod(vm);
         components::breadcrumb::script_mod(vm);
+    }
+    #[cfg(feature = "data")]
+    {
+        components::virtual_list::script_mod(vm);
+        components::tree_view::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -5777,5 +5796,195 @@ mod tests {
         cx.redraw_id += 1;
         win.draw(&mut cx, &mut root, 2.0);
         root.handle_event(&mut cx, &esc, &mut Scope::empty());
+    }
+
+    #[cfg(feature = "data")]
+    fn build_data_b3_script(vm: &mut ScriptVm) -> ScriptValue {
+        script_eval!(vm, {
+            use mod.prelude.widgets.*
+            use mod.kit.*
+
+            View{
+                width: 860
+                height: 620
+                flow: Right
+                spacing: 12
+                clip_x: false
+                clip_y: false
+
+                tree := KitTreeView{
+                    width: 280
+                    height: 300
+                }
+                vlist := KitVirtualList{
+                    width: 540
+                    height: 288
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "data")]
+    #[test]
+    fn virtual_list_and_tree_view_enforce_10k_bounded_mount_anchor_recycle_lazy_stale_and_duplicate_reorder(
+    ) {
+        let mut cx = fresh_test_cx();
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(860.0, 620.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_data_b3_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+
+        // 1. K-034 KitVirtualList: 10,000 variable-height rows -> strictly <= 18 mounted widgets!
+        let vl = root.kit_virtual_list(&cx, ids!(vlist));
+        let rows: Vec<VirtualRowSpec> = (0..10_000)
+            .map(|i| {
+                let mut r = VirtualRowSpec::new(format!("row-{i}"), format!("Event Log #{i}"));
+                if i % 4 == 0 {
+                    r = r.with_subtitle(
+                        "Multi-line diagnostic payload — 变高日志行与迟到媒体尺寸校准测试",
+                    );
+                }
+                if i == 4200 {
+                    r = r.with_error("Checksum mismatch on row-4200");
+                }
+                r
+            })
+            .collect();
+        vl.try_set_rows(&mut cx, rows).unwrap();
+
+        // 2. K-035 KitTreeView: duplicate `"index.sql"` under two folders + lazy `archive` folder!
+        let tv = root.kit_tree_view(&cx, ids!(tree));
+        tv.try_set_nodes(
+            &mut cx,
+            vec![
+                TreeNodeSpec::folder("svc-auth", None, "auth"),
+                TreeNodeSpec::leaf("auth-idx", Some("svc-auth"), "index.sql"),
+                TreeNodeSpec::folder("svc-billing", None, "billing"),
+                TreeNodeSpec::leaf("bill-idx", Some("svc-billing"), "index.sql"),
+                TreeNodeSpec::lazy_folder("svc-archive", None, "archive (lazy)"),
+            ],
+        )
+        .unwrap();
+        let _ = tv.expand_node(&mut cx, "svc-auth");
+        let _ = tv.expand_node(&mut cx, "svc-billing");
+        assert!(tv.set_selected_id(&mut cx, Some("bill-idx")));
+        let _ = tv.set_focused_id(&mut cx, Some("bill-idx"));
+        assert_eq!(tv.focused_id().as_deref(), Some("bill-idx"));
+
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(vl.total_row_count(), 10_000);
+        assert!(
+            vl.mounted_row_count() > 0 && vl.mounted_row_count() <= 18,
+            "10k KitVirtualList must mount only visible + overscan rows, got {}",
+            vl.mounted_row_count()
+        );
+
+        // Select & focus `row-4200`, anchor at `(row-4200, 12.0)`, insert at head & grow height above -> anchor stays `(row-4200, 12.0)`!
+        assert!(vl.set_selected_id(&mut cx, Some("row-4200")));
+        let _ = vl.set_focused_id(&mut cx, Some("row-4200"));
+        assert_eq!(vl.focused_id().as_deref(), Some("row-4200"));
+        let _ = vl.scroll_to_row_offset(&mut cx, "row-4200", 12.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(vl.anchor().unwrap().row_id, "row-4200");
+        assert!((vl.anchor().unwrap().in_row_offset_px - 12.0).abs() < 0.5);
+
+        vl.try_insert_rows(
+            &mut cx,
+            0,
+            vec![
+                VirtualRowSpec::new("head-a", "Inserted Head A"),
+                VirtualRowSpec::new("head-b", "Inserted Head B"),
+            ],
+        )
+        .unwrap();
+        let _ = vl.record_measured_height(&mut cx, "row-4190", 136.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(vl.anchor().unwrap().row_id, "row-4200");
+
+        // Scroll far away to `row-9800` so `row-4200` is recycled: inspect semantics tree to prove
+        // zero mounted ListItems leak `SELECTED`, `FOCUSED`, or `INVALID`!
+        let _ = vl.scroll_row_into_view(&mut cx, "row-9800");
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(vl.mounted_row_count() <= 18);
+        let mut leaked = Vec::new();
+        root.children(&mut |_, child| {
+            if child
+                .borrow::<crate::components::virtual_list::KitVirtualList>()
+                .is_some()
+            {
+                child.children(&mut |_, row_w| {
+                    let node = inspect_node::<crate::components::virtual_list::KitVirtualRowWidget>(
+                        &cx, &row_w,
+                    );
+                    if node.states.contains(a11y_tree::States::SELECTED)
+                        || node.states.contains(a11y_tree::States::FOCUSED)
+                        || node.states.contains(a11y_tree::States::INVALID)
+                    {
+                        leaked.push((node.value.as_str().to_owned(), node.states));
+                    }
+                });
+            }
+        });
+        assert!(
+            leaked.is_empty(),
+            "recycled KitVirtualRowWidget leaked state onto row-9800 window: {leaked:?}"
+        );
+
+        // TreeView: reorder `bill-idx` into `svc-auth` -> selection & focus follow `bill-idx`;
+        // collapse `svc-auth` -> focus retreats to `svc-auth` while `selected_id` stays `bill-idx`!
+        tv.move_node(&mut cx, "bill-idx", Some("svc-auth"), 0)
+            .unwrap();
+        assert_eq!(tv.selected_id().as_deref(), Some("bill-idx"));
+        assert_eq!(tv.focused_id().as_deref(), Some("bill-idx"));
+        let _ = tv.collapse_node(&mut cx, "svc-auth");
+        assert_eq!(tv.selected_id().as_deref(), Some("bill-idx"));
+        assert_eq!(tv.focused_id().as_deref(), Some("svc-auth"));
+
+        // Lazy expand `svc-archive` -> stale epoch discarded, live epoch applied, theme reload preserves selection!
+        let lazy_acts = cx.capture_actions(|cx| {
+            let _ = tv.expand_node(cx, "svc-archive");
+        });
+        let (req_id, ep1) = tv
+            .load_children_requested(&lazy_acts)
+            .expect("lazy load action");
+        assert_eq!(req_id, "svc-archive");
+        assert_eq!(
+            tv.resolve_lazy_children(
+                &mut cx,
+                "svc-archive",
+                ep1 + 99,
+                Ok(vec![TreeNodeSpec::leaf("wrong", None, "wrong.sql")]),
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            tv.resolve_lazy_children(
+                &mut cx,
+                "svc-archive",
+                ep1,
+                Ok(vec![TreeNodeSpec::leaf("arch-1", None, "2025_q4.parquet")]),
+            ),
+            Ok(true)
+        );
+
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                makepad_widgets::script_mod(vm);
+                super::script_mod(vm);
+                let reloaded_val = build_data_b3_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        set_base_theme(&mut cx, BaseTheme::Light);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(vl.selected_id().as_deref(), Some("row-4200"));
+        assert_eq!(tv.selected_id().as_deref(), Some("bill-idx"));
     }
 }

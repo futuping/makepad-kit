@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1..B2 共 33 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-027 `KitToolbar` + K-028 `KitTabs` + K-029 `KitSidebar` + K-030 `KitSplitPane` + K-031 `KitCommandPalette` + K-032 `KitShortcutRecorder` + K-033 `KitBreadcrumb`），每窗一个 `KitHost`，37 个 Web 页面含 33 个组件页与 2 个交互式 Blocks，独立消费者与七组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、**B1** 与 **B2** 已验收 → 进入 **v0.3 `B3`**（`data` 特性：`K-034 KitVirtualList`、`K-035 KitTreeView`） |
-| 下一次可见成果 | B3 交付万行变高仅挂载可视区与有界预取窗口、前缀高度实测修正且回收零焦点/选区串扰的 `KitVirtualList`，以及展开/选择分离、异步子树代次防护、方向键父子导航与跨父重排保 `NodeId` 的 `KitTreeView` |
+| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1..B3 共 35 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-027..033）+ `data`（K-034 `KitVirtualList` + K-035 `KitTreeView`），每窗一个 `KitHost`，39 个 Web 页面含 35 个组件页与 2 个交互式 Blocks，独立消费者与八组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8、**B1**、**B2** 与 **B3** 已验收 → 进入 **v0.3 `B4`**（`data` + `feedback` 特性：`K-036 KitTable`、`K-037 KitDataGrid`、`K-038 KitEmptyState`、`K-039 KitPagination`） |
+| 下一次可见成果 | B4 交付保留空表列头与长文操作列隔离的 `KitTable`、万行×12列按 `(RowId, ColumnId)` 绑定编辑与排序防错行的 `KitDataGrid`、四场景（首空/过滤无果/无权限/错误重试）防加载闪现的 `KitEmptyState`，以及删末页唯一项仅单次退页与未知总量防推测的 `KitPagination` |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -65,9 +65,9 @@
 | A7 | A1 | K-023–026，通知队列、状态展示与减少动效 | 已验收（`eda27b7`，`feedback` 特性、`KitToast`、`KitAlert`、`KitBadge`、`KitProgress`、`#alert`、`#badge`、`#progress`、`#toast`、`feedback.py`） |
 | A8 | A1–A7 | 创建项目样例、Settings 回归、三个开关组合、v0.2 报告 | 已验收（`0797e4a`，`#create-project` Block、`create_project.py`、五组特性矩阵、Settings 回归） |
 | B1 | A8 | K-031、032，统一命令与快捷键录制 | 已验收（`e0eae68`，`workbench` 特性、`KitCommandPalette`、`KitShortcutRecorder`、`#command-palette`、`#shortcut-recorder`、`workbench_controls.py`） |
-| B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 已验收（`workbench` 特性、`KitToolbar`、`KitTabs`、`KitSidebar`、`KitSplitPane`、`KitBreadcrumb`、`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`、`workbench_controls.py`） |
-| B3 | A8 | K-034、035，变高回收、树与稳定选择 | 进行中 |
-| B4 | B3 | K-036–039，小表、网格、空态和分页 | 待做 |
+| B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 已验收（`d90019a`，`workbench` 特性、`KitToolbar`、`KitTabs`、`KitSidebar`、`KitSplitPane`、`KitBreadcrumb`、`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`、`workbench_controls.py`） |
+| B3 | A8 | K-034、035，变高回收、树与稳定选择 | 已验收（`data` 特性、`KitVirtualList`、`KitTreeView`、`#virtual-list`、`#tree-view`、`data_controls.py`） |
+| B4 | B3 | K-036–039，小表、网格、空态和分页 | 进行中 |
 | B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 待做 |
 | B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 待做 |
 | C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 待做 |
@@ -736,8 +736,8 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · B2（v0.3 命令入口、导航与面板布局 · `K-027 KitToolbar`、`K-028 KitTabs`、`K-029 KitSidebar`、`K-030 KitSplitPane`、`K-033 KitBreadcrumb`）
+### 最近一批 · B3（v0.3 数据与虚拟化 · `K-034 KitVirtualList` 与 `K-035 KitTreeView`）
 
-- 基于 `e0eae68`（B1），在可选 `workbench` 特性下交付纯模型层 [workbench_nav.rs](crates/model/src/workbench_nav.rs)（`ToolbarState`、`TabsState`、`SidebarState`、`SplitPaneState`、`BreadcrumbState`）、5 套组件（[toolbar.rs](crates/kit/src/components/toolbar.rs)、[tabs.rs](crates/kit/src/components/tabs.rs)、[sidebar.rs](crates/kit/src/components/sidebar.rs)、[split_pane.rs](crates/kit/src/components/split_pane.rs)、[breadcrumb.rs](crates/kit/src/components/breadcrumb.rs)）、5 个 Web 门户组件页（`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`，累计 **37 页 / 33 个组件页 / 2 个 Blocks**）以及覆盖全部 7 个 `workbench` 组件（`K-027`..`K-033`）的独立消费者 [workbench_controls.rs](tests/fixtures/kit-only/examples/workbench_controls.rs) + [workbench_controls.py](tests/scenarios/workbench_controls.py)。
-- 端到端实测、日志零报错与反向故障注入全部通过：① `KitToolbar` 与 `KitBreadcrumb` 复用常驻 `KitHost` 弹层菜单（`--no-default-features --features workbench` 独开零 `overlays` 依赖），并修复了聚焦的 `ButtonFlat` 触发按钮在 `KeyDown(ReturnKey)` 确认关闭菜单后于同次 `KeyUp(ReturnKey)` 误重开弹层的边界缺陷，以及动态设禁用按钮首帧 `0.2s` 淡入延迟；② `KitTabs` 按稳定 `TabId` 隔离同名 `"query.sql"` 标签、支持宿主脏页拒绝关闭、中间活动页 `右邻 -> 左邻 -> 可操作空态 CTA` 回退与 `Alt+Arrow` 重排；③ `KitSidebar` 在分组折叠 + `48px` 图标轨收起 + 亮/暗重载往返中完整保留 `selected_id`、可读全名（`Group · Label (Badge)`）与 `KitHost` 提示，删除当前项按组策略确定性回退；④ `KitSplitPane` 双侧最小宽超界时优先保障主区且零负宽，存储相对 `ratio` 跨缩放与 `2×`/`1.25×` DPI 零漂移，支持拖拽预览/释放单次提交、`Escape`/失捕取消、双击/`Enter` 复位与方向键微调；⑤ `KitBreadcrumb` 20 层含重名中文路径自动折叠中间层、拦截当前末级重复打开、`Escape` 恢复 `…` 焦点。
-- 本地提交于 `main`（未推送远端）。**下一步（B3 · v0.3 数据与虚拟化）**：新增可选 `data` 特性，交付 `K-034 KitVirtualList` 与 `K-035 KitTreeView`。
+- 基于 `d90019a`（B2），新增可选 `data` 特性（`--no-default-features --features data` 独开零额外外部依赖、自带空状态槽位），新增 2 枚 ISC Lucide 图标（`folder-open`、`arrow-up-down`，累计 23 枚），交付纯模型层 [data.rs](crates/model/src/data.rs)（`FenwickHeights` `O(log N)` 前缀树、`ScrollAnchor`、`VirtualListState`、`TreeViewState`）、组件 [virtual_list.rs](crates/kit/src/components/virtual_list.rs) 与 [tree_view.rs](crates/kit/src/components/tree_view.rs)、门户页面 [pages_data.rs](apps/gallery/src/web_shell/pages_data.rs)（`#virtual-list`、`#tree-view`，累计 **39 页 / 35 个组件页 / 2 个 Blocks**）以及独立消费者 [data_controls.rs](tests/fixtures/kit-only/examples/data_controls.rs) + [data_controls.py](tests/scenarios/data_controls.py)。
+- 端到端实测与反向故障注入全部通过：① `KitVirtualList` 1 万行变高列表在 `360px` 视口下仅挂载 `14..16`（`<= 20`）个池化 `ListItem`，通过 `O(log N)` Fenwick 二分提升实时对齐多行折行实测高度，保持 `ScrollAnchor(RowId, in_row_offset_px)` 与实际视口首行在万行往返、首尾插入、上方迟到变高与字号/宽度变更中零偏移，滚至远端回收聚焦行视图零选区/错误/焦点串扰（并在反向故障注入中补强了实际视口首行索引断言）；② `KitTreeView` 严格分离 `expanded_ids` 与 `selected_id`，迭代栈防自指与多跳环无限递归，支持异步懒加载单调 `epoch` 校验（丢弃过期与已删子树响应、失败提供无递归 `"Retry"` 热区），折叠含焦点分支时焦点退回父节点，跨父重排同名 `"index.sql"` 严格跟随 `NodeId`。
+- 本地提交于 `main`（未推送远端）。**下一步（B4 · v0.3 表格、万行网格、空状态与分页）**：在 `data` 与 `feedback` 特性下交付 `K-036 KitTable`、`K-037 KitDataGrid`、`K-038 KitEmptyState` 与 `K-039 KitPagination`。

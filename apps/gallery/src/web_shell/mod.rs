@@ -6,6 +6,7 @@ pub mod catalog;
 mod pages_a;
 mod pages_b;
 mod pages_blocks;
+mod pages_data;
 mod pages_feedback;
 mod pages_forms;
 mod pages_overlays;
@@ -197,6 +198,8 @@ script_mod! {
                             nav_toast := SidebarItem{ text: "Toast" }
                             nav_toolbar := SidebarItem{ text: "Toolbar" }
                             nav_tooltip := SidebarItem{ text: "Tooltip" }
+                            nav_tree_view := SidebarItem{ text: "Tree View" }
+                            nav_virtual_list := SidebarItem{ text: "Virtual List" }
                         }
                         SolidView{ width: 1 height: Fill draw_bg.color: wp.subtle_border }
                     }
@@ -304,6 +307,8 @@ script_mod! {
                             page_toast := ToastPage{ visible: false }
                             page_toolbar := ToolbarPage{ visible: false }
                             page_tooltip := TooltipPage{ visible: false }
+                            page_tree_view := TreeViewPage{ visible: false }
+                            page_virtual_list := VirtualListPage{ visible: false }
 
                             // Shared Component Installation & Usage Section
                             component_footer_docs := FlowView{
@@ -634,6 +639,8 @@ pub struct PortalState {
     create_project: pages_blocks::CreateProjectBlockState,
     #[cfg(feature = "workbench")]
     workbench_pages: pages_workbench::WorkbenchPagesState,
+    #[cfg(feature = "data")]
+    data_pages: pages_data::DataPagesState,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -660,6 +667,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_forms::script_mod(vm);
     pages_overlays::script_mod(vm);
     pages_workbench::script_mod(vm);
+    pages_data::script_mod(vm);
     self::script_mod(vm);
 }
 
@@ -716,6 +724,8 @@ impl PortalState {
         self.create_project.init(cx, ui);
         #[cfg(feature = "workbench")]
         self.workbench_pages.init(cx, ui);
+        #[cfg(feature = "data")]
+        self.data_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -811,6 +821,16 @@ impl PortalState {
                 (ids!(nav_split_pane), ids!(page_split_pane)),
                 (ids!(nav_tabs), ids!(page_tabs)),
                 (ids!(nav_toolbar), ids!(page_toolbar)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
+        }
+        #[cfg(not(feature = "data"))]
+        {
+            for (nav_id, page_id) in [
+                (ids!(nav_tree_view), ids!(page_tree_view)),
+                (ids!(nav_virtual_list), ids!(page_virtual_list)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
@@ -1567,6 +1587,11 @@ impl PortalState {
         }
         #[cfg(feature = "workbench")]
         if let Some(note) = self.workbench_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(feature = "data")]
+        if let Some(note) = self.data_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3258,6 +3283,19 @@ mod tests {
             assert_eq!(PageId::from_slug("resizable"), Some(PageId::SplitPane));
             assert_eq!(PageId::from_slug("tabs"), Some(PageId::Tabs));
             assert_eq!(PageId::from_slug("toolbar"), Some(PageId::Toolbar));
+        }
+        #[cfg(feature = "data")]
+        {
+            assert_eq!(PageId::from_slug("tree-view"), Some(PageId::TreeView));
+            assert_eq!(PageId::from_slug("filetree"), Some(PageId::TreeView));
+            assert_eq!(PageId::TreeView.meta().default_case_id, "tree-view/default");
+            assert_eq!(PageId::TreeView.meta().feature, Some("data"));
+            assert_eq!(PageId::from_slug("virtual-list"), Some(PageId::VirtualList));
+            assert_eq!(
+                PageId::VirtualList.meta().default_case_id,
+                "virtual-list/default"
+            );
+            assert_eq!(PageId::VirtualList.meta().feature, Some("data"));
         }
     }
 
