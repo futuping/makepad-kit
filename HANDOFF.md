@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1 共 28 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-031 `KitCommandPalette` + K-032 `KitShortcutRecorder`），每窗一个 `KitHost`，32 个 Web 页面含 28 个组件页与 2 个交互式 Blocks，独立消费者（最小/基础/表单/高级表单/浮层/高级浮层/反馈/创建项目/工作台命令/设置）与七组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8 与 **B1** 已验收 → 进入 **v0.3 `B2`**（`workbench` 特性：`K-027 KitToolbar`、`K-028 KitTabs`、`K-029 KitSidebar`、`K-030 KitSplitPane`、`K-033 KitBreadcrumb`） |
-| 下一次可见成果 | B2 交付共用 `CommandInvoke` 的自适应溢出 `KitToolbar`、稳定 `TabId` 与相邻回退 `KitTabs`、折叠保选中与可读名的 `KitSidebar`、受最小宽度约束且跨 DPI 无漂移的 `KitSplitPane`，以及 20 层折叠祖先菜单 `KitBreadcrumb` |
+| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1..B2 共 33 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-027 `KitToolbar` + K-028 `KitTabs` + K-029 `KitSidebar` + K-030 `KitSplitPane` + K-031 `KitCommandPalette` + K-032 `KitShortcutRecorder` + K-033 `KitBreadcrumb`），每窗一个 `KitHost`，37 个 Web 页面含 33 个组件页与 2 个交互式 Blocks，独立消费者与七组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8、**B1** 与 **B2** 已验收 → 进入 **v0.3 `B3`**（`data` 特性：`K-034 KitVirtualList`、`K-035 KitTreeView`） |
+| 下一次可见成果 | B3 交付万行变高仅挂载可视区与有界预取窗口、前缀高度实测修正且回收零焦点/选区串扰的 `KitVirtualList`，以及展开/选择分离、异步子树代次防护、方向键父子导航与跨父重排保 `NodeId` 的 `KitTreeView` |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -64,9 +64,9 @@
 | A6 | A3、A5 | K-020，表单草稿、错误定位、单次提交及失败回退 | 已验收（`9a82cfc`，`forms` 特性、`KitForm`、`#form`、`advanced_forms.py`） |
 | A7 | A1 | K-023–026，通知队列、状态展示与减少动效 | 已验收（`eda27b7`，`feedback` 特性、`KitToast`、`KitAlert`、`KitBadge`、`KitProgress`、`#alert`、`#badge`、`#progress`、`#toast`、`feedback.py`） |
 | A8 | A1–A7 | 创建项目样例、Settings 回归、三个开关组合、v0.2 报告 | 已验收（`0797e4a`，`#create-project` Block、`create_project.py`、五组特性矩阵、Settings 回归） |
-| B1 | A8 | K-031、032，统一命令与快捷键录制 | 已验收（`workbench` 特性、`KitCommandPalette`、`KitShortcutRecorder`、`#command-palette`、`#shortcut-recorder`、`workbench_controls.py`） |
-| B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 进行中 |
-| B3 | A8 | K-034、035，变高回收、树与稳定选择 | 待做 |
+| B1 | A8 | K-031、032，统一命令与快捷键录制 | 已验收（`e0eae68`，`workbench` 特性、`KitCommandPalette`、`KitShortcutRecorder`、`#command-palette`、`#shortcut-recorder`、`workbench_controls.py`） |
+| B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 已验收（`workbench` 特性、`KitToolbar`、`KitTabs`、`KitSidebar`、`KitSplitPane`、`KitBreadcrumb`、`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`、`workbench_controls.py`） |
+| B3 | A8 | K-034、035，变高回收、树与稳定选择 | 进行中 |
 | B4 | B3 | K-036–039，小表、网格、空态和分页 | 待做 |
 | B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 待做 |
 | B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 待做 |
@@ -736,8 +736,8 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · B1（v0.3 启动 · 统一命令模型、`K-031 KitCommandPalette` 与 `K-032 KitShortcutRecorder`）
+### 最近一批 · B2（v0.3 命令入口、导航与面板布局 · `K-027 KitToolbar`、`K-028 KitTabs`、`K-029 KitSidebar`、`K-030 KitSplitPane`、`K-033 KitBreadcrumb`）
 
-- 基于 `0797e4a`（A8 v0.2 收官），新增可选 `workbench` 特性，交付纯模型层 [workbench.rs](crates/model/src/workbench.rs)（`CommandScope`、`PlatformStyle`、`ShortcutKey`、`ShortcutChord`、`CommandSpec`、`CommandInvoke`、`CommandReject`、跨窗口 `(window_id, chord)` 作用域隔离与编辑框/IME/录制器三级优先级的 `CommandRegistry`、`CommandPaletteState`、`ShortcutRecorderState`）、5 枚 ISC 许可 `24×24` Lucide 图标（累计 21 枚）、组件 [command_palette.rs](crates/kit/src/components/command_palette.rs) 与 [shortcut_recorder.rs](crates/kit/src/components/shortcut_recorder.rs)、门户页面 [pages_workbench.rs](apps/gallery/src/web_shell/pages_workbench.rs)（`#command-palette`、`#shortcut-recorder`，累计 **32 页 / 28 个组件页 / 2 个 Blocks**）以及独立消费者 [workbench_controls.rs](tests/fixtures/kit-only/examples/workbench_controls.rs) + [workbench_controls.py](tests/scenarios/workbench_controls.py)。
-- 端到端实测与反向故障注入验证全部通过：① `KitCommandPalette` 对齐官方 `shadcn/ui` `base-nova` `CommandDialog` 单框 `InputGroup` 搜索栏，支持 `⇧⌘P`/`Ctrl+Shift+P` 打开、中英双语过滤分组、跳过分组头与禁用项、高亮后变为禁用时 `Enter` 阻断不误执行、IME 组词保护、双窗同 `⌘S` 绑定独立目标（`win-a -> table-orders` vs `win-b -> table-audit`）、聚焦文本框时 `CommandScope::Panel` 编辑组合键让位于编辑器（`YieldedToTextEditor`），以及关闭后精确恢复原触发者焦点；② `KitShortcutRecorder` 录制期间拦截 `⌘S` 绝不误触发保存（`BlockedByRecorder`），展示无溢出的闭合冲突键帽与 `Override`/`Retry`/`Cancel`，拒绝裸字母与保留键 `Tab`，支持 `Escape`/失焦取消、`Clear`（`Unassigned`）与 `Default` 恢复；③ 加固 `scripts/build-web` 的 `a11y.js` 桥接（`Role::ComboBox` 上下键、录制态 `Enter`/`Space` 透传、文本框内非编辑命令组合键透传），`ego-browser` WebGL2 实测与 `/settings.html` 回归、全量 49 项单测与 `scripts/check-ui`（M0 Button `99.693%` / `99.738%`）全部通过。
-- 本地提交于 `main`（未推送远端）。**下一步（B2 · v0.3 命令入口、导航与面板布局）**：在 `workbench` 特性下交付 `K-027 KitToolbar`、`K-028 KitTabs`、`K-029 KitSidebar`、`K-030 KitSplitPane` 与 `K-033 KitBreadcrumb`。
+- 基于 `e0eae68`（B1），在可选 `workbench` 特性下交付纯模型层 [workbench_nav.rs](crates/model/src/workbench_nav.rs)（`ToolbarState`、`TabsState`、`SidebarState`、`SplitPaneState`、`BreadcrumbState`）、5 套组件（[toolbar.rs](crates/kit/src/components/toolbar.rs)、[tabs.rs](crates/kit/src/components/tabs.rs)、[sidebar.rs](crates/kit/src/components/sidebar.rs)、[split_pane.rs](crates/kit/src/components/split_pane.rs)、[breadcrumb.rs](crates/kit/src/components/breadcrumb.rs)）、5 个 Web 门户组件页（`#toolbar`、`#tabs`、`#sidebar`、`#split-pane`、`#breadcrumb`，累计 **37 页 / 33 个组件页 / 2 个 Blocks**）以及覆盖全部 7 个 `workbench` 组件（`K-027`..`K-033`）的独立消费者 [workbench_controls.rs](tests/fixtures/kit-only/examples/workbench_controls.rs) + [workbench_controls.py](tests/scenarios/workbench_controls.py)。
+- 端到端实测、日志零报错与反向故障注入全部通过：① `KitToolbar` 与 `KitBreadcrumb` 复用常驻 `KitHost` 弹层菜单（`--no-default-features --features workbench` 独开零 `overlays` 依赖），并修复了聚焦的 `ButtonFlat` 触发按钮在 `KeyDown(ReturnKey)` 确认关闭菜单后于同次 `KeyUp(ReturnKey)` 误重开弹层的边界缺陷，以及动态设禁用按钮首帧 `0.2s` 淡入延迟；② `KitTabs` 按稳定 `TabId` 隔离同名 `"query.sql"` 标签、支持宿主脏页拒绝关闭、中间活动页 `右邻 -> 左邻 -> 可操作空态 CTA` 回退与 `Alt+Arrow` 重排；③ `KitSidebar` 在分组折叠 + `48px` 图标轨收起 + 亮/暗重载往返中完整保留 `selected_id`、可读全名（`Group · Label (Badge)`）与 `KitHost` 提示，删除当前项按组策略确定性回退；④ `KitSplitPane` 双侧最小宽超界时优先保障主区且零负宽，存储相对 `ratio` 跨缩放与 `2×`/`1.25×` DPI 零漂移，支持拖拽预览/释放单次提交、`Escape`/失捕取消、双击/`Enter` 复位与方向键微调；⑤ `KitBreadcrumb` 20 层含重名中文路径自动折叠中间层、拦截当前末级重复打开、`Escape` 恢复 `…` 焦点。
+- 本地提交于 `main`（未推送远端）。**下一步（B3 · v0.3 数据与虚拟化）**：新增可选 `data` 特性，交付 `K-034 KitVirtualList` 与 `K-035 KitTreeView`。

@@ -1,5 +1,6 @@
 //! Standalone external consumer exercising `makepad-kit` `workbench` controls
-//! (`K-031 KitCommandPalette`, `K-032 KitShortcutRecorder`).
+//! (`K-027 KitToolbar`, `K-028 KitTabs`, `K-029 KitSidebar`, `K-030 KitSplitPane`,
+//! `K-031 KitCommandPalette`, `K-032 KitShortcutRecorder`, `K-033 KitBreadcrumb`).
 pub use makepad_kit::makepad_widgets;
 use makepad_kit::prelude::*;
 
@@ -13,19 +14,19 @@ script_mod! {
         ui: Root{
             main_window := Window{
                 window.title: "Makepad Kit — Workbench Controls Fixture"
-                window.inner_size: vec2(920, 700)
+                window.inner_size: vec2(960, 780)
                 pass.clear_color: mod.kit.palette.surface
                 body +: {
-                    padding: 20
+                    padding: 18
                     flow: Down
-                    spacing: 14
+                    spacing: 10
                     clip_x: false
                     clip_y: false
 
                     View{
-                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 10
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
                         clip_x: false clip_y: false
-                        KitLabelTitle{ text: "Workbench Command & Shortcut Fixture" }
+                        KitLabelTitle{ text: "Workbench Controls Fixture (B1 + B2)" }
                         View{ width: Fill height: 1 }
                         reset_btn := KitButtonOutline{ text: "Reset" }
                         toggle_theme := KitButtonOutline{ text: "Toggle theme" }
@@ -33,7 +34,7 @@ script_mod! {
 
                     // Status telemetry bar (read via makepad-remote semantics)
                     View{
-                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 12
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 10
                         clip_x: false clip_y: false
                         invoked_status := KitLabelCaption{ text: "Invoked: none (0)" }
                         win_a_status := KitLabelCaption{ text: "WinASaves: 0" }
@@ -42,57 +43,115 @@ script_mod! {
                         rec_changes_status := KitLabelCaption{ text: "RecChanges: 0" }
                         echo_status := KitLabelCaption{ text: "Echoes: 0" }
                     }
+                    View{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 10
+                        clip_x: false clip_y: false
+                        tb_status := KitLabelCaption{ text: "TB: 4/0" }
+                        tabs_status := KitLabelCaption{ text: "Tab: tab-2 (3)" }
+                        sb_status := KitLabelCaption{ text: "SB: orders (false)" }
+                        sp_status := KitLabelCaption{ text: "SP: 0.40 (240/360) c=0" }
+                        bc_status := KitLabelCaption{ text: "BC: none (true)" }
+                    }
 
                     KitDivider{}
 
-                    // Section 1: CommandPalette & Per-Window Scope / TextEditor Priority
-                    KitLabel{ text: "K-031 CommandPalette & Per-Window Shortcut Scope" }
+                    // Row 1: K-027 Toolbar + K-033 Breadcrumb
                     View{
                         width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
                         clip_x: false clip_y: false
-                        open_a_btn := KitButton{ text: "Open win-a" }
-                        open_b_btn := KitButtonOutline{ text: "Open win-b" }
-                        ctx_sw := KitSwitchSm{
-                            text: "Active window: win-b"
+                        tb_main := KitToolbar{
+                            width: 440
+                            window_id: "win-a"
+                            target_id: "table-orders"
+                        }
+                        tb_narrow_sw := KitSwitchSm{
+                            text: "Narrow TB"
                             checked: false
                         }
-                        std_style_sw := KitSwitchSm{
-                            text: "Standard labels"
-                            checked: false
+                        bc_main := KitBreadcrumb{
+                            width: 340
                         }
                     }
 
-                    inline_editor := KitTextInput{
-                        width: 440
-                        a11y_name: "Inline record editor"
-                        text: "Order #42 — CJK 中文备注"
-                    }
-
-                    KitDivider{}
-
-                    // Section 2: ShortcutRecorder (Active, Conflict/Clear/Reset, Disabled)
-                    KitLabel{ text: "K-032 ShortcutRecorder" }
+                    // Row 2: K-028 Tabs + controls
                     View{
-                        width: 560 height: Fit flow: Down spacing: 10
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
                         clip_x: false clip_y: false
-                        rec_palette := KitShortcutRecorder{
-                            width: Fill
-                            command_id: "workbench.palette"
-                            label: "Open Command Palette"
-                            a11y_name: "Open Command Palette shortcut"
+                        tabs_main := KitTabs{
+                            controlled_close: true
+                            empty_action_text: "+ New Tab"
                         }
-                        rec_export := KitShortcutRecorder{
-                            width: Fill
-                            command_id: "data.export"
-                            label: "Export CSV"
-                            a11y_name: "Export CSV shortcut"
+                        reject_dirty_sw := KitSwitchSm{
+                            text: "Reject dirty"
+                            checked: false
                         }
-                        rec_disabled := KitShortcutRecorder{
-                            width: Fill
-                            enabled: false
-                            command_id: "data.purge"
-                            label: "Purge Audit (Locked)"
-                            a11y_name: "Disabled purge shortcut"
+                        sb_del_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Delete SB sel"
+                        }
+                        sp_tight_sw := KitSwitchSm{
+                            text: "Tight mins"
+                            checked: false
+                        }
+                    }
+
+                    // Row 3: K-030 SplitPane containing K-029 Sidebar (first) + B1 Controls (second)
+                    sp_main := KitSplitPane{
+                        width: 608
+                        height: 460
+                        ratio: 0.40
+                        default_ratio: 0.40
+                        min_first_px: 180.0
+                        min_second_px: 220.0
+
+                        first: View{
+                            width: Fill height: Fill flow: Down
+                            clip_x: false clip_y: false
+                            sb_main := KitSidebar{
+                                header_title: "Datasets"
+                            }
+                        }
+
+                        second: View{
+                            width: Fill height: Fill flow: Down spacing: 10
+                            padding: Inset{ left: 10.0 right: 4.0 top: 4.0 bottom: 4.0 }
+                            clip_x: false clip_y: false
+
+                            View{
+                                width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                                clip_x: false clip_y: false
+                                open_a_btn := KitButton{ text: "Open win-a" }
+                                open_b_btn := KitButtonOutline{ text: "Open win-b" }
+                                ctx_sw := KitSwitchSm{
+                                    text: "Active window: win-b"
+                                    checked: false
+                                }
+                            }
+
+                            inline_editor := KitTextInput{
+                                width: Fill
+                                a11y_name: "Inline record editor"
+                                text: "Order #42 — CJK 中文备注"
+                            }
+
+                            rec_palette := KitShortcutRecorder{
+                                width: Fill
+                                command_id: "workbench.palette"
+                                label: "Palette"
+                                a11y_name: "Open Command Palette shortcut"
+                            }
+                            rec_export := KitShortcutRecorder{
+                                width: Fill
+                                command_id: "data.export"
+                                label: "Export CSV"
+                                a11y_name: "Export CSV shortcut"
+                            }
+                            rec_disabled := KitShortcutRecorder{
+                                width: Fill
+                                enabled: false
+                                command_id: "data.purge"
+                                label: "Purge (Locked)"
+                                a11y_name: "Disabled purge shortcut"
+                            }
                         }
                     }
 
@@ -118,6 +177,8 @@ pub struct App {
     #[rust]
     save_locked: bool,
     #[rust]
+    reject_dirty_close: bool,
+    #[rust]
     invoked_count: usize,
     #[rust]
     win_a_saves: usize,
@@ -126,6 +187,8 @@ pub struct App {
     #[rust]
     rec_changes: usize,
     #[rust]
+    sp_commits: usize,
+    #[rust]
     echoes: usize,
     #[rust]
     applying_programmatic: bool,
@@ -133,6 +196,8 @@ pub struct App {
     last_invoked: String,
     #[rust]
     last_reject: String,
+    #[rust]
+    bc_last_nav: String,
 }
 
 impl App {
@@ -165,17 +230,66 @@ impl App {
         ]
     }
 
+    fn default_tabs() -> Vec<TabSpec> {
+        vec![
+            TabSpec::new("tab-1", "query.sql").closable(true),
+            TabSpec::new("tab-2", "query.sql")
+                .closable(true)
+                .dirty(true),
+            TabSpec::new("tab-3", "schema.sql").closable(true),
+        ]
+    }
+
+    fn default_sidebar() -> Vec<SidebarGroup> {
+        vec![
+            SidebarGroup::new(
+                "datasets",
+                "Datasets",
+                vec![
+                    SidebarItem::new("overview", "Overview", WorkbenchIcon::Folder),
+                    SidebarItem::new("orders", "Orders", WorkbenchIcon::File).with_badge("42"),
+                ],
+            )
+            .with_fallback("overview"),
+            SidebarGroup::new(
+                "admin",
+                "Admin",
+                vec![SidebarItem::new("audit", "Audit", WorkbenchIcon::Info)],
+            ),
+        ]
+    }
+
+    fn long_breadcrumbs() -> Vec<BreadcrumbSegment> {
+        (0..20)
+            .map(|i| {
+                let label = if i == 0 {
+                    "Root".to_owned()
+                } else if i == 19 {
+                    "orders.parquet".to_owned()
+                } else if i % 6 == 3 {
+                    "配置中心 — 生产集群".to_owned()
+                } else {
+                    format!("dir-{i}")
+                };
+                BreadcrumbSegment::new(format!("seg-{i}"), label)
+            })
+            .collect()
+    }
+
     fn reset_all(&mut self, cx: &mut Cx) {
         self.applying_programmatic = true;
         self.active_win_b = false;
         self.save_locked = false;
+        self.reject_dirty_close = false;
         self.invoked_count = 0;
         self.win_a_saves = 0;
         self.win_b_saves = 0;
         self.rec_changes = 0;
+        self.sp_commits = 0;
         self.echoes = 0;
         self.last_invoked = "none".to_owned();
         self.last_reject = "none".to_owned();
+        self.bc_last_nav = "none".to_owned();
 
         let save_ch = ShortcutChord::primary_char('s').unwrap();
         let export_ch = ShortcutChord::primary_shift_char('e').unwrap();
@@ -198,15 +312,61 @@ impl App {
         let rec_exp = self.ui.kit_shortcut_recorder(cx, ids!(rec_export));
         rec_exp.cancel_recording(cx);
         rec_exp.set_platform_style(cx, PlatformStyle::Apple);
-        rec_exp.set_registry(Some(reg));
+        rec_exp.set_registry(Some(reg.clone()));
         rec_exp.set_bindings(cx, "data.export", Some(export_ch), Some(export_ch));
 
-        let rec_dis = self.ui.kit_shortcut_recorder(cx, ids!(rec_disabled));
-        rec_dis.set_platform_style(cx, PlatformStyle::Apple);
+        self.ui
+            .kit_shortcut_recorder(cx, ids!(rec_disabled))
+            .set_platform_style(cx, PlatformStyle::Apple);
+
+        // B2 controls
+        let mut tb_reg = CommandRegistry::new();
+        tb_reg.set_commands(vec![
+            CommandSpec::new("file.save", "Save"),
+            CommandSpec::new("data.export", "Export CSV"),
+            CommandSpec::new("panel.select_all", "Select All"),
+            CommandSpec::new("data.purge", "Purge").disabled("Read-only view"),
+        ]);
+        let tb = self.ui.kit_toolbar(cx, ids!(tb_main));
+        tb.set_width_limit(cx, Some(440.0));
+        tb.set_commands_and_entries(
+            cx,
+            tb_reg,
+            vec![
+                ToolbarEntry::primary("file.save"),
+                ToolbarEntry::separator(),
+                ToolbarEntry::secondary("data.export", 1),
+                ToolbarEntry::secondary("panel.select_all", 2),
+                ToolbarEntry::secondary("data.purge", 3),
+            ],
+        );
+
+        let tabs = self.ui.kit_tabs(cx, ids!(tabs_main));
+        tabs.set_tabs(cx, Self::default_tabs());
+        let _ = tabs.set_active_id(cx, Some("tab-2"));
+
+        let sb = self.ui.kit_sidebar(cx, ids!(sb_main));
+        sb.set_collapsed(cx, false);
+        sb.set_groups(cx, Self::default_sidebar());
+        let _ = sb.set_selected_id(cx, Some("orders"));
+
+        let sp = self.ui.kit_split_pane(cx, ids!(sp_main));
+        sp.set_constraints(cx, 180.0, 220.0);
+        sp.set_ratio(cx, 0.40);
+
+        let bc = self.ui.kit_breadcrumb(cx, ids!(bc_main));
+        bc.set_width_limit(cx, Some(340.0));
+        bc.set_segments(cx, Self::long_breadcrumbs());
 
         self.ui.kit_switch(cx, ids!(ctx_sw)).set_checked(cx, false);
         self.ui
-            .kit_switch(cx, ids!(std_style_sw))
+            .kit_switch(cx, ids!(tb_narrow_sw))
+            .set_checked(cx, false);
+        self.ui
+            .kit_switch(cx, ids!(reject_dirty_sw))
+            .set_checked(cx, false);
+        self.ui
+            .kit_switch(cx, ids!(sp_tight_sw))
             .set_checked(cx, false);
         self.ui
             .kit_text_input(cx, ids!(inline_editor))
@@ -236,6 +396,55 @@ impl App {
         self.ui
             .label(cx, ids!(echo_status))
             .set_text(cx, &format!("Echoes: {}", self.echoes));
+
+        let tb = self.ui.kit_toolbar(cx, ids!(tb_main));
+        self.ui.label(cx, ids!(tb_status)).set_text(
+            cx,
+            &format!(
+                "TB: {}/{}",
+                tb.inline_command_ids().len(),
+                tb.overflow_command_ids().len()
+            ),
+        );
+        let tabs = self.ui.kit_tabs(cx, ids!(tabs_main));
+        self.ui.label(cx, ids!(tabs_status)).set_text(
+            cx,
+            &format!(
+                "Tab: {} ({})",
+                tabs.active_id().unwrap_or_else(|| "empty".to_owned()),
+                tabs.tab_ids().len()
+            ),
+        );
+        let sb = self.ui.kit_sidebar(cx, ids!(sb_main));
+        self.ui.label(cx, ids!(sb_status)).set_text(
+            cx,
+            &format!(
+                "SB: {} ({})",
+                sb.selected_id().unwrap_or_else(|| "none".to_owned()),
+                sb.is_collapsed()
+            ),
+        );
+        let sp = self.ui.kit_split_pane(cx, ids!(sp_main));
+        let (fpx, spx) = sp.last_layout().map_or((240, 360), |l| {
+            (l.first_px.round() as i32, l.second_px.round() as i32)
+        });
+        self.ui.label(cx, ids!(sp_status)).set_text(
+            cx,
+            &format!(
+                "SP: {:.2} ({fpx}/{spx}) c={}",
+                sp.active_ratio(),
+                self.sp_commits
+            ),
+        );
+        let bc = self.ui.kit_breadcrumb(cx, ids!(bc_main));
+        self.ui.label(cx, ids!(bc_status)).set_text(
+            cx,
+            &format!(
+                "BC: {} ({})",
+                self.bc_last_nav,
+                bc.has_collapsed_ancestors()
+            ),
+        );
     }
 
     fn record_invoke(&mut self, cx: &mut Cx, inv: CommandInvoke) {
@@ -292,6 +501,21 @@ impl MatchEvent for App {
                     .kit_shortcut_recorder(cx, ids!(rec_export))
                     .changed(actions)
                     .is_some()
+                || self
+                    .ui
+                    .kit_tabs(cx, ids!(tabs_main))
+                    .activated(actions)
+                    .is_some()
+                || self
+                    .ui
+                    .kit_sidebar(cx, ids!(sb_main))
+                    .selected(actions)
+                    .is_some()
+                || self
+                    .ui
+                    .kit_split_pane(cx, ids!(sp_main))
+                    .committed(actions)
+                    .is_some()
             {
                 self.echoes += 1;
             }
@@ -312,6 +536,21 @@ impl MatchEvent for App {
                     .kit_shortcut_recorder(cx, ids!(rec_export))
                     .changed(&check_acts)
                     .is_some()
+                || self
+                    .ui
+                    .kit_tabs(cx, ids!(tabs_main))
+                    .activated(&check_acts)
+                    .is_some()
+                || self
+                    .ui
+                    .kit_sidebar(cx, ids!(sb_main))
+                    .selected(&check_acts)
+                    .is_some()
+                || self
+                    .ui
+                    .kit_split_pane(cx, ids!(sp_main))
+                    .committed(&check_acts)
+                    .is_some()
             {
                 self.echoes += 1;
                 self.sync_status(cx);
@@ -330,6 +569,96 @@ impl MatchEvent for App {
             return;
         }
 
+        // B2 controls
+        let tb = self.ui.kit_toolbar(cx, ids!(tb_main));
+        if let Some(narrow) = self.ui.kit_switch(cx, ids!(tb_narrow_sw)).changed(actions) {
+            tb.set_width_limit(cx, Some(if narrow { 104.0 } else { 440.0 }));
+            self.sync_status(cx);
+            return;
+        }
+        if let Some(inv) = tb.invoked(actions) {
+            self.record_invoke(cx, inv);
+            return;
+        }
+        if let Some(rej) = tb.rejected(actions) {
+            self.record_reject(cx, rej);
+            return;
+        }
+
+        let tabs = self.ui.kit_tabs(cx, ids!(tabs_main));
+        if let Some(rej_dirty) = self
+            .ui
+            .kit_switch(cx, ids!(reject_dirty_sw))
+            .changed(actions)
+        {
+            self.reject_dirty_close = rej_dirty;
+            self.sync_status(cx);
+            return;
+        }
+        if tabs.empty_action_requested(actions) {
+            tabs.set_tabs(
+                cx,
+                vec![TabSpec::new("tab-new", "new_query.sql").closable(true)],
+            );
+            self.sync_status(cx);
+            return;
+        }
+        if let Some(close_id) = tabs.close_requested(actions) {
+            if self.reject_dirty_close && close_id == "tab-2" {
+                self.last_reject = "DirtyTabCloseRejected".to_owned();
+                self.sync_status(cx);
+                return;
+            }
+            let _ = tabs.confirm_close(cx, &close_id);
+            self.sync_status(cx);
+            return;
+        }
+        if tabs.activated(actions).is_some() || tabs.reordered(actions).is_some() {
+            self.sync_status(cx);
+            return;
+        }
+
+        let sb = self.ui.kit_sidebar(cx, ids!(sb_main));
+        if self.ui.button(cx, ids!(sb_del_btn)).clicked(actions) {
+            if let Some(cur) = sb.selected_id() {
+                let _ = sb.remove_item(cx, &cur);
+                self.sync_status(cx);
+            }
+            return;
+        }
+        if sb.selected(actions).is_some() || sb.collapsed_changed(actions).is_some() {
+            self.sync_status(cx);
+            return;
+        }
+
+        let sp = self.ui.kit_split_pane(cx, ids!(sp_main));
+        if let Some(tight) = self.ui.kit_switch(cx, ids!(sp_tight_sw)).changed(actions) {
+            if tight {
+                sp.set_constraints(cx, 400.0, 320.0);
+            } else {
+                sp.set_constraints(cx, 180.0, 220.0);
+            }
+            self.sync_status(cx);
+            return;
+        }
+        if sp.committed(actions).is_some() {
+            self.sp_commits += 1;
+            self.sync_status(cx);
+            return;
+        }
+        if sp.preview_changed(actions).is_some() || sp.cancelled(actions) {
+            self.sync_status(cx);
+            return;
+        }
+
+        let bc = self.ui.kit_breadcrumb(cx, ids!(bc_main));
+        if let Some(nav_id) = bc.navigated(actions) {
+            self.bc_last_nav = nav_id;
+            self.sync_status(cx);
+            return;
+        }
+
+        // B1 controls
         let pal = self.ui.kit_command_palette(cx, ids!(cmd_palette));
         if self.ui.button(cx, ids!(open_a_btn)).clicked(actions) {
             pal.open(cx, "win-a", "table-orders");
@@ -343,25 +672,6 @@ impl MatchEvent for App {
             self.active_win_b = win_b;
             return;
         }
-        if let Some(std_style) = self.ui.kit_switch(cx, ids!(std_style_sw)).changed(actions) {
-            let style = if std_style {
-                PlatformStyle::Standard
-            } else {
-                PlatformStyle::Apple
-            };
-            pal.set_platform_style(cx, style);
-            self.ui
-                .kit_shortcut_recorder(cx, ids!(rec_palette))
-                .set_platform_style(cx, style);
-            self.ui
-                .kit_shortcut_recorder(cx, ids!(rec_export))
-                .set_platform_style(cx, style);
-            self.ui
-                .kit_shortcut_recorder(cx, ids!(rec_disabled))
-                .set_platform_style(cx, style);
-            return;
-        }
-
         if let Some(inv) = pal.invoked(actions) {
             self.record_invoke(cx, inv);
             return;
@@ -409,9 +719,6 @@ impl AppMain for App {
             self.reset_all(cx);
         }
 
-        // Test harness keys:
-        // - F2 toggles `file.save` enabled/disabled even while CommandPalette is open!
-        // - F3 toggles Light/Dark theme even while CommandPalette is open!
         if let Event::KeyDown(ke) = event {
             if !ke.is_repeat && ke.key_code == KeyCode::F2 {
                 self.save_locked = !self.save_locked;
@@ -443,9 +750,6 @@ impl AppMain for App {
             }
         }
 
-        // Resolve window-level shortcuts BEFORE widget event dispatch ONLY when palette is closed:
-        // Note: if any `KitShortcutRecorder` is capturing, `resolve_key_shortcut` returns
-        // `Err(BlockedByRecorder)` so `⌘S` NEVER triggers Save while recording!
         let rec_active = self
             .ui
             .kit_shortcut_recorder(cx, ids!(rec_palette))
@@ -463,7 +767,6 @@ impl AppMain for App {
                     return;
                 }
                 Err(CommandReject::BlockedByRecorder) => {
-                    // Record that Save was blocked, then forward event so recorder captures it!
                     self.record_reject(cx, CommandReject::BlockedByRecorder);
                 }
                 Err(CommandReject::NoMatchingShortcut) => {}
@@ -475,5 +778,9 @@ impl AppMain for App {
 
         self.match_event(cx, event);
         self.ui.handle_event(cx, event, &mut Scope::empty());
+        // Keep SplitPane live layout readout synced after first draw
+        if matches!(event, Event::NextFrame(_)) {
+            self.sync_status(cx);
+        }
     }
 }

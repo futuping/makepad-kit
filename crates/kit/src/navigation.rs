@@ -150,6 +150,25 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                     || item
                         .borrow::<crate::components::shortcut_recorder::KitShortcutRecorder>()
                         .is_some()
+                    || item
+                        .borrow::<crate::components::toolbar::KitToolbar>()
+                        .is_some()
+                    || item.borrow::<crate::components::tabs::KitTabs>().is_some()
+                    || item
+                        .borrow::<crate::components::tabs::KitTabItem>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::sidebar::KitSidebar>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::sidebar::KitSidebarRowWidget>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::split_pane::KitSplitPane>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::breadcrumb::KitBreadcrumb>()
+                        .is_some()
             }
             #[cfg(not(feature = "workbench"))]
             {
@@ -244,6 +263,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "workbench")]
     if let Some(rec) = item.borrow::<crate::components::shortcut_recorder::KitShortcutRecorder>() {
         return (!rec.enabled()).then(|| rec.area());
+    }
+    #[cfg(feature = "workbench")]
+    if let Some(sp) = item.borrow::<crate::components::split_pane::KitSplitPane>() {
+        return (!sp.enabled()).then(|| sp.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

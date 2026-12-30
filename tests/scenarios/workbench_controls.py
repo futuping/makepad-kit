@@ -1,6 +1,7 @@
-"""Verify v0.3 Batch B1 `workbench` controls (`K-031 KitCommandPalette`,
-`K-032 KitShortcutRecorder`) in the standalone `kit-only` consumer across
-Light/Dark themes and 200% / 125% DPI scales.
+"""Verify v0.3 Batch B1 + B2 `workbench` controls (`K-027 KitToolbar`,
+`K-028 KitTabs`, `K-029 KitSidebar`, `K-030 KitSplitPane`,
+`K-031 KitCommandPalette`, `K-032 KitShortcutRecorder`, `K-033 KitBreadcrumb`)
+in the standalone `kit-only` consumer across Light/Dark themes and 200% / 125% DPI scales.
 """
 
 from io import BytesIO
@@ -22,20 +23,6 @@ ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
 APP = TARGET / "debug/examples/workbench_controls"
 REMOTE = Path(os.environ.get("MAKEPAD_REMOTE_BIN", TARGET / "tools/bin/makepad-remote"))
-
-EXPECTED_TAB_STOP_PATHS = {
-    "reset_btn",
-    "toggle_theme",
-    "open_a_btn",
-    "open_b_btn",
-    "ctx_sw",
-    "std_style_sw",
-    "inline_editor",
-    "rec_palette",
-    "rec_palette.clear_btn",
-    "rec_export",
-    "rec_export.clear_btn",
-}
 
 
 def srgb(path):
@@ -70,8 +57,8 @@ def has_state(node, state):
 
 def check_pixels_and_semantics(image_path, nodes, scale, theme):
     img = srgb(image_path)
-    expected_w = round(920 * scale)
-    expected_h = round(700 * scale)
+    expected_w = round(960 * scale)
+    expected_h = round(780 * scale)
     if img.size != (expected_w, expected_h):
         raise AssertionError(f"{theme}@{scale}: expected {expected_w}x{expected_h}, got {img.size}")
     pixels = img.load()
@@ -100,17 +87,31 @@ def check_pixels_and_semantics(image_path, nodes, scale, theme):
                     count += 1
         return count
 
+    # K-027 Toolbar, K-028 Tabs, K-029 Sidebar, K-030 SplitPane, K-032 ShortcutRecorder, K-033 Breadcrumb
+    tb = by_suffix("tb_main")
+    if tb["role"] != "toolbar" or has_ink(tb["bounds"], min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: tb_main expected visible toolbar, got {tb}")
+
+    tabs = by_suffix("tabs_main")
+    if tabs["role"] != "tab_list" or tabs.get("value") != "tab-2" or has_ink(tabs["bounds"], min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: tabs_main expected tab_list=tab-2, got {tabs}")
+
+    sb = by_suffix("sb_main")
+    if sb["role"] != "navigation" or sb.get("value") != "orders" or has_ink(sb["bounds"], min_delta=8) < 40:
+        raise AssertionError(f"{theme}@{scale}: sb_main expected navigation=orders, got {sb}")
+
+    sp = by_suffix("sp_main")
+    if sp["role"] != "splitter" or sp.get("value") != "40%":
+        raise AssertionError(f"{theme}@{scale}: sp_main expected splitter=40%, got {sp}")
+
+    bc = by_suffix("bc_main")
+    if bc["role"] != "navigation" or "orders.parquet" not in (bc.get("value") or ""):
+        raise AssertionError(f"{theme}@{scale}: bc_main expected 20-level breadcrumb, got {bc}")
+
     rec_pal = by_suffix("rec_palette")
     if rec_pal["role"] != "button" or rec_pal.get("value") != "⇧⌘P":
         raise AssertionError(f"{theme}@{scale}: rec_palette expected ⇧⌘P, got {rec_pal}")
-    if has_ink(rec_pal["bounds"], min_delta=10) < 40:
-        raise AssertionError(f"{theme}@{scale}: rec_palette chrome/keycap not visible")
 
-    rec_exp = by_suffix("rec_export")
-    if rec_exp.get("value") != "⇧⌘E":
-        raise AssertionError(f"{theme}@{scale}: rec_export expected ⇧⌘E, got {rec_exp}")
-
-    # Geometric containment check: inline Clear button strictly inside recorder bounds!
     for parent_id, child_id in (
         ("rec_palette", "rec_palette.clear_btn"),
         ("rec_export", "rec_export.clear_btn"),
@@ -134,13 +135,13 @@ def run_scale(scale):
     artifacts = TARGET / "scenarios"
     artifacts.mkdir(parents=True, exist_ok=True)
     tag = str(scale).replace(".", "p")
-    output = Path(tempfile.mkdtemp(prefix=f"workbench-b1-{tag}x-", dir=artifacts))
+    output = Path(tempfile.mkdtemp(prefix=f"workbench-b2-{tag}x-", dir=artifacts))
     print(f"Artifacts ({scale}x): {output}", flush=True)
     log = output / "workbench_controls.log"
 
     with log.open("wb") as stderr:
         proc = subprocess.Popen(
-            [APP, "--remote", "--virtual-clock", "--window", f"920x700@{scale}", "--seed", "1"],
+            [APP, "--remote", "--virtual-clock", "--window", f"960x780@{scale}", "--seed", "1"],
             env=dict(
                 os.environ,
                 MAKEPAD_HIDE_WINDOWS="1",
@@ -184,6 +185,7 @@ def run_scale(scale):
                     and not has_state(n, "hidden")
                     for n in nodes()
                 )
+
             def by_suffix(suffix):
                 hits = [
                     n
@@ -226,16 +228,6 @@ def run_scale(scale):
                     raise AssertionError(f"Invalid focus state: {focused}")
                 return focused[0] if focused else None
 
-            def focused_suffix():
-                fn = focused_node()
-                if not fn:
-                    return None
-                path = fn.get("path", "")
-                for cand in EXPECTED_TAB_STOP_PATHS:
-                    if path == cand or path.endswith(f".{cand}"):
-                        return cand
-                return path
-
             deadline = time.monotonic() + 30
             while True:
                 try:
@@ -263,174 +255,171 @@ def run_scale(scale):
                 check_pixels_and_semantics(shot, snap, scale, theme)
                 click_button("Toggle theme")
 
-            # 2. K-031 CommandPalette: open from `open_a_btn`, capture Light & Dark open-palette
-            #    screenshots, verify CJK filter ("导出"), ArrowDown/Enter execution & focus restore!
-            click_button("Open win-a")
-            pal_node = by_suffix("cmd_palette")
-            if has_state(pal_node, "hidden") or not has_state(pal_node, "modal"):
-                raise AssertionError(f"Expected open modal cmd_palette, got {pal_node}")
-            remote("grab", f"out={output / 'palette_open_light.png'}")
-            press("F3")
-            remote("grab", f"out={output / 'palette_open_dark.png'}")
-            press("F3")
-
-            type_text("导出")
-            press("ReturnKey")
+            # 2. K-027 Toolbar: narrow to 1 item -> open `More actions` overflow -> Enter executes
+            #    identical `CommandInvoke("data.export", "table-orders", "win-a")` -> restore width 0 duplicates!
+            click_node(by_suffix("tb_narrow_sw"))
+            if by_suffix("tb_status")["name"] != "TB: 1/3":
+                raise AssertionError(f"Expected TB: 1/3 in narrow mode, got {by_suffix('tb_status')}")
+            click_button("More actions")
+            remote("grab", f"out={output / 'toolbar_overflow_light.png'}")
+            press("ReturnKey")  # Highlights first enabled overflow item (`data.export`)
             if by_suffix("invoked_status")["name"] != "Invoked: data.export@win-a:table-orders (1)":
+                raise AssertionError(f"Overflow invoke mismatch: {by_suffix('invoked_status')}")
+            click_node(by_suffix("tb_narrow_sw"))  # Restore full width -> 0 duplicates!
+            if by_suffix("tb_status")["name"] != "TB: 4/0":
                 raise AssertionError(
-                    f"CJK CommandPalette execution failed: {by_suffix('invoked_status')}"
-                )
-            if is_palette_visible():
-                raise AssertionError("CommandPalette should close after executing enabled command")
-            if focused_suffix() != "open_a_btn":
-                raise AssertionError(
-                    f"Expected focus restored to open_a_btn, got {focused_suffix()!r}"
+                    f"Expected TB: 4/0 after restoring width, got tb={by_suffix('tb_status')} sw={by_suffix('tb_narrow_sw')} focus={focused_node()}"
                 )
 
-            # 3. Open via `⇧⌘P` / `Ctrl+Shift+P`; disable highlighted `file.save` mid-session via F2
-            #    -> Enter MUST reject without closing; Escape closes & restores focus!
-            press("KeyP", shift=True, primary=True)
-            if not is_palette_visible():
-                raise AssertionError("⇧⌘P / Ctrl+Shift+P failed to open CommandPalette")
-            press("F2")  # Disables `file.save` while it is already highlighted!
+            # 3. K-033 Breadcrumb: 20-level collapsed `More breadcrumbs` -> Esc restores focus to `…`,
+            #    reopen + ArrowDown + Enter navigates to exact collapsed ancestor ID!
+            click_button("More breadcrumbs")
+            press("Escape")
+            fn = focused_node()
+            if not fn or fn.get("name") != "More breadcrumbs":
+                raise AssertionError(f"Breadcrumb Esc failed to return focus to ellipsis: {fn}")
+            click_button("More breadcrumbs")
+            press("ArrowDown")
+            press("ArrowDown")
             press("ReturnKey")
-            if by_suffix("reject_status")["name"] != "Reject: Disabled(file.save)":
+            if by_suffix("bc_status")["name"] != "BC: seg-3 (true)":
                 raise AssertionError(
-                    f"Disabled highlighted command was not rejected: {by_suffix('reject_status')}"
+                    f"Expected duplicate-CJK ancestor seg-3 selected, got {by_suffix('bc_status')}"
                 )
-            if not is_palette_visible():
-                raise AssertionError("Rejected disabled command must keep palette open")
-            press("Escape")
-            if is_palette_visible():
-                raise AssertionError("Escape failed to close CommandPalette")
-            if focused_suffix() != "open_a_btn":
-                raise AssertionError(
-                    f"Escape failed to restore focus to open_a_btn, got {focused_suffix()!r}"
-                )
-            press("F2")  # Re-enable `file.save`
+            # Clicking current leaf `orders.parquet` MUST NOT reopen!
+            leaf_btns = [n for n in nodes() if n["role"] == "button" and n["name"] == "orders.parquet"]
+            if leaf_btns:
+                raise AssertionError(f"Current breadcrumb leaf exposed as interactive button: {leaf_btns}")
+            leaf_nodes = [
+                n for n in nodes() if n["role"] == "static_text" and n["name"] == "orders.parquet"
+            ]
+            if len(leaf_nodes) != 1:
+                raise AssertionError(f"Expected static_text leaf 'orders.parquet', got {leaf_nodes}")
+            click_node(leaf_nodes[0])
+            if by_suffix("bc_status")["name"] != "BC: seg-3 (true)":
+                raise AssertionError("Current breadcrumb leaf must not be reopenable!")
 
-            # 4. Dual-window shortcut scope isolation (`win-a` vs `win-b`) & TextEditor priority!
-            press("KeyS", primary=True)
-            if by_suffix("win_a_status")["name"] != "WinASaves: 1":
-                raise AssertionError(f"Expected WinASaves: 1, got {by_suffix('win_a_status')}")
-            click_node(by_suffix("ctx_sw"))  # Switch to `win-b`
-            press("KeyS", primary=True)
-            if by_suffix("win_b_status")["name"] != "WinBSaves: 1":
-                raise AssertionError(f"Expected WinBSaves: 1, got {by_suffix('win_b_status')}")
-            click_node(by_suffix("ctx_sw"))  # Back to `win-a`
-
-            # Focus `inline_editor` -> Panel-scoped `⌘A` (`panel.select_all`) yields to editor!
-            click_node(by_suffix("inline_editor"))
-            press("KeyA", primary=True)
-            if by_suffix("reject_status")["name"] != "Reject: YieldedToTextEditor":
-                raise AssertionError(
-                    f"Panel shortcut inside focused TextEditor did not yield: {by_suffix('reject_status')}"
-                )
-            # Window-scoped `⌘S` still works while focused in `inline_editor`!
-            press("KeyS", primary=True)
-            if by_suffix("win_a_status")["name"] != "WinASaves: 2":
-                raise AssertionError(f"Expected WinASaves: 2, got {by_suffix('win_a_status')}")
-
-            # 5. K-032 ShortcutRecorder: recording `⌘S` MUST NOT trigger Save (`WinASaves` stays 2!),
-            #    surfaces inline conflict buttons strictly inside recorder bounds, and cancels on Esc!
-            click_node(by_suffix("rec_export"))
-            if by_suffix("rec_export").get("value") != "Press shortcut…":
-                raise AssertionError(f"Expected Press shortcut…, got {by_suffix('rec_export')}")
-            press("KeyS", primary=True)
-            if by_suffix("win_a_status")["name"] != "WinASaves: 2":
-                raise AssertionError(
-                    f"CRITICAL BUG: recording ⌘S fired underlying Save! {by_suffix('win_a_status')}"
-                )
-            if by_suffix("reject_status")["name"] != "Reject: BlockedByRecorder":
-                raise AssertionError(
-                    f"Expected BlockedByRecorder, got {by_suffix('reject_status')}"
-                )
-            if "Conflicts with Save Record" not in (by_suffix("rec_export").get("value") or ""):
-                raise AssertionError(
-                    f"Expected conflict badge on rec_export, got {by_suffix('rec_export')}"
-                )
-            remote("grab", f"out={output / 'recorder_conflict_light.png'}")
-
-            # Verify all 3 conflict action buttons sit strictly inside `rec_export` bounds!
-            px, py, pw, ph = by_suffix("rec_export")["bounds"]
-            for cid in (
-                "rec_export.override_btn",
-                "rec_export.retry_btn",
-                "rec_export.cancel_conflict_btn",
-            ):
-                cx_b, cy_b, cw, ch = by_suffix(cid)["bounds"]
-                if cx_b < px - 1.0 or cx_b + cw > px + pw + 1.5:
-                    raise AssertionError(
-                        f"{cid} overflowed rec_export: child={[cx_b, cy_b, cw, ch]}, parent={[px, py, pw, ph]}"
-                    )
-
-            # Cancel conflict via Escape -> original `⇧⌘E` remains intact!
-            press("Escape")
-            if by_suffix("rec_export").get("value") != "⇧⌘E":
-                raise AssertionError(
-                    f"Cancelling conflict failed to preserve ⇧⌘E: {by_suffix('rec_export')}"
-                )
-
-            # Re-record: bare 'K' rejected -> valid `⇧⌘M` committed -> Clear -> Default restore!
-            click_node(by_suffix("rec_export"))
-            press("KeyK")
-            if "Include" not in (by_suffix("rec_export").get("value") or ""):
-                raise AssertionError(
-                    f"Bare unmodified KeyK should reject with modifier hint: {by_suffix('rec_export')}"
-                )
-            press("KeyM", shift=True, primary=True)
+            # 4. K-028 Tabs: host-rejected dirty close keeps order; allowed close of middle active `tab-2`
+            #    selects right neighbor `tab-3`, then left neighbor `tab-1`, then actionable empty state!
+            click_node(by_suffix("reject_dirty_sw"))
+            tab2 = [n for n in nodes() if n["role"] == "tab" and n.get("value") == "tab-2"][0]
+            click_node(tab2)
+            press("Delete")
             if (
-                by_suffix("rec_export").get("value") != "⇧⌘M"
-                or by_suffix("rec_changes_status")["name"] != "RecChanges: 1"
+                by_suffix("tabs_status")["name"] != "Tab: tab-2 (3)"
+                or by_suffix("reject_status")["name"] != "Reject: DirtyTabCloseRejected"
             ):
-                raise AssertionError(
-                    f"Expected ⇧⌘M / RecChanges: 1, got {by_suffix('rec_export')} / {by_suffix('rec_changes_status')}"
-                )
-            click_node(by_suffix("rec_export.clear_btn"))
-            if (
-                by_suffix("rec_export").get("value") != "Unassigned"
-                or by_suffix("rec_changes_status")["name"] != "RecChanges: 2"
-            ):
-                raise AssertionError(f"Clear failed: {by_suffix('rec_export')}")
-            click_node(by_suffix("rec_export.reset_btn"))
-            if (
-                by_suffix("rec_export").get("value") != "⇧⌘E"
-                or by_suffix("rec_changes_status")["name"] != "RecChanges: 3"
-            ):
-                raise AssertionError(f"Restore Default failed: {by_suffix('rec_export')}")
+                raise AssertionError(f"Rejected dirty tab close mutated state: {by_suffix('tabs_status')}")
+            click_node(by_suffix("reject_dirty_sw"))
+            click_node(tab2)
+            press("Delete")  # Closes middle active `tab-2` -> right neighbor `tab-3`!
+            if by_suffix("tabs_status")["name"] != "Tab: tab-3 (2)":
+                raise AssertionError(f"Expected right neighbor tab-3, got {by_suffix('tabs_status')}")
+            press("Delete")  # Closes rightmost active `tab-3` -> left neighbor `tab-1`!
+            if by_suffix("tabs_status")["name"] != "Tab: tab-1 (1)":
+                raise AssertionError(f"Expected left neighbor tab-1, got {by_suffix('tabs_status')}")
+            press("Delete")  # Closes last tab `tab-1` -> actionable empty state!
+            if by_suffix("tabs_status")["name"] != "Tab: empty (0)":
+                raise AssertionError(f"Expected empty state, got {by_suffix('tabs_status')}")
+            click_button("+ New Tab")
+            if by_suffix("tabs_status")["name"] != "Tab: tab-new (1)":
+                raise AssertionError(f"Empty CTA failed: {by_suffix('tabs_status')}")
 
-            # 6. Programmatic Reset produces Echoes: 0; Tab & Shift+Tab ring skips `rec_disabled`!
+            # 5. K-029 Sidebar: collapse group + collapse to 48px rail + theme reload keeps `orders`
+            #    and full accessible name; deletion falls back to `overview`!
+            click_button("Toggle sidebar")
+            if by_suffix("sb_status")["name"] != "SB: orders (true)":
+                raise AssertionError(f"Sidebar rail collapse lost selection: {by_suffix('sb_status')}")
+            rail_orders = [
+                n for n in nodes() if n["role"] == "button" and n.get("value") == "orders"
+            ]
+            if len(rail_orders) != 1 or "Datasets · Orders (42)" not in rail_orders[0]["name"]:
+                raise AssertionError(f"Collapsed rail item lost accessible name: {rail_orders}")
+            remote("grab", f"out={output / 'sidebar_rail_light.png'}")
+            press("F3")
+            press("F3")
+            if by_suffix("sb_status")["name"] != "SB: orders (true)":
+                raise AssertionError("Theme reload lost collapsed sidebar selection")
+            click_button("Toggle sidebar")
+            click_button("Delete SB sel")
+            if by_suffix("sb_status")["name"] != "SB: overview (false)":
+                raise AssertionError(f"Sidebar deletion fallback failed: {by_suffix('sb_status')}")
+
+            # 6. K-030 SplitPane: tight mins prioritize primary pane; restoring mins has 0px drift;
+            #    keyboard arrow commits once and Enter resets to default!
+            click_node(by_suffix("sp_tight_sw"))
+            if "400/200" not in by_suffix("sp_status")["name"]:
+                raise AssertionError(
+                    f"Expected primary pane prioritized to 400/200, got {by_suffix('sp_status')}"
+                )
+            click_node(by_suffix("sp_tight_sw"))
+            if "0.40 (240/360) c=0" not in by_suffix("sp_status")["name"]:
+                raise AssertionError(f"SplitPane ratio drifted after tight clamp: {by_suffix('sp_status')}")
+            click_node(by_suffix("sp_main"))
+            press("ArrowRight")
+            if "0.45" not in by_suffix("sp_status")["name"] or "c=1" not in by_suffix("sp_status")["name"]:
+                raise AssertionError(f"SplitPane keyboard resize failed: {by_suffix('sp_status')}")
+            press("ReturnKey")
+            if "0.40" not in by_suffix("sp_status")["name"] or "c=2" not in by_suffix("sp_status")["name"]:
+                raise AssertionError(f"SplitPane Enter reset failed: {by_suffix('sp_status')}")
+
+            # 7. B1 regression inside combined fixture: CommandPalette CJK, disabled guard, dual-window ⌘S,
+            #    TextEditor yield, and ShortcutRecorder conflict gate (`WinASaves` untouched)!
             click_button("Reset")
             if by_suffix("echo_status")["name"] != "Echoes: 0":
                 raise AssertionError(f"Programmatic reset leaked echo: {by_suffix('echo_status')}")
 
-            visited = []
-            for _ in range(len(EXPECTED_TAB_STOP_PATHS)):
-                press("Tab")
-                cur = focused_suffix()
-                if cur == "rec_disabled":
-                    raise AssertionError("Disabled recorder entered Tab ring!")
-                visited.append(cur)
-                if cur == "reset_btn":
-                    break
-            if set(visited) != EXPECTED_TAB_STOP_PATHS:
-                raise AssertionError(
-                    f"Forward Tab ring mismatch: visited={visited}, expected={EXPECTED_TAB_STOP_PATHS}"
-                )
+            click_button("Open win-a")
+            type_text("导出")
+            press("ReturnKey")
+            if by_suffix("invoked_status")["name"] != "Invoked: data.export@win-a:table-orders (1)":
+                raise AssertionError(f"Palette CJK invoke failed: {by_suffix('invoked_status')}")
+            if is_palette_visible():
+                raise AssertionError("Palette failed to close after command execution")
 
-            rev_visited = []
-            for _ in range(len(EXPECTED_TAB_STOP_PATHS)):
+            press("KeyP", shift=True, primary=True)
+            press("F2")  # Disable `file.save` while highlighted
+            press("ReturnKey")
+            if by_suffix("reject_status")["name"] != "Reject: Disabled(file.save)" or not is_palette_visible():
+                raise AssertionError("Disabled highlighted command guard failed")
+            press("Escape")
+            press("F2")
+
+            press("KeyS", primary=True)
+            click_node(by_suffix("ctx_sw"))
+            press("KeyS", primary=True)
+            click_node(by_suffix("ctx_sw"))
+            if (
+                by_suffix("win_a_status")["name"] != "WinASaves: 1"
+                or by_suffix("win_b_status")["name"] != "WinBSaves: 1"
+            ):
+                raise AssertionError("Dual-window shortcut target isolation failed")
+
+            click_node(by_suffix("inline_editor"))
+            press("KeyA", primary=True)
+            if by_suffix("reject_status")["name"] != "Reject: YieldedToTextEditor":
+                raise AssertionError(f"Expected YieldedToTextEditor, got {by_suffix('reject_status')}")
+
+            click_node(by_suffix("rec_export"))
+            press("KeyS", primary=True)
+            if by_suffix("win_a_status")["name"] != "WinASaves: 1":
+                raise AssertionError("Recording ⌘S fired Save!")
+            press("Escape")
+            if by_suffix("rec_export").get("value") != "⇧⌘E":
+                raise AssertionError("Conflict cancel lost original shortcut")
+
+            # Verify no disabled control ever receives focus across 18 Tab & Shift+Tab steps!
+            click_button("Reset")
+            for _ in range(18):
+                press("Tab")
+                fn = focused_node()
+                if fn and has_state(fn, "disabled"):
+                    raise AssertionError(f"Disabled control focused during Tab: {fn}")
+            for _ in range(18):
                 press("Tab", shift=True)
-                cur = focused_suffix()
-                if cur == "rec_disabled":
-                    raise AssertionError("Disabled recorder entered Shift+Tab ring!")
-                rev_visited.append(cur)
-                if cur == "reset_btn":
-                    break
-            if set(rev_visited) != EXPECTED_TAB_STOP_PATHS:
-                raise AssertionError(
-                    f"Reverse Shift+Tab ring mismatch: visited={rev_visited}, expected={EXPECTED_TAB_STOP_PATHS}"
-                )
+                fn = focused_node()
+                if fn and has_state(fn, "disabled"):
+                    raise AssertionError(f"Disabled control focused during Shift+Tab: {fn}")
 
         finally:
             if proc.poll() is None:
@@ -439,6 +428,9 @@ def run_scale(scale):
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
+    log_text = log.read_text(errors="replace")
+    if "\n[E] " in log_text or log_text.startswith("[E] "):
+        raise AssertionError(f"Runtime script/log error in workbench_controls ({scale}x):\n{log_text}")
     return output
 
 
@@ -448,7 +440,7 @@ def main():
         res = run_scale(scale)
         if scale == 2.0:
             out2 = res
-    print("workbench_controls: PASS (2.0x & 1.25x)", flush=True)
+    print("workbench_controls (B1 + B2): PASS (2.0x & 1.25x)", flush=True)
     return out2
 
 

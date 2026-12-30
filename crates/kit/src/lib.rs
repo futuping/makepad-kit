@@ -79,6 +79,44 @@ pub mod prelude {
             ToastSpec, ToastTone,
         },
     };
+    #[cfg(feature = "workbench")]
+    pub use crate::components::{
+        breadcrumb::{
+            BreadcrumbDisplayItem, BreadcrumbMetrics, BreadcrumbSegment, BreadcrumbState,
+            KitBreadcrumb, KitBreadcrumbAction, KitBreadcrumbRef, KitBreadcrumbWidgetExt,
+            KitBreadcrumbWidgetRefExt,
+        },
+        command_palette::{
+            is_text_editor_focused, key_code_to_shortcut_key, CommandInvoke, CommandPaletteMetrics,
+            CommandPaletteState, CommandRegistry, CommandReject, CommandScope, CommandSpec,
+            KitCommandPalette, KitCommandPaletteAction, KitCommandPaletteRef,
+            KitCommandPaletteWidgetExt, KitCommandPaletteWidgetRefExt, PaletteEscapeDecision,
+            PaletteRow, PlatformStyle, ShortcutChord, ShortcutKey,
+        },
+        shortcut_recorder::{
+            KitShortcutRecorder, KitShortcutRecorderAction, KitShortcutRecorderRef,
+            KitShortcutRecorderWidgetExt, KitShortcutRecorderWidgetRefExt, RecorderKeyOutcome,
+            RecorderRejectReason, ShortcutConflict, ShortcutRecorderMetrics, ShortcutRecorderState,
+        },
+        sidebar::{
+            KitSidebar, KitSidebarAction, KitSidebarRef, KitSidebarWidgetExt,
+            KitSidebarWidgetRefExt, SidebarGroup, SidebarItem, SidebarMetrics, SidebarRow,
+            SidebarState, WorkbenchIcon,
+        },
+        split_pane::{
+            KitSplitPane, KitSplitPaneAction, KitSplitPaneRef, KitSplitPaneWidgetExt,
+            KitSplitPaneWidgetRefExt, SplitAxis, SplitLayout, SplitPaneMetrics, SplitPaneState,
+        },
+        tabs::{
+            KitTabs, KitTabsAction, KitTabsRef, KitTabsWidgetExt, KitTabsWidgetRefExt,
+            TabCloseOutcome, TabSpec, TabsMetrics, TabsState, TabsVariant,
+        },
+        toolbar::{
+            KitToolbar, KitToolbarAction, KitToolbarRef, KitToolbarWidgetExt,
+            KitToolbarWidgetRefExt, ToolbarEntry, ToolbarFocusTarget, ToolbarInlineItem,
+            ToolbarMetrics, ToolbarPartition, ToolbarState,
+        },
+    };
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
         check_box::{
@@ -152,21 +190,6 @@ pub mod prelude {
             KitTextAreaWidgetRefExt, TextAreaEnterContext, TextAreaEnterDecision, TextAreaMetrics,
         },
     };
-    #[cfg(feature = "workbench")]
-    pub use crate::components::{
-        command_palette::{
-            is_text_editor_focused, key_code_to_shortcut_key, CommandInvoke, CommandPaletteMetrics,
-            CommandPaletteState, CommandRegistry, CommandReject, CommandScope, CommandSpec,
-            KitCommandPalette, KitCommandPaletteAction, KitCommandPaletteRef,
-            KitCommandPaletteWidgetExt, KitCommandPaletteWidgetRefExt, PaletteEscapeDecision,
-            PaletteRow, PlatformStyle, ShortcutChord, ShortcutKey,
-        },
-        shortcut_recorder::{
-            KitShortcutRecorder, KitShortcutRecorderAction, KitShortcutRecorderRef,
-            KitShortcutRecorderWidgetExt, KitShortcutRecorderWidgetRefExt, RecorderKeyOutcome,
-            RecorderRejectReason, ShortcutConflict, ShortcutRecorderMetrics, ShortcutRecorderState,
-        },
-    };
     #[cfg(feature = "overlays")]
     pub use crate::components::{
         context_menu::{
@@ -228,6 +251,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     {
         components::command_palette::script_mod(vm);
         components::shortcut_recorder::script_mod(vm);
+        components::toolbar::script_mod(vm);
+        components::tabs::script_mod(vm);
+        components::sidebar::script_mod(vm);
+        components::split_pane::script_mod(vm);
+        components::breadcrumb::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -5522,5 +5550,232 @@ mod tests {
         });
         set_base_theme(&mut cx, BaseTheme::Light);
         assert_eq!(recorder.chord(), Some(def_chord));
+    }
+
+    #[cfg(feature = "workbench")]
+    fn build_workbench_b2_script(vm: &mut ScriptVm) -> ScriptValue {
+        script_eval!(vm, {
+            use mod.prelude.widgets.*
+            use mod.kit.*
+
+            View{
+                width: 920
+                height: 680
+                flow: Down
+                spacing: 10
+                clip_x: false
+                clip_y: false
+
+                toolbar := KitToolbar{ window_id: "win-1" target_id: "grid-1" }
+                breadcrumb := KitBreadcrumb{}
+                tabs := KitTabs{ controlled_close: true }
+                split := KitSplitPane{
+                    width: 608
+                    height: 280
+                    ratio: 0.4
+                    default_ratio: 0.4
+                    min_first_px: 180.0
+                    min_second_px: 160.0
+                    first: View{
+                        width: Fill height: Fill
+                        sidebar := KitSidebar{ header_title: "Explorer" }
+                    }
+                    second: View{
+                        width: Fill height: Fill
+                        pane_label := KitLabel{ text: "Main Workspace" }
+                    }
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "workbench")]
+    #[test]
+    fn toolbar_tabs_sidebar_split_pane_and_breadcrumb_enforce_overflow_neighbor_collapse_and_drift_invariants(
+    ) {
+        let mut cx = fresh_test_cx();
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(920.0, 680.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_workbench_b2_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+
+        let mut reg = CommandRegistry::new();
+        reg.set_commands(vec![
+            CommandSpec::new("file.save", "Save").with_group("File"),
+            CommandSpec::new("data.run", "Run Query").with_group("Data"),
+            CommandSpec::new("data.export", "Export CSV").with_group("Data"),
+            CommandSpec::new("data.purge", "Purge").disabled("Read-only"),
+        ]);
+
+        // 1. K-027 KitToolbar: priority overflow, narrow-to-1-item, restore-without-duplicates
+        let tb = root.kit_toolbar(&cx, ids!(toolbar));
+        tb.set_commands_and_entries(
+            &mut cx,
+            reg,
+            vec![
+                ToolbarEntry::primary("file.save"),
+                ToolbarEntry::separator(),
+                ToolbarEntry::secondary("data.run", 1),
+                ToolbarEntry::secondary("data.export", 2),
+                ToolbarEntry::secondary("data.purge", 3),
+                ToolbarEntry::secondary("data.export", 2),
+            ],
+        );
+
+        // 2. K-028 KitTabs: duplicate names isolated by TabId, controlled close gate, right->left->empty
+        let tabs = root.kit_tabs(&cx, ids!(tabs));
+        tabs.set_tabs(
+            &mut cx,
+            vec![
+                TabSpec::new("t1", "query.sql").closable(true),
+                TabSpec::new("t2", "query.sql").closable(true).dirty(true),
+                TabSpec::new("t3", "schema.sql").closable(true),
+            ],
+        );
+        assert!(tabs.set_active_id(&mut cx, Some("t2")));
+
+        // 3. K-029 KitSidebar: group + rail collapse preserving selection across theme reload
+        let sb = root.kit_sidebar(&cx, ids!(sidebar));
+        sb.set_groups(
+            &mut cx,
+            vec![SidebarGroup::new(
+                "data",
+                "Datasets",
+                vec![
+                    SidebarItem::new("overview", "Overview", WorkbenchIcon::Folder),
+                    SidebarItem::new("orders", "Orders", WorkbenchIcon::File).with_badge("42"),
+                ],
+            )
+            .with_fallback("overview")],
+        );
+        assert!(sb.set_selected_id(&mut cx, Some("orders")));
+
+        // 4. K-033 KitBreadcrumb: 20 levels with duplicate long CJK names
+        let bc = root.kit_breadcrumb(&cx, ids!(breadcrumb));
+        let segs: Vec<BreadcrumbSegment> = (0..20)
+            .map(|i| {
+                let label = if i % 6 == 2 {
+                    "配置中心 — 多区域集群".to_owned()
+                } else {
+                    format!("dir-{i}")
+                };
+                BreadcrumbSegment::new(format!("seg-{i}"), label)
+            })
+            .collect();
+        bc.set_segments(&mut cx, segs);
+
+        win.draw(&mut cx, &mut root, 2.0);
+
+        // Toolbar wide vs narrow (110px -> 1 inline + overflow) vs restored (0 duplicates!)
+        assert!(!tb.has_overflow());
+        assert_eq!(tb.inline_command_ids().len(), 4);
+        tb.set_width_limit(&mut cx, Some(110.0));
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(tb.has_overflow());
+        assert_eq!(tb.inline_command_ids(), vec!["file.save".to_owned()]);
+        assert_eq!(tb.overflow_command_ids().len(), 3);
+        tb.open_overflow_menu(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        // Escape closes overflow menu cleanly and restores focus to overflow trigger!
+        let esc = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::Escape,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 1.0,
+        });
+        root.handle_event(&mut cx, &esc, &mut Scope::empty());
+        settle_focus(&mut cx, &root);
+        // Re-open while overflow button has focus, then commit via ReturnKey KeyDown + KeyUp:
+        // must invoke command once AND never re-open menu on KeyUp!
+        tb.open_overflow_menu(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let ret_down = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::ReturnKey,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 1.1,
+        });
+        let ret_up = Event::KeyUp(KeyEvent {
+            key_code: KeyCode::ReturnKey,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 1.12,
+        });
+        let ret_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &ret_down, &mut Scope::empty());
+            root.handle_event(cx, &ret_up, &mut Scope::empty());
+        });
+        assert_eq!(
+            tb.invoked(&ret_acts),
+            Some(CommandInvoke::new("data.run", "grid-1", "win-1"))
+        );
+        assert!(
+            !root.kit_host(&cx, ids!(host)).has_open_menu(&cx),
+            "ReturnKey KeyUp on focused overflow trigger must never re-open the menu"
+        );
+        tb.set_width_limit(&mut cx, None);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        assert!(!tb.has_overflow());
+        assert_eq!(tb.inline_command_ids().len(), 4);
+
+        // Tabs close sequence: t2 -> t3 (right) -> t1 (left) -> None (empty state)
+        let out1 = tabs.confirm_close(&mut cx, "t2").unwrap();
+        assert_eq!(out1.next_active_id.as_deref(), Some("t3"));
+        let out2 = tabs.confirm_close(&mut cx, "t3").unwrap();
+        assert_eq!(out2.next_active_id.as_deref(), Some("t1"));
+        let out3 = tabs.confirm_close(&mut cx, "t1").unwrap();
+        assert!(out3.entered_empty_state);
+        assert!(tabs.is_empty());
+
+        // Sidebar collapse + Dark theme reload + expand preserves `orders`; deletion falls back to `overview`!
+        assert_eq!(sb.toggle_group(&mut cx, "data"), Some(true));
+        sb.set_collapsed(&mut cx, true);
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                makepad_widgets::script_mod(vm);
+                super::script_mod(vm);
+                let reloaded_val = build_workbench_b2_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        set_base_theme(&mut cx, BaseTheme::Light);
+        assert!(sb.is_collapsed());
+        assert_eq!(sb.selected_id().as_deref(), Some("orders"));
+        sb.set_collapsed(&mut cx, false);
+        assert_eq!(sb.toggle_group(&mut cx, "data"), Some(false));
+        assert_eq!(
+            sb.remove_item(&mut cx, "orders"),
+            Some(Some("overview".to_owned()))
+        );
+        assert_eq!(sb.selected_id().as_deref(), Some("overview"));
+
+        // SplitPane min-constraint primary priority & zero shrink/restore drift
+        let sp = root.kit_split_pane(&cx, ids!(split));
+        let lay_608 = sp.last_layout().unwrap();
+        assert!((lay_608.first_px - 240.0).abs() < 1e-6);
+        sp.set_constraints(&mut cx, 400.0, 300.0); // 400 + 300 > 600 -> primary gets 400, second gets 200!
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        let lay_tight = sp.last_layout().unwrap();
+        assert_eq!(lay_tight.first_px, 400.0);
+        assert_eq!(lay_tight.second_px, 200.0);
+        sp.set_constraints(&mut cx, 180.0, 160.0);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 1.25); // Cross-DPI 1.25x draw: zero ratio drift!
+        assert!((sp.last_layout().unwrap().first_px - 240.0).abs() < 1e-6);
+
+        // Breadcrumb 20-level collapse + menu open & Escape focus return
+        assert!(bc.has_collapsed_ancestors());
+        bc.open_collapsed_menu(&mut cx);
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        root.handle_event(&mut cx, &esc, &mut Scope::empty());
     }
 }

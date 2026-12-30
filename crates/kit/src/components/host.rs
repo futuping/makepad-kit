@@ -2298,7 +2298,23 @@ impl KitHost {
         if let Some(mut select) = widget.borrow_mut::<KitSelect>() {
             select.commit_from_host(cx, &chosen_id);
         } else {
-            cx.widget_action(owner_uid, KitSelectAction::Changed(chosen_id));
+            #[cfg(feature = "workbench")]
+            {
+                if let Some(mut tb) = widget.borrow_mut::<crate::components::toolbar::KitToolbar>()
+                {
+                    tb.commit_from_host(cx, &chosen_id);
+                } else if let Some(mut bc) =
+                    widget.borrow_mut::<crate::components::breadcrumb::KitBreadcrumb>()
+                {
+                    bc.commit_from_host(cx, &chosen_id);
+                } else {
+                    cx.widget_action(owner_uid, KitSelectAction::Changed(chosen_id));
+                }
+            }
+            #[cfg(not(feature = "workbench"))]
+            {
+                cx.widget_action(owner_uid, KitSelectAction::Changed(chosen_id));
+            }
         }
 
         let live = refresh_area_after_redraws(cx, trigger_area);
@@ -3185,7 +3201,6 @@ impl Widget for KitHost {
             }
             Event::KeyUp(key) => {
                 let st = ensure_bus(cx).state_mut(pass_id);
-                st.menu_closed_on_keydown_for = None;
                 if key.key_code == KeyCode::Escape {
                     st.escape_consumed_by_menu = false;
                     st.escape_consumed_by_popover = false;

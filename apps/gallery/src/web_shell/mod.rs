@@ -166,6 +166,7 @@ script_mod! {
                             View{ height: 4 width: Fill }
                             nav_alert := SidebarItem{ text: "Alert" }
                             nav_badge := SidebarItem{ text: "Badge" }
+                            nav_breadcrumb := SidebarItem{ text: "Breadcrumb" }
                             nav_button := SidebarItem{ text: "Button" active: true }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
                             nav_combobox := SidebarItem{ text: "Combobox" }
@@ -183,14 +184,18 @@ script_mod! {
                             nav_radio_group := SidebarItem{ text: "Radio Group" }
                             nav_search_input := SidebarItem{ text: "Search Input" }
                             nav_shortcut_recorder := SidebarItem{ text: "Shortcut Recorder" }
+                            nav_sidebar := SidebarItem{ text: "Sidebar" }
                             nav_slider := SidebarItem{ text: "Slider" }
+                            nav_split_pane := SidebarItem{ text: "Split Pane" }
                             nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
                             nav_popover := SidebarItem{ text: "Popover" }
                             nav_progress := SidebarItem{ text: "Progress" }
                             nav_select := SidebarItem{ text: "Select" }
                             nav_switch := SidebarItem{ text: "Switch" }
+                            nav_tabs := SidebarItem{ text: "Tabs" }
                             nav_toast := SidebarItem{ text: "Toast" }
+                            nav_toolbar := SidebarItem{ text: "Toolbar" }
                             nav_tooltip := SidebarItem{ text: "Tooltip" }
                         }
                         SolidView{ width: 1 height: Fill draw_bg.color: wp.subtle_border }
@@ -268,6 +273,7 @@ script_mod! {
                             page_create_project := CreateProjectPage{ visible: false }
                             page_alert := AlertPage{ visible: false }
                             page_badge := BadgePage{ visible: false }
+                            page_breadcrumb := BreadcrumbPage{ visible: false }
                             page_button := ButtonPage{ visible: true }
                             page_checkbox := CheckboxPage{ visible: false }
                             page_combobox := ComboboxPage{ visible: false }
@@ -285,14 +291,18 @@ script_mod! {
                             page_radio_group := RadioGroupPage{ visible: false }
                             page_search_input := SearchInputPage{ visible: false }
                             page_shortcut_recorder := ShortcutRecorderPage{ visible: false }
+                            page_sidebar := SidebarPage{ visible: false }
                             page_slider := SliderPage{ visible: false }
+                            page_split_pane := SplitPanePage{ visible: false }
                             page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
                             page_popover := PopoverPage{ visible: false }
                             page_progress := ProgressPage{ visible: false }
                             page_select := SelectPage{ visible: false }
                             page_switch := SwitchPage{ visible: false }
+                            page_tabs := TabsPage{ visible: false }
                             page_toast := ToastPage{ visible: false }
+                            page_toolbar := ToolbarPage{ visible: false }
                             page_tooltip := TooltipPage{ visible: false }
 
                             // Shared Component Installation & Usage Section
@@ -794,8 +804,13 @@ impl PortalState {
         #[cfg(not(feature = "workbench"))]
         {
             for (nav_id, page_id) in [
+                (ids!(nav_breadcrumb), ids!(page_breadcrumb)),
                 (ids!(nav_command_palette), ids!(page_command_palette)),
                 (ids!(nav_shortcut_recorder), ids!(page_shortcut_recorder)),
+                (ids!(nav_sidebar), ids!(page_sidebar)),
+                (ids!(nav_split_pane), ids!(page_split_pane)),
+                (ids!(nav_tabs), ids!(page_tabs)),
+                (ids!(nav_toolbar), ids!(page_toolbar)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
@@ -3237,6 +3252,12 @@ mod tests {
                 "shortcut-recorder/default"
             );
             assert_eq!(PageId::ShortcutRecorder.meta().feature, Some("workbench"));
+            assert_eq!(PageId::from_slug("breadcrumb"), Some(PageId::Breadcrumb));
+            assert_eq!(PageId::from_slug("sidebar"), Some(PageId::Sidebar));
+            assert_eq!(PageId::from_slug("split-pane"), Some(PageId::SplitPane));
+            assert_eq!(PageId::from_slug("resizable"), Some(PageId::SplitPane));
+            assert_eq!(PageId::from_slug("tabs"), Some(PageId::Tabs));
+            assert_eq!(PageId::from_slug("toolbar"), Some(PageId::Toolbar));
         }
     }
 

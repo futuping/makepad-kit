@@ -20,6 +20,8 @@ pub enum PageId {
     Alert,
     #[cfg(feature = "feedback")]
     Badge,
+    #[cfg(feature = "workbench")]
+    Breadcrumb,
     Button,
     Checkbox,
     #[cfg(feature = "forms")]
@@ -46,8 +48,12 @@ pub enum PageId {
     SearchInput,
     #[cfg(feature = "workbench")]
     ShortcutRecorder,
+    #[cfg(feature = "workbench")]
+    Sidebar,
     #[cfg(feature = "forms")]
     Slider,
+    #[cfg(feature = "workbench")]
+    SplitPane,
     #[cfg(feature = "forms")]
     Textarea,
     Label,
@@ -57,8 +63,12 @@ pub enum PageId {
     Progress,
     Select,
     Switch,
+    #[cfg(feature = "workbench")]
+    Tabs,
     #[cfg(feature = "feedback")]
     Toast,
+    #[cfg(feature = "workbench")]
+    Toolbar,
     Tooltip,
 }
 
@@ -89,6 +99,8 @@ impl PageId {
         Self::Alert,
         #[cfg(feature = "feedback")]
         Self::Badge,
+        #[cfg(feature = "workbench")]
+        Self::Breadcrumb,
         Self::Button,
         Self::Checkbox,
         #[cfg(feature = "forms")]
@@ -115,8 +127,12 @@ impl PageId {
         Self::SearchInput,
         #[cfg(feature = "workbench")]
         Self::ShortcutRecorder,
+        #[cfg(feature = "workbench")]
+        Self::Sidebar,
         #[cfg(feature = "forms")]
         Self::Slider,
+        #[cfg(feature = "workbench")]
+        Self::SplitPane,
         #[cfg(feature = "forms")]
         Self::Textarea,
         Self::Label,
@@ -126,8 +142,12 @@ impl PageId {
         Self::Progress,
         Self::Select,
         Self::Switch,
+        #[cfg(feature = "workbench")]
+        Self::Tabs,
         #[cfg(feature = "feedback")]
         Self::Toast,
+        #[cfg(feature = "workbench")]
+        Self::Toolbar,
         Self::Tooltip,
     ];
 
@@ -199,6 +219,16 @@ impl PageId {
             "shortcutrecorder" | "kitshortcutrecorder" | "hotkey" | "keybinding" => {
                 Some(Self::ShortcutRecorder)
             }
+            #[cfg(feature = "workbench")]
+            "kitbreadcrumb" | "breadcrumbs" => Some(Self::Breadcrumb),
+            #[cfg(feature = "workbench")]
+            "kitsidebar" | "navlist" => Some(Self::Sidebar),
+            #[cfg(feature = "workbench")]
+            "splitpane" | "kitsplitpane" | "resizable" | "splitter" => Some(Self::SplitPane),
+            #[cfg(feature = "workbench")]
+            "kittabs" | "tabbar" => Some(Self::Tabs),
+            #[cfg(feature = "workbench")]
+            "kittoolbar" | "actionbar" => Some(Self::Toolbar),
             _ => None,
         }
     }
@@ -485,6 +515,38 @@ View{
         usage_code: r#"let badge = self.ui.kit_badge(cx, ids!(unread_badge));
 badge.set_zero_policy(cx, BadgeZeroPolicy::HideZero);
 badge.set_count(cx, 128); // Visual: "99+", accessible name: "Unread: 128""#,
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::Breadcrumb,
+        slug: "breadcrumb",
+        default_case_id: "breadcrumb/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_breadcrumb),
+        container_id: ids!(page_breadcrumb),
+        title: "Breadcrumb",
+        lead: "Displays the path to the current resource (`features = [\"workbench\"]`) keyed by stable segment IDs, collapsing deep middle ancestors into `KitHost`'s popup menu while keeping root and non-reopenable current leaf visible.",
+        toc: [
+            ("Overview", 0.0),
+            ("20-Level Middle Collapse", 420.0),
+            ("Installation", 900.0),
+            ("Usage", 1180.0),
+            ("Accessibility", 1440.0),
+        ],
+        keywords: "breadcrumb path hierarchy trail ancestor ellipsis overflow navigation workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+breadcrumb := KitBreadcrumb{ width: Fill }"#,
+        usage_code: r#"let bc = self.ui.kit_breadcrumb(cx, ids!(breadcrumb));
+bc.set_segments(cx, vec![
+    BreadcrumbSegment::new("root", "Workspace"),
+    BreadcrumbSegment::new("leaf", "orders.parquet"),
+]);
+if let Some(ancestor_id) = bc.navigated(actions) {
+    // Current leaf is non-reopenable; duplicate folder names resolve by stable ID
+}"#,
     },
     PageMeta {
         id: PageId::Button,
@@ -1083,6 +1145,35 @@ if let Some(new_chord) = recorder.changed(actions) {
     // Some(ShortcutChord) or None when cleared to Unassigned
 }"#,
     },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::Sidebar,
+        slug: "sidebar",
+        default_case_id: "sidebar/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_sidebar),
+        container_id: ids!(page_sidebar),
+        title: "Sidebar",
+        lead: "Collapsible navigation panel (`features = [\"workbench\"]`) supporting `224px` grouped sections and `48px` icon rail mode with full accessible names, `KitHost` tooltips, theme-reload selection persistence, and deletion fallback.",
+        toc: [
+            ("Overview", 0.0),
+            ("Rail Collapse & Fallback", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "sidebar nav navigation rail collapse groups icons badges workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+sidebar := KitSidebar{ header_title: "Data Studio" }"#,
+        usage_code: r#"let sb = self.ui.kit_sidebar(cx, ids!(sidebar));
+sb.set_collapsed(cx, true); // 48px icon rail keeps selected_id + tooltips
+if let Some(id) = sb.selected(actions) {
+    // Stable navigation item `id`
+}"#,
+    },
     #[cfg(feature = "forms")]
     PageMeta {
         id: PageId::Slider,
@@ -1121,6 +1212,39 @@ if let Some(preview) = retention.preview(actions) {
 if let Some(committed) = retention.committed(actions) {
     // Fired at most once on pointer release or keyboard step
     let _ = committed;
+}"#,
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::SplitPane,
+        slug: "split-pane",
+        default_case_id: "split-pane/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_split_pane),
+        container_id: ids!(page_split_pane),
+        title: "Split Pane",
+        lead: "Resizable horizontal and vertical two-pane layout (`features = [\"workbench\"]`) aligned to shadcn/ui Resizable with primary-first min-size clamping, double-click reset, keyboard resize, and zero cross-DPI ratio drift.",
+        toc: [
+            ("Overview", 0.0),
+            ("Min Clamping & Zero Drift", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "split-pane splitter resizable panels divider drag ratio min-width workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+split := KitSplitPane{
+    ratio: 0.38 default_ratio: 0.38
+    min_first_px: 130.0 min_second_px: 140.0
+    first: View{ ... }
+    second: View{ ... }
+}"#,
+        usage_code: r#"let split = self.ui.kit_split_pane(cx, ids!(split));
+if let Some(ratio) = split.committed(actions) {
+    // Single commit on drag release, arrow key step, or double-click reset
 }"#,
     },
     #[cfg(feature = "forms")]
@@ -1327,6 +1451,34 @@ prog.set_value(cx, 100.0);"#,
     // With `controlled: true`, visual state waits for set_checked(cx, on)
 }"#,
     },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::Tabs,
+        slug: "tabs",
+        default_case_id: "tabs/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_tabs),
+        container_id: ids!(page_tabs),
+        title: "Tabs",
+        lead: "Segmented pill (`KitTabs`) and underline (`KitTabsLine`) tab bars (`features = [\"workbench\"]`) keyed by stable `TabId` with dirty indicators, host-gated close requests, right-then-left neighbor fallback, and roving arrow focus.",
+        toc: [
+            ("Overview", 0.0),
+            ("Close Fallback & Duplicate Titles", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "tabs tablist tabbar dirty close reorder duplicate neighbor workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+tabs := KitTabs{ controlled_close: true empty_action_text: "+ New Tab" }"#,
+        usage_code: r#"let tabs = self.ui.kit_tabs(cx, ids!(tabs));
+if let Some(id) = tabs.close_requested(actions) {
+    // Validate unsaved dirty state before calling `tabs.confirm_close(cx, &id)`
+}"#,
+    },
     #[cfg(feature = "feedback")]
     PageMeta {
         id: PageId::Toast,
@@ -1359,6 +1511,34 @@ toaster.show(
 );
 if let Some(id) = toaster.action_clicked(actions) {
     // Handle Undo for toast `id`
+}"#,
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::Toolbar,
+        slug: "toolbar",
+        default_case_id: "toolbar/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_toolbar),
+        container_id: ids!(page_toolbar),
+        title: "Toolbar",
+        lead: "Command-driven action bar (`features = [\"workbench\"]`) that collapses secondary actions by priority into `KitHost`'s `…` overflow menu, migrates visible focus on resize, and emits unified `CommandInvoke` intents.",
+        toc: [
+            ("Overview", 0.0),
+            ("Priority Overflow & Focus", 420.0),
+            ("Installation", 900.0),
+            ("Usage", 1180.0),
+            ("Accessibility", 1440.0),
+        ],
+        keywords: "toolbar actionbar commands overflow priority ellipsis menu workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+toolbar := KitToolbar{ window_id: "win-a" target_id: "table-orders" }"#,
+        usage_code: r#"let toolbar = self.ui.kit_toolbar(cx, ids!(toolbar));
+if let Some(inv) = toolbar.invoked(actions) {
+    // Identical CommandInvoke from inline buttons and `…` overflow menu
 }"#,
     },
     PageMeta {

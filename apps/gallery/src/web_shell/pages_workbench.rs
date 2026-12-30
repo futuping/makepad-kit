@@ -1,5 +1,6 @@
 //! Documentation pages and interactive state for optional `workbench` components
-//! (`K-031 KitCommandPalette`, `K-032 KitShortcutRecorder`).
+//! (`K-027 KitToolbar`, `K-028 KitTabs`, `K-029 KitSidebar`, `K-030 KitSplitPane`,
+//! `K-031 KitCommandPalette`, `K-032 KitShortcutRecorder`, `K-033 KitBreadcrumb`).
 use makepad_kit::prelude::*;
 
 #[cfg(feature = "workbench")]
@@ -167,6 +168,233 @@ script_mod! {
         }
     }
 
+    // K-027 Toolbar (`toolbar/default`, `toolbar/overflow`)
+    mod.web_pages.ToolbarPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 520 height: Fit flow: Down spacing: 12
+                    tb_hero := KitToolbar{
+                        width: Fill
+                        window_id: "win-a"
+                        target_id: "table-orders"
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        tb_wide_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Wide (520px)"
+                        }
+                        tb_mid_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Medium (240px)"
+                        }
+                        tb_narrow_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "1-Item (120px)"
+                        }
+                    }
+                    tb_hero_status := KitLabelCaption{
+                        text: "toolbar/default · Inline: 4 · Overflow: 0 · Invoked: none (0)"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\ntoolbar := KitToolbar{ window_id: \"win-a\" target_id: \"table-orders\" }\ntoolbar.set_commands_and_entries(cx, registry, vec![\n    ToolbarEntry::primary(\"file.save\"),\n    ToolbarEntry::separator(),\n    ToolbarEntry::secondary(\"data.export\", 1),\n]);"
+                }
+            }
+        }
+
+        H2{ text: "Priority Overflow & Focus Migration" }
+        BodyCopy{
+            text: "When narrowed down to fit a single action (`toolbar/overflow`), `KitToolbar` collapses lower-priority commands into the `…` overflow menu hosted by resident `KitHost`, preserves disabled reasons, migrates active keyboard focus to `…`, and restores full width without duplicate entries."
+        }
+    }
+
+    // K-028 Tabs (`tabs/default`, `tabs/close-active`)
+    mod.web_pages.TabsPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 520 height: Fit flow: Down spacing: 12
+                    tabs_hero := KitTabs{
+                        controlled_close: true
+                        empty_action_text: "+ New SQL Tab"
+                    }
+                    tabs_line_demo := KitTabsLine{}
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        tabs_reject_sw := KitSwitchSm{
+                            text: "Reject dirty close"
+                            checked: false
+                        }
+                        tabs_reorder_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Swap Tab 1 & 2"
+                        }
+                        tabs_reset_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Reset 3 Tabs"
+                        }
+                    }
+                    tabs_hero_status := KitLabelCaption{
+                        text: "tabs/default · Active: tab-2 (duplicate 'query.sql' isolated by TabId)"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\ntabs := KitTabs{ controlled_close: true empty_action_text: \"+ New SQL Tab\" }\ntabs.set_tabs(cx, vec![\n    TabSpec::new(\"tab-1\", \"query.sql\").closable(true),\n    TabSpec::new(\"tab-2\", \"query.sql\").closable(true).dirty(true),\n]);"
+                }
+            }
+        }
+
+        H2{ text: "Active Close Neighbor Fallback & Duplicate Titles" }
+        BodyCopy{
+            text: "Closing the middle active tab (`tabs/close-active`) selects its right enabled neighbor first (else left, else actionable empty state). When `controlled_close: true` rejects a dirty tab close, tab order and `active_id` remain completely untouched."
+        }
+    }
+
+    // K-029 Sidebar (`sidebar/default`, `sidebar/collapse`)
+    mod.web_pages.SidebarPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 520 height: Fit flow: Down spacing: 12
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.0 } spacing: 14
+                        sb_hero := KitSidebar{
+                            header_title: "Data Studio"
+                        }
+                        FlowView{
+                            width: Fill height: Fit flow: Down spacing: 10
+                            sb_toggle_rail_btn := KitButtonOutline{
+                                height: 28 draw_bg.border_radius: 8.0 text: "Toggle 48px Rail"
+                            }
+                            sb_delete_sel_btn := KitButtonOutline{
+                                height: 28 draw_bg.border_radius: 8.0 text: "Delete Selected Item"
+                            }
+                            sb_reset_btn := KitButtonOutline{
+                                height: 28 draw_bg.border_radius: 8.0 text: "Reset Sidebar"
+                            }
+                            sb_hero_status := KitLabelCaption{
+                                text: "sidebar/default · Selected: tables · Collapsed: false"
+                            }
+                        }
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\nsidebar := KitSidebar{ header_title: \"Data Studio\" }\n// Collapsing groups, collapsing to 48px rail, and theme reload preserve selected_id:\nsidebar.set_collapsed(cx, true);\n// Hovering or focusing rail icons displays accessible tooltips via KitHost."
+                }
+            }
+        }
+
+        H2{ text: "Rail Collapse Tooltips & Deletion Fallback" }
+        BodyCopy{
+            text: "In `48px` rail mode (`sidebar/collapse`), every navigation button retains its full accessible name (`Group · Label (Badge)`) and `KitHost` tooltip. Deleting the active item falls back deterministically to the group's configured parent/neighbor."
+        }
+    }
+
+    // K-030 SplitPane (`split-pane/default`, `split-pane/min-constraints`)
+    mod.web_pages.SplitPanePage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 520 height: Fit flow: Down spacing: 12
+                    sp_hero := KitSplitPane{
+                        width: 500
+                        height: 164
+                        ratio: 0.38
+                        default_ratio: 0.38
+                        min_first_px: 130.0
+                        min_second_px: 140.0
+                        first: RoundedView{
+                            width: Fill height: Fill padding: 12
+                            draw_bg +: { color: mod.kit.palette.secondary border_radius: 8.0 }
+                            KitLabel{ text: "Primary Pane (min 130px)" }
+                        }
+                        second: RoundedView{
+                            width: Fill height: Fill padding: 12
+                            draw_bg +: { color: mod.kit.palette.card border_color: mod.kit.palette.card_stroke border_size: 1.0 border_radius: 8.0 }
+                            KitLabel{ text: "Secondary Pane (min 140px)" }
+                        }
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        sp_tight_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Tight Mins (360+260 > 492)"
+                        }
+                        sp_normal_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Restore Mins (0px drift)"
+                        }
+                    }
+                    sp_hero_status := KitLabelCaption{
+                        text: "split-pane/default · Ratio: 0.38 · Commits: 0"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\nsplit := KitSplitPane{\n    ratio: 0.38 default_ratio: 0.38\n    min_first_px: 130.0 min_second_px: 140.0\n    first: View{ ... } second: View{ ... }\n}"
+                }
+            }
+        }
+
+        H2{ text: "Primary-First Min Clamping & Zero-Drift Ratio" }
+        BodyCopy{
+            text: "When `min_first_px + min_second_px` exceeds available space (`split-pane/min-constraints`), `KitSplitPane` prioritizes the primary pane without producing negative widths and preserves the underlying relative `ratio` so restoring space accumulates zero drift."
+        }
+    }
+
+    // K-033 Breadcrumb (`breadcrumb/default`, `breadcrumb/long-path`)
+    mod.web_pages.BreadcrumbPage = FlowView{
+        width: Fill height: Fit flow: Down spacing: 22
+
+        ShowcaseFigure{
+            PreviewStage{
+                FlowView{
+                    width: 520 height: Fit flow: Down spacing: 12
+                    bc_hero := KitBreadcrumb{
+                        width: Fill
+                    }
+                    FlowView{
+                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        bc_short_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "4-Level Path"
+                        }
+                        bc_long20_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "20-Level CJK + Duplicates"
+                        }
+                    }
+                    bc_hero_status := KitLabelCaption{
+                        text: "breadcrumb/default · Levels: 20 · Collapsed: true · Navigated: none"
+                    }
+                }
+            }
+            CodeTray{
+                CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8" }
+                CodeBody{
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\nbreadcrumb := KitBreadcrumb{ width: Fill }\nbreadcrumb.set_segments(cx, vec![\n    BreadcrumbSegment::new(\"root\", \"Workspace\"),\n    BreadcrumbSegment::new(\"leaf\", \"orders_2026.parquet\"),\n]);"
+                }
+            }
+        }
+
+        H2{ text: "20-Level Middle Collapse & Current-Leaf Guard" }
+        BodyCopy{
+            text: "Across deep 20-level hierarchies containing duplicate folder names and long CJK labels (`breadcrumb/long-path`), `KitBreadcrumb` keeps the root and current leaf visible, collapses middle ancestors into `KitHost`'s popup menu, blocks reopening the current leaf, and restores focus to `…` on Escape."
+        }
+    }
+
     mod.web_pages.WorkbenchModals = FlowView{
         width: 0 height: 0
         wb_cmd_palette := KitCommandPalette{
@@ -180,8 +408,13 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    mod.web_pages.BreadcrumbPage = View{ visible: false }
     mod.web_pages.CommandPalettePage = View{ visible: false }
     mod.web_pages.ShortcutRecorderPage = View{ visible: false }
+    mod.web_pages.SidebarPage = View{ visible: false }
+    mod.web_pages.SplitPanePage = View{ visible: false }
+    mod.web_pages.TabsPage = View{ visible: false }
+    mod.web_pages.ToolbarPage = View{ visible: false }
     mod.web_pages.WorkbenchModals = View{ visible: false }
 }
 
@@ -195,6 +428,12 @@ pub struct WorkbenchPagesState {
     last_invoked: String,
     last_rejected: String,
     hero_changes: usize,
+    tb_invokes: usize,
+    tb_last: String,
+    tabs_reject_dirty: bool,
+    tabs_seq: usize,
+    sp_commits: usize,
+    bc_last_nav: String,
 }
 
 #[cfg(feature = "workbench")]
@@ -231,6 +470,57 @@ impl WorkbenchPagesState {
         ]
     }
 
+    fn default_tabs() -> Vec<TabSpec> {
+        vec![
+            TabSpec::new("tab-1", "query.sql").closable(true),
+            TabSpec::new("tab-2", "query.sql")
+                .closable(true)
+                .dirty(true),
+            TabSpec::new("tab-3", "schema.sql").closable(true),
+        ]
+    }
+
+    fn default_sidebar_groups() -> Vec<SidebarGroup> {
+        vec![
+            SidebarGroup::new(
+                "workspace",
+                "Workspace",
+                vec![
+                    SidebarItem::new("overview", "Overview", WorkbenchIcon::Folder),
+                    SidebarItem::new("tables", "Tables", WorkbenchIcon::File).with_badge("12"),
+                    SidebarItem::new("queries", "Saved Queries", WorkbenchIcon::Search)
+                        .with_badge("4"),
+                ],
+            )
+            .with_fallback("overview"),
+            SidebarGroup::new(
+                "system",
+                "Administration",
+                vec![
+                    SidebarItem::new("audit", "Audit Trail", WorkbenchIcon::Info),
+                    SidebarItem::new("settings", "Settings", WorkbenchIcon::Settings),
+                ],
+            ),
+        ]
+    }
+
+    fn long_20_breadcrumbs() -> Vec<BreadcrumbSegment> {
+        (0..20)
+            .map(|i| {
+                let label = if i == 0 {
+                    "Workspace".to_owned()
+                } else if i == 19 {
+                    "orders_2026.parquet".to_owned()
+                } else if i % 6 == 3 {
+                    "配置中心 — 生产集群".to_owned()
+                } else {
+                    format!("folder-{i}")
+                };
+                BreadcrumbSegment::new(format!("seg-{i}"), label)
+            })
+            .collect()
+    }
+
     pub fn init(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         let save_ch = ShortcutChord::primary_char('s').unwrap();
         let export_ch = ShortcutChord::primary_shift_char('e').unwrap();
@@ -250,11 +540,56 @@ impl WorkbenchPagesState {
 
         let srec_conf = ui.kit_shortcut_recorder(cx, ids!(srec_conflict));
         srec_conf.set_platform_style(cx, PlatformStyle::Apple);
-        srec_conf.set_registry(Some(reg));
+        srec_conf.set_registry(Some(reg.clone()));
         srec_conf.set_bindings(cx, "data.export", Some(export_ch), Some(export_ch));
 
+        // B2 controls initialization
+        let mut tb_reg = CommandRegistry::new();
+        tb_reg.set_commands(vec![
+            CommandSpec::new("file.save", "Save"),
+            CommandSpec::new("file.reload", "Reload"),
+            CommandSpec::new("data.export", "Export CSV"),
+            CommandSpec::new("data.purge", "Purge").disabled("Admin role required"),
+        ]);
+        ui.kit_toolbar(cx, ids!(tb_hero)).set_commands_and_entries(
+            cx,
+            tb_reg,
+            vec![
+                ToolbarEntry::primary("file.save"),
+                ToolbarEntry::separator(),
+                ToolbarEntry::secondary("file.reload", 1),
+                ToolbarEntry::secondary("data.export", 2),
+                ToolbarEntry::secondary("data.purge", 3),
+            ],
+        );
+
+        let tabs = ui.kit_tabs(cx, ids!(tabs_hero));
+        tabs.set_tabs(cx, Self::default_tabs());
+        let _ = tabs.set_active_id(cx, Some("tab-2"));
+
+        let tabs_line = ui.kit_tabs(cx, ids!(tabs_line_demo));
+        tabs_line.set_tabs(
+            cx,
+            vec![
+                TabSpec::new("preview", "Preview"),
+                TabSpec::new("schema", "Schema"),
+                TabSpec::new("metrics", "Metrics"),
+            ],
+        );
+
+        let sb = ui.kit_sidebar(cx, ids!(sb_hero));
+        sb.set_groups(cx, Self::default_sidebar_groups());
+        let _ = sb.set_selected_id(cx, Some("tables"));
+
+        let bc = ui.kit_breadcrumb(cx, ids!(bc_hero));
+        bc.set_segments(cx, Self::long_20_breadcrumbs());
+        bc.set_width_limit(cx, Some(480.0));
+
+        self.tabs_seq = 3;
         self.last_invoked = "none".to_owned();
         self.last_rejected = "none".to_owned();
+        self.tb_last = "none".to_owned();
+        self.bc_last_nav = "none".to_owned();
     }
 
     pub fn is_capturing_keys(&self, cx: &mut Cx, ui: &WidgetRef) -> bool {
@@ -272,13 +607,11 @@ impl WorkbenchPagesState {
         if ke.is_repeat {
             return false;
         }
-        // `⇧⌘P` / `Ctrl+Shift+P` opens the workbench command palette when not recording!
         let rec_active = ui.kit_shortcut_recorder(cx, ids!(srec_hero)).is_capturing()
             || ui
                 .kit_shortcut_recorder(cx, ids!(srec_conflict))
                 .is_capturing();
         if rec_active {
-            // Confirm `⌘S` during active recording does NOT trigger accidental save!
             if ke.key_code == KeyCode::KeyS && (ke.modifiers.logo || ke.modifiers.control) {
                 let pal = ui.kit_command_palette(cx, ids!(wb_cmd_palette));
                 if let Some(Ok(_)) =
@@ -334,6 +667,56 @@ impl WorkbenchPagesState {
             &format!(
                 "shortcut-recorder/record-cancel · Export: {} · Accidental Saves: {}",
                 conf_txt, self.accidental_saves
+            ),
+        );
+
+        let tb = ui.kit_toolbar(cx, ids!(tb_hero));
+        ui.label(cx, ids!(tb_hero_status)).set_text(
+            cx,
+            &format!(
+                "toolbar/overflow · Inline: {} · Overflow: {} · Invoked: {} ({})",
+                tb.inline_command_ids().len(),
+                tb.overflow_command_ids().len(),
+                self.tb_last,
+                self.tb_invokes
+            ),
+        );
+        let tabs = ui.kit_tabs(cx, ids!(tabs_hero));
+        let act_tab = tabs.active_id().unwrap_or_else(|| "empty".to_owned());
+        ui.label(cx, ids!(tabs_hero_status)).set_text(
+            cx,
+            &format!(
+                "tabs/close-active · Active: {} · Count: {} · RejectDirty: {}",
+                act_tab,
+                tabs.tab_ids().len(),
+                self.tabs_reject_dirty
+            ),
+        );
+        let sb = ui.kit_sidebar(cx, ids!(sb_hero));
+        ui.label(cx, ids!(sb_hero_status)).set_text(
+            cx,
+            &format!(
+                "sidebar/collapse · Selected: {} · Collapsed: {}",
+                sb.selected_id().unwrap_or_else(|| "none".to_owned()),
+                sb.is_collapsed()
+            ),
+        );
+        let sp = ui.kit_split_pane(cx, ids!(sp_hero));
+        ui.label(cx, ids!(sp_hero_status)).set_text(
+            cx,
+            &format!(
+                "split-pane/min-constraints · Ratio: {:.2} · Commits: {}",
+                sp.active_ratio(),
+                self.sp_commits
+            ),
+        );
+        let bc = ui.kit_breadcrumb(cx, ids!(bc_hero));
+        ui.label(cx, ids!(bc_hero_status)).set_text(
+            cx,
+            &format!(
+                "breadcrumb/long-path · Collapsed: {} · Navigated: {}",
+                bc.has_collapsed_ancestors(),
+                self.bc_last_nav
             ),
         );
     }
@@ -418,7 +801,7 @@ impl WorkbenchPagesState {
                 }
             }
             self.refresh_labels(cx, ui);
-            return Some(format!("Resolved ⌘S in {wid}"));
+            return Some(format!("Resolved Cmd+S in {wid}"));
         }
 
         if let Some(inv) = pal.invoked(actions) {
@@ -471,7 +854,6 @@ impl WorkbenchPagesState {
                 },
                 time: 0.0,
             });
-            // Verify CommandRegistry blocks Save while recorder is capturing!
             if let Some(Ok(_)) =
                 pal.resolve_key_shortcut(cx, &ev, "win-a", "table-orders", srec_conf.is_capturing())
             {
@@ -483,7 +865,7 @@ impl WorkbenchPagesState {
             });
             let _ = srec_conf.conflict_detected(&sim_acts);
             self.refresh_labels(cx, ui);
-            return Some("Simulated ⌘S conflict during recording (Saves: 0)".to_owned());
+            return Some("Simulated Cmd+S conflict during recording (Saves: 0)".to_owned());
         }
         if ui.button(cx, ids!(srec_sim_bare_btn)).clicked(actions) {
             srec_conf.start_recording(cx);
@@ -500,7 +882,6 @@ impl WorkbenchPagesState {
             self.refresh_labels(cx, ui);
             return Some("Rejected bare 'K' (RequiresModifier)".to_owned());
         }
-
         if let Some(ch) = srec_hero.changed(actions) {
             self.hero_changes += 1;
             let _ = pal.set_command_shortcut(cx, "workbench.palette", ch);
@@ -532,6 +913,151 @@ impl WorkbenchPagesState {
             self.refresh_labels(cx, ui);
             return Some("Updated shortcut recorder state".to_owned());
         }
+
+        // K-027 Toolbar demos
+        let tb = ui.kit_toolbar(cx, ids!(tb_hero));
+        if ui.button(cx, ids!(tb_wide_btn)).clicked(actions) {
+            tb.set_width_limit(cx, None);
+            self.refresh_labels(cx, ui);
+            return Some("Toolbar restored full width (0 duplicates)".to_owned());
+        }
+        if ui.button(cx, ids!(tb_mid_btn)).clicked(actions) {
+            tb.set_width_limit(cx, Some(240.0));
+            self.refresh_labels(cx, ui);
+            return Some("Toolbar constrained to 240px".to_owned());
+        }
+        if ui.button(cx, ids!(tb_narrow_btn)).clicked(actions) {
+            tb.set_width_limit(cx, Some(120.0));
+            self.refresh_labels(cx, ui);
+            return Some("Toolbar constrained to 120px (1 inline + overflow)".to_owned());
+        }
+        if let Some(inv) = tb.invoked(actions) {
+            self.tb_invokes += 1;
+            self.tb_last = format!("{}@{}", inv.command_id, inv.target_id);
+            self.refresh_labels(cx, ui);
+            return Some(format!("Toolbar invoked {}", self.tb_last));
+        }
+
+        // K-028 Tabs demos
+        let tabs = ui.kit_tabs(cx, ids!(tabs_hero));
+        if let Some(rej) = ui.kit_switch(cx, ids!(tabs_reject_sw)).changed(actions) {
+            self.tabs_reject_dirty = rej;
+            self.refresh_labels(cx, ui);
+            return Some(format!("Tabs reject dirty close={rej}"));
+        }
+        if ui.button(cx, ids!(tabs_reorder_btn)).clicked(actions) {
+            let ids_now = tabs.tab_ids();
+            if ids_now.len() >= 2 {
+                let first = ids_now[0].clone();
+                let _ = tabs.reorder(cx, &first, 1);
+                self.refresh_labels(cx, ui);
+                return Some("Swapped first two tabs (active TabId preserved)".to_owned());
+            }
+        }
+        if ui.button(cx, ids!(tabs_reset_btn)).clicked(actions) {
+            tabs.set_tabs(cx, Self::default_tabs());
+            let _ = tabs.set_active_id(cx, Some("tab-2"));
+            self.refresh_labels(cx, ui);
+            return Some("Reset 3 tabs".to_owned());
+        }
+        if tabs.empty_action_requested(actions) {
+            self.tabs_seq += 1;
+            let new_id = format!("tab-{}", self.tabs_seq);
+            tabs.set_tabs(
+                cx,
+                vec![TabSpec::new(&new_id, "untitled.sql").closable(true)],
+            );
+            self.refresh_labels(cx, ui);
+            return Some(format!("Created {new_id} from empty state"));
+        }
+        if let Some(close_id) = tabs.close_requested(actions) {
+            if self.tabs_reject_dirty && close_id == "tab-2" {
+                self.refresh_labels(cx, ui);
+                return Some("Rejected closing dirty tab-2 (order preserved)".to_owned());
+            }
+            let _ = tabs.confirm_close(cx, &close_id);
+            self.refresh_labels(cx, ui);
+            return Some(format!("Closed {close_id}"));
+        }
+        if let Some(act_id) = tabs.activated(actions) {
+            self.refresh_labels(cx, ui);
+            return Some(format!("Activated {act_id}"));
+        }
+
+        // K-029 Sidebar demos
+        let sb = ui.kit_sidebar(cx, ids!(sb_hero));
+        if ui.button(cx, ids!(sb_toggle_rail_btn)).clicked(actions) {
+            let next = !sb.is_collapsed();
+            sb.set_collapsed(cx, next);
+            self.refresh_labels(cx, ui);
+            return Some(format!("Sidebar rail={next}"));
+        }
+        if ui.button(cx, ids!(sb_delete_sel_btn)).clicked(actions) {
+            if let Some(cur) = sb.selected_id() {
+                let _ = sb.remove_item(cx, &cur);
+                self.refresh_labels(cx, ui);
+                return Some(format!("Deleted {cur} -> fell back cleanly"));
+            }
+        }
+        if ui.button(cx, ids!(sb_reset_btn)).clicked(actions) {
+            sb.set_groups(cx, Self::default_sidebar_groups());
+            let _ = sb.set_selected_id(cx, Some("tables"));
+            self.refresh_labels(cx, ui);
+            return Some("Reset Sidebar".to_owned());
+        }
+        if sb.selected(actions).is_some() || sb.collapsed_changed(actions).is_some() {
+            self.refresh_labels(cx, ui);
+            return Some("Updated Sidebar selection/collapse".to_owned());
+        }
+
+        // K-030 SplitPane demos
+        let sp = ui.kit_split_pane(cx, ids!(sp_hero));
+        if ui.button(cx, ids!(sp_tight_btn)).clicked(actions) {
+            sp.set_constraints(cx, 360.0, 260.0);
+            self.refresh_labels(cx, ui);
+            return Some("Applied tight min constraints (primary prioritized)".to_owned());
+        }
+        if ui.button(cx, ids!(sp_normal_btn)).clicked(actions) {
+            sp.set_constraints(cx, 130.0, 140.0);
+            self.refresh_labels(cx, ui);
+            return Some("Restored min constraints (0px ratio drift)".to_owned());
+        }
+        if sp.committed(actions).is_some() {
+            self.sp_commits += 1;
+            self.refresh_labels(cx, ui);
+            return Some(format!("SplitPane committed #{}", self.sp_commits));
+        }
+        if sp.preview_changed(actions).is_some() || sp.cancelled(actions) {
+            self.refresh_labels(cx, ui);
+            return None;
+        }
+
+        // K-033 Breadcrumb demos
+        let bc = ui.kit_breadcrumb(cx, ids!(bc_hero));
+        if ui.button(cx, ids!(bc_short_btn)).clicked(actions) {
+            bc.set_segments(
+                cx,
+                vec![
+                    BreadcrumbSegment::new("root", "Workspace"),
+                    BreadcrumbSegment::new("proj", "Analytics"),
+                    BreadcrumbSegment::new("dir", "Schemas"),
+                    BreadcrumbSegment::new("leaf", "orders.sql"),
+                ],
+            );
+            self.refresh_labels(cx, ui);
+            return Some("Set 4-level breadcrumb path".to_owned());
+        }
+        if ui.button(cx, ids!(bc_long20_btn)).clicked(actions) {
+            bc.set_segments(cx, Self::long_20_breadcrumbs());
+            self.refresh_labels(cx, ui);
+            return Some("Set 20-level CJK + duplicate breadcrumb path".to_owned());
+        }
+        if let Some(nav_id) = bc.navigated(actions) {
+            self.bc_last_nav = nav_id.clone();
+            self.refresh_labels(cx, ui);
+            return Some(format!("Breadcrumb navigated -> {nav_id}"));
+        }
+
         None
     }
 }

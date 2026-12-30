@@ -6,10 +6,12 @@ pub mod feedback;
 pub mod forms;
 pub mod overlays;
 pub mod workbench;
+pub mod workbench_nav;
 pub use feedback::*;
 pub use forms::*;
 pub use overlays::*;
 pub use workbench::*;
+pub use workbench_nav::*;
 
 /// Typography presets for `KitLabel`, aligned with shadcn/ui Base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
