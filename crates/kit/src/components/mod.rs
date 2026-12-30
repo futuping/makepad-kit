@@ -6,6 +6,8 @@ pub mod button;
 pub mod check_box;
 #[cfg(feature = "forms")]
 pub mod combo_box;
+#[cfg(feature = "workbench")]
+pub mod command_palette;
 #[cfg(feature = "overlays")]
 pub mod context_menu;
 pub mod dialog;
@@ -30,6 +32,8 @@ pub mod radio_group;
 #[cfg(feature = "forms")]
 pub mod search_input;
 pub mod select;
+#[cfg(feature = "workbench")]
+pub mod shortcut_recorder;
 #[cfg(feature = "forms")]
 pub mod slider;
 pub mod switch;

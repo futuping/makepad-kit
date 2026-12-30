@@ -145,6 +145,8 @@ host := KitHost{}
 | `KitAlert` + `Info`/`Success`/`Warning`/`Destructive` (`features = ["feedback"]`) | `Fill` × `Fit` (`12×10` pad, `10px` col gap, `< 360px` / `200%` action wrap) | `14px` Medium title + `14px` Regular body + `16px` tone icon | `10` |
 | `KitBadge` + `Secondary`/`Outline`/`Destructive`/`Button` (`features = ["feedback"]`) | Height `20` (`8px` pad, max `180px`, `99+` visual / exact a11y) | Geist Medium `12` | Pill (`10`) |
 | `KitProgress` (`features = ["feedback"]`) | `Fill` × `Fit` (`4px` track, `8px` header gap, reduced-motion static halt) | `14px` Medium label + `14px` Regular percent | Track `2` |
+| `KitCommandPalette` (`features = ["workbench"]`) | Card `480` (`4px` pad, `32px` search bar, `28px` rows, max list `288px`) | `14px` Regular item + `12px` Medium group/shortcut | `12` (search/item `8`) |
+| `KitShortcutRecorder` (`features = ["workbench"]`) | Height `32` (`Fill` width, `22px` `<kbd>` keycap, `22px` inline actions) | `14px` Medium label + `12px` Medium keycap (`⌃⌥⇧⌘` / `Ctrl+Shift`) | `10` (keycap `6`) |
 | `KitTooltip` | `Fit` (`12×6` pad, `6px` gap, max `260px`) | Geist Regular `12` | `8` |
 | `KitDialog` + `KitHost` | Card `420` (`20px` pad, `16px` gap); host `0×0` | `16px` SemiBold title + `14px` Regular description | `14` |
 

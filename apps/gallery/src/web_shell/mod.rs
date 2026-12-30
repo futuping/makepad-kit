@@ -9,6 +9,7 @@ mod pages_blocks;
 mod pages_feedback;
 mod pages_forms;
 mod pages_overlays;
+mod pages_workbench;
 pub mod theme;
 pub mod widgets;
 
@@ -65,7 +66,7 @@ script_mod! {
                         SecondaryPill{
                             height: 20
                             padding: Inset{left: 7 right: 7}
-                            header_version_pill := KitLabelCaption{ text: "v0.2" }
+                            header_version_pill := KitLabelCaption{ text: "v0.3" }
                         }
                     }
 
@@ -168,6 +169,7 @@ script_mod! {
                             nav_button := SidebarItem{ text: "Button" active: true }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
                             nav_combobox := SidebarItem{ text: "Combobox" }
+                            nav_command_palette := SidebarItem{ text: "Command Palette" }
                             nav_context_menu := SidebarItem{ text: "Context Menu" }
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
@@ -180,6 +182,7 @@ script_mod! {
                             nav_password_input := SidebarItem{ text: "Password Input" }
                             nav_radio_group := SidebarItem{ text: "Radio Group" }
                             nav_search_input := SidebarItem{ text: "Search Input" }
+                            nav_shortcut_recorder := SidebarItem{ text: "Shortcut Recorder" }
                             nav_slider := SidebarItem{ text: "Slider" }
                             nav_textarea := SidebarItem{ text: "Textarea" }
                             nav_label := SidebarItem{ text: "Label" }
@@ -268,6 +271,7 @@ script_mod! {
                             page_button := ButtonPage{ visible: true }
                             page_checkbox := CheckboxPage{ visible: false }
                             page_combobox := ComboboxPage{ visible: false }
+                            page_command_palette := CommandPalettePage{ visible: false }
                             page_context_menu := ContextMenuPage{ visible: false }
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
@@ -280,6 +284,7 @@ script_mod! {
                             page_password_input := PasswordInputPage{ visible: false }
                             page_radio_group := RadioGroupPage{ visible: false }
                             page_search_input := SearchInputPage{ visible: false }
+                            page_shortcut_recorder := ShortcutRecorderPage{ visible: false }
                             page_slider := SliderPage{ visible: false }
                             page_textarea := TextareaPage{ visible: false }
                             page_label := LabelPage{ visible: false }
@@ -491,6 +496,7 @@ script_mod! {
                 }
 
                 CreateProjectModals{}
+                WorkbenchModals{}
 
                 host := KitHost{}
             }
@@ -616,6 +622,8 @@ pub struct PortalState {
     toast_seq: usize,
     #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
     create_project: pages_blocks::CreateProjectBlockState,
+    #[cfg(feature = "workbench")]
+    workbench_pages: pages_workbench::WorkbenchPagesState,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -641,6 +649,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_feedback::script_mod(vm);
     pages_forms::script_mod(vm);
     pages_overlays::script_mod(vm);
+    pages_workbench::script_mod(vm);
     self::script_mod(vm);
 }
 
@@ -695,6 +704,8 @@ impl PortalState {
         }
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         self.create_project.init(cx, ui);
+        #[cfg(feature = "workbench")]
+        self.workbench_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -768,13 +779,6 @@ impl PortalState {
                 ui.view(cx, page_id).set_visible(cx, false);
             }
         }
-        #[cfg(not(all(feature = "forms", feature = "overlays", feature = "feedback")))]
-        {
-            ui.web_nav_button(cx, ids!(nav_create_project))
-                .set_visible(cx, false);
-            ui.view(cx, ids!(page_create_project))
-                .set_visible(cx, false);
-        }
         #[cfg(not(feature = "feedback"))]
         {
             for (nav_id, page_id) in [
@@ -787,12 +791,15 @@ impl PortalState {
                 ui.view(cx, page_id).set_visible(cx, false);
             }
         }
-        #[cfg(not(all(feature = "forms", feature = "overlays", feature = "feedback")))]
+        #[cfg(not(feature = "workbench"))]
         {
-            ui.web_nav_button(cx, ids!(nav_create_project))
-                .set_visible(cx, false);
-            ui.view(cx, ids!(page_create_project))
-                .set_visible(cx, false);
+            for (nav_id, page_id) in [
+                (ids!(nav_command_palette), ids!(page_command_palette)),
+                (ids!(nav_shortcut_recorder), ids!(page_shortcut_recorder)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
         }
 
         let comp_count = PageId::component_count();
@@ -1192,8 +1199,23 @@ impl PortalState {
                 }
             }
         }
+        #[cfg(feature = "workbench")]
+        if self.workbench_pages.handle_key_event(cx, ui, event) {
+            return;
+        }
         if let Event::KeyDown(ke) = event {
-            if ke.key_code == KeyCode::KeyK
+            let blocked = {
+                #[cfg(feature = "workbench")]
+                {
+                    self.workbench_pages.is_capturing_keys(cx, ui)
+                }
+                #[cfg(not(feature = "workbench"))]
+                {
+                    false
+                }
+            };
+            if !blocked
+                && ke.key_code == KeyCode::KeyK
                 && (ke.modifiers.logo || ke.modifiers.control)
                 && !ke.is_repeat
             {
@@ -1526,6 +1548,11 @@ impl PortalState {
         }
         #[cfg(all(feature = "forms", feature = "overlays", feature = "feedback"))]
         if self.create_project.handle_actions(cx, ui, actions) {
+            return;
+        }
+        #[cfg(feature = "workbench")]
+        if let Some(note) = self.workbench_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
             return;
         }
 
@@ -3188,6 +3215,28 @@ mod tests {
             );
             assert_eq!(PageId::CreateProject.meta().section, TopSection::Blocks);
             assert!(PageId::component_count() >= 26);
+        }
+        #[cfg(feature = "workbench")]
+        {
+            assert_eq!(
+                PageId::from_slug("command-palette"),
+                Some(PageId::CommandPalette)
+            );
+            assert_eq!(PageId::from_slug("cmdk"), Some(PageId::CommandPalette));
+            assert_eq!(
+                PageId::CommandPalette.meta().default_case_id,
+                "command-palette/default"
+            );
+            assert_eq!(PageId::CommandPalette.meta().feature, Some("workbench"));
+            assert_eq!(
+                PageId::from_slug("shortcut-recorder"),
+                Some(PageId::ShortcutRecorder)
+            );
+            assert_eq!(
+                PageId::ShortcutRecorder.meta().default_case_id,
+                "shortcut-recorder/default"
+            );
+            assert_eq!(PageId::ShortcutRecorder.meta().feature, Some("workbench"));
         }
     }
 

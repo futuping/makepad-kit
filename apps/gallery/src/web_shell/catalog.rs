@@ -24,6 +24,8 @@ pub enum PageId {
     Checkbox,
     #[cfg(feature = "forms")]
     Combobox,
+    #[cfg(feature = "workbench")]
+    CommandPalette,
     #[cfg(feature = "overlays")]
     ContextMenu,
     Dialog,
@@ -42,6 +44,8 @@ pub enum PageId {
     RadioGroup,
     #[cfg(feature = "forms")]
     SearchInput,
+    #[cfg(feature = "workbench")]
+    ShortcutRecorder,
     #[cfg(feature = "forms")]
     Slider,
     #[cfg(feature = "forms")]
@@ -89,6 +93,8 @@ impl PageId {
         Self::Checkbox,
         #[cfg(feature = "forms")]
         Self::Combobox,
+        #[cfg(feature = "workbench")]
+        Self::CommandPalette,
         #[cfg(feature = "overlays")]
         Self::ContextMenu,
         Self::Dialog,
@@ -107,6 +113,8 @@ impl PageId {
         Self::RadioGroup,
         #[cfg(feature = "forms")]
         Self::SearchInput,
+        #[cfg(feature = "workbench")]
+        Self::ShortcutRecorder,
         #[cfg(feature = "forms")]
         Self::Slider,
         #[cfg(feature = "forms")]
@@ -183,6 +191,14 @@ impl PageId {
             "kitprogress" | "progress-bar" => Some(Self::Progress),
             #[cfg(feature = "feedback")]
             "kittoast" | "toaster" | "sonner" => Some(Self::Toast),
+            #[cfg(feature = "workbench")]
+            "commandpalette" | "kitcommandpalette" | "command" | "cmdk" => {
+                Some(Self::CommandPalette)
+            }
+            #[cfg(feature = "workbench")]
+            "shortcutrecorder" | "kitshortcutrecorder" | "hotkey" | "keybinding" => {
+                Some(Self::ShortcutRecorder)
+            }
             _ => None,
         }
     }
@@ -578,6 +594,37 @@ if let Some(ticket) = owner.queried(actions) {
 if let Some(id) = owner.changed(actions) {
     // Commits by stable option `id` (distinguishing duplicate "Lee" labels)
     let _ = id;
+}"#,
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::CommandPalette,
+        slug: "command-palette",
+        default_case_id: "command-palette/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_command_palette),
+        container_id: ids!(page_command_palette),
+        title: "Command Palette",
+        lead: "Modal command launcher (`features = [\"workbench\"]`) aligned to shadcn/ui Base CommandDialog with CJK/Latin search, grouped commands, per-window shortcut scope isolation, IME guard, and opener focus restoration.",
+        toc: [
+            ("Overview", 0.0),
+            ("Scope & Priority Guard", 440.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "command palette cmdk search launcher actions hotkeys shortcuts workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+palette := KitCommandPalette{
+    placeholder: "Type a command or search…"
+}"#,
+        usage_code: r#"let palette = self.ui.kit_command_palette(cx, ids!(palette));
+palette.open(cx, "win-a", "table-orders");
+if let Some(inv) = palette.invoked(actions) {
+    // Unified CommandInvoke { command_id, target_id, window_id }
 }"#,
     },
     #[cfg(feature = "overlays")]
@@ -1002,6 +1049,38 @@ if let Some((epoch, query)) = search.queried(actions) {
 if let Some(cleared_epoch) = search.cleared(actions) {
     // Invalidates any in-flight responses with epoch < cleared_epoch
     let _ = cleared_epoch;
+}"#,
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::ShortcutRecorder,
+        slug: "shortcut-recorder",
+        default_case_id: "shortcut-recorder/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_shortcut_recorder),
+        container_id: ids!(page_shortcut_recorder),
+        title: "Shortcut Recorder",
+        lead: "Interactive keybinding recorder (`features = [\"workbench\"]`) that captures modifier chords without firing bound commands, normalizes Apple (`⌃⌥⇧⌘`) vs Standard (`Ctrl+Alt+Shift`) labels, and gates conflicts.",
+        toc: [
+            ("Overview", 0.0),
+            ("Conflict & Cancel Gate", 440.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "shortcut recorder hotkey keybinding chord modifier conflict workbench",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["workbench"] }
+use mod.kit.*
+
+recorder := KitShortcutRecorder{
+    command_id: "workbench.palette"
+    label: "Open Command Palette"
+}"#,
+        usage_code: r#"let recorder = self.ui.kit_shortcut_recorder(cx, ids!(recorder));
+recorder.set_registry(Some(palette.registry()));
+if let Some(new_chord) = recorder.changed(actions) {
+    // Some(ShortcutChord) or None when cleared to Unassigned
 }"#,
     },
     #[cfg(feature = "forms")]

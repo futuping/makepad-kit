@@ -152,6 +152,21 @@ pub mod prelude {
             KitTextAreaWidgetRefExt, TextAreaEnterContext, TextAreaEnterDecision, TextAreaMetrics,
         },
     };
+    #[cfg(feature = "workbench")]
+    pub use crate::components::{
+        command_palette::{
+            is_text_editor_focused, key_code_to_shortcut_key, CommandInvoke, CommandPaletteMetrics,
+            CommandPaletteState, CommandRegistry, CommandReject, CommandScope, CommandSpec,
+            KitCommandPalette, KitCommandPaletteAction, KitCommandPaletteRef,
+            KitCommandPaletteWidgetExt, KitCommandPaletteWidgetRefExt, PaletteEscapeDecision,
+            PaletteRow, PlatformStyle, ShortcutChord, ShortcutKey,
+        },
+        shortcut_recorder::{
+            KitShortcutRecorder, KitShortcutRecorderAction, KitShortcutRecorderRef,
+            KitShortcutRecorderWidgetExt, KitShortcutRecorderWidgetRefExt, RecorderKeyOutcome,
+            RecorderRejectReason, ShortcutConflict, ShortcutRecorderMetrics, ShortcutRecorderState,
+        },
+    };
     #[cfg(feature = "overlays")]
     pub use crate::components::{
         context_menu::{
@@ -208,6 +223,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::progress::script_mod(vm);
         components::alert::script_mod(vm);
         components::toast::script_mod(vm);
+    }
+    #[cfg(feature = "workbench")]
+    {
+        components::command_palette::script_mod(vm);
+        components::shortcut_recorder::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -5298,5 +5318,209 @@ mod tests {
         assert_eq!(toaster.visible_count(), 0);
         assert_eq!(toaster.pending_count(), 0);
         assert!(!toaster.is_timer_active());
+    }
+
+    #[cfg(feature = "workbench")]
+    fn build_workbench_b1_script(vm: &mut ScriptVm) -> ScriptValue {
+        script_eval!(vm, {
+            use mod.prelude.widgets_internal.*
+            use mod.widgets.*
+            use mod.kit.*
+
+            View{
+                width: 800
+                height: 600
+                flow: Down
+                spacing: 12
+                clip_x: false
+                clip_y: false
+
+                opener_btn := KitButton{ text: "Open Palette" }
+                editor_inp := KitTextInput{ width: 280 a11y_name: "Inline editor" text: "Draft" }
+                recorder := KitShortcutRecorder{
+                    width: 340
+                    command_id: "workbench.palette"
+                    label: "Palette"
+                    a11y_name: "Palette shortcut"
+                }
+                palette := KitCommandPalette{}
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "workbench")]
+    #[test]
+    fn command_palette_and_shortcut_recorder_enforce_scope_disabled_guard_and_conflict_gate() {
+        let mut cx = fresh_test_cx();
+        let mut win = HeadlessWindow::new(&mut cx, dvec2(800.0, 600.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_workbench_b1_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+
+        let save_chord = ShortcutChord::primary_char('s').unwrap();
+        let def_chord = ShortcutChord::primary_shift_char('p').unwrap();
+        let palette = root.kit_command_palette(&cx, ids!(palette));
+        palette.set_platform_style(&mut cx, PlatformStyle::Apple);
+        palette.set_commands(
+            &mut cx,
+            vec![
+                CommandSpec::new("file.save", "Save Record")
+                    .with_group("File")
+                    .with_shortcut(save_chord),
+                CommandSpec::new("data.export", "Export CSV").with_group("Data"),
+                CommandSpec::new("data.delete", "Delete Row")
+                    .with_group("Data")
+                    .disabled("Read-only view"),
+            ],
+        );
+        palette.bind_window_shortcut("win-a", save_chord, "file.save", "table-a");
+        palette.bind_window_shortcut("win-b", save_chord, "file.save", "table-b");
+
+        let recorder = root.kit_shortcut_recorder(&cx, ids!(recorder));
+        recorder.set_platform_style(&mut cx, PlatformStyle::Apple);
+        recorder.set_registry(Some(palette.registry()));
+        recorder.set_bindings(
+            &mut cx,
+            "workbench.palette",
+            Some(def_chord),
+            Some(def_chord),
+        );
+
+        win.draw(&mut cx, &mut root, 2.0);
+
+        // 1. Focus `opener_btn`, open palette -> focus enters search input; disabling highlighted
+        //    `file.save` mid-session blocks Enter execution; Escape restores `opener_btn` focus!
+        let opener_area = root.button(&cx, ids!(opener_btn)).area();
+        cx.set_key_focus(opener_area);
+        settle_focus(&mut cx, &root);
+        assert_eq!(cx.key_focus(), opener_area);
+
+        palette.open(&mut cx, "win-a", "row-9");
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        settle_focus(&mut cx, &root);
+        assert!(palette.is_open());
+        assert_ne!(cx.key_focus(), Area::Empty);
+        assert_ne!(cx.key_focus(), opener_area);
+        assert!(crate::components::command_palette::is_text_editor_focused(
+            &cx
+        ));
+        assert_eq!(palette.highlighted_id().as_deref(), Some("file.save"));
+
+        // Disable `file.save` AFTER it is already highlighted -> Enter MUST reject!
+        assert!(palette.set_command_enabled(
+            &mut cx,
+            "file.save",
+            false,
+            Some("Locked".to_owned())
+        ));
+        let enter_ev = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::ReturnKey,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 1.0,
+        });
+        let rej_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &enter_ev, &mut Scope::empty());
+        });
+        assert!(palette.invoked(&rej_acts).is_none());
+        assert_eq!(
+            palette.rejected(&rej_acts),
+            Some(CommandReject::Disabled {
+                command_id: "file.save".to_owned(),
+                reason: Some("Locked".to_owned()),
+            })
+        );
+        assert!(palette.is_open());
+
+        // Escape closes palette and restores focus back to `opener_btn`!
+        let esc_ev = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::Escape,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 1.1,
+        });
+        let esc_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &esc_ev, &mut Scope::empty());
+        });
+        assert!(palette.dismissed(&esc_acts));
+        assert!(!palette.is_open());
+        settle_focus(&mut cx, &root);
+        assert_eq!(cx.key_focus(), root.button(&cx, ids!(opener_btn)).area());
+
+        // Reopen, step ArrowDown to `data.export`, press Enter -> invokes & restores focus!
+        palette.open(&mut cx, "win-a", "row-9");
+        cx.redraw_id += 1;
+        win.draw(&mut cx, &mut root, 2.0);
+        settle_focus(&mut cx, &root);
+        assert_eq!(palette.highlighted_id().as_deref(), Some("data.export"));
+        let inv_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &enter_ev, &mut Scope::empty());
+        });
+        assert_eq!(
+            palette.invoked(&inv_acts),
+            Some(CommandInvoke::new("data.export", "row-9", "win-a"))
+        );
+        assert!(!palette.is_open());
+        settle_focus(&mut cx, &root);
+        assert_eq!(cx.key_focus(), root.button(&cx, ids!(opener_btn)).area());
+
+        // Re-enable `file.save`; verify dual-window shortcut scope resolution AND recorder block!
+        assert!(palette.set_command_enabled(&mut cx, "file.save", true, None));
+        let cmd_s_ev = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::KeyS,
+            is_repeat: false,
+            modifiers: KeyModifiers {
+                logo: true,
+                ..Default::default()
+            },
+            time: 1.2,
+        });
+        assert_eq!(
+            palette.resolve_key_shortcut(&cx, &cmd_s_ev, "win-a", "fallback", false),
+            Some(Ok(CommandInvoke::new("file.save", "table-a", "win-a")))
+        );
+        assert_eq!(
+            palette.resolve_key_shortcut(&cx, &cmd_s_ev, "win-b", "fallback", false),
+            Some(Ok(CommandInvoke::new("file.save", "table-b", "win-b")))
+        );
+
+        // 2. Start recording on `recorder`: pressing `⌘S` MUST NOT invoke `file.save` AND MUST
+        //    surface `ConflictDetected`! Cancelling keeps original `⇧⌘P`.
+        recorder.start_recording(&mut cx);
+        assert!(recorder.is_capturing());
+        assert_eq!(
+            palette.resolve_key_shortcut(
+                &cx,
+                &cmd_s_ev,
+                "win-a",
+                "table-a",
+                recorder.is_capturing()
+            ),
+            Some(Err(CommandReject::BlockedByRecorder))
+        );
+        let rec_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &cmd_s_ev, &mut Scope::empty());
+        });
+        assert!(recorder.conflict_detected(&rec_acts).is_some());
+        assert!(recorder.changed(&rec_acts).is_none());
+        recorder.cancel_recording(&mut cx);
+        assert_eq!(recorder.chord(), Some(def_chord));
+        assert_eq!(recorder.display_text(), "⇧⌘P");
+
+        // Theme reload preserves recorder binding & platform formatting!
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                makepad_widgets::script_mod(vm);
+                super::script_mod(vm);
+                let reloaded_val = build_workbench_b1_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        set_base_theme(&mut cx, BaseTheme::Light);
+        assert_eq!(recorder.chord(), Some(def_chord));
     }
 }

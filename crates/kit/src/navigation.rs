@@ -142,6 +142,20 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "workbench")]
+            {
+                item.borrow::<crate::components::command_palette::KitCommandPalette>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::shortcut_recorder::KitShortcutRecorder>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "workbench"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -226,6 +240,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "feedback")]
     if let Some(badge) = item.borrow::<crate::components::badge::KitBadge>() {
         return (!badge.interactive || !badge.enabled).then(|| badge.area());
+    }
+    #[cfg(feature = "workbench")]
+    if let Some(rec) = item.borrow::<crate::components::shortcut_recorder::KitShortcutRecorder>() {
+        return (!rec.enabled()).then(|| rec.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

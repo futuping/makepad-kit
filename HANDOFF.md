@@ -19,11 +19,11 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 全量 26 组件收官**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026），每窗一个 `KitHost`，30 个 Web 页面含 26 个组件页与 2 个交互式 Blocks（`Workspace Settings` + `#create-project` `Create Project`），独立消费者（最小/基础/表单/高级表单/浮层/高级浮层/反馈/创建项目/设置）与五组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8（v0.2 里程碑）已验收 → 进入 **v0.3 `B1`**（`workbench` 特性：统一命令模型 + `K-031 KitCommandPalette` + `K-032 KitShortcutRecorder`） |
-| 下一次可见成果 | B1 交付跨窗口作用域隔离的统一命令协议 `CommandSpec` / `CommandInvoke`、支持过滤分组与 IME 保护的 `KitCommandPalette`，以及规范化平台修饰键且录制时不误触发原快捷键的 `KitShortcutRecorder` |
+| 已有交付 | **v0.1 + v0.2 全量 26 组件 + v0.3 B1 共 28 组件**：K-001 至 K-012 常驻 + `forms`（K-013..020）+ `overlays`（K-021..022）+ `feedback`（K-023..026）+ `workbench`（`CommandRegistry`/`CommandInvoke` 统一命令协议 + K-031 `KitCommandPalette` + K-032 `KitShortcutRecorder`），每窗一个 `KitHost`，32 个 Web 页面含 28 个组件页与 2 个交互式 Blocks，独立消费者（最小/基础/表单/高级表单/浮层/高级浮层/反馈/创建项目/工作台命令/设置）与七组特性开关矩阵验证，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8 与 **B1** 已验收 → 进入 **v0.3 `B2`**（`workbench` 特性：`K-027 KitToolbar`、`K-028 KitTabs`、`K-029 KitSidebar`、`K-030 KitSplitPane`、`K-033 KitBreadcrumb`） |
+| 下一次可见成果 | B2 交付共用 `CommandInvoke` 的自适应溢出 `KitToolbar`、稳定 `TabId` 与相邻回退 `KitTabs`、折叠保选中与可读名的 `KitSidebar`、受最小宽度约束且跨 DPI 无漂移的 `KitSplitPane`，以及 20 层折叠祖先菜单 `KitBreadcrumb` |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
-| 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B1 → R2 |
+| 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
 **读法**　第一次接手读 00–05，按当前版本读 06–10，每个任务都用 11–12 收尾，完整发布准备见 13。要查某个组件，搜索 `K-037` 或 `data-grid/default`。要恢复中断，先读本表和最后一条记录。
 
@@ -63,9 +63,9 @@
 | A5 | A2、A4 | K-019，按稳定键异步选择，测试乱序和失效 | 已验收（`49a5c89`，`forms` 特性、`KitComboBox`、`#combobox`、`advanced_forms.py`） |
 | A6 | A3、A5 | K-020，表单草稿、错误定位、单次提交及失败回退 | 已验收（`9a82cfc`，`forms` 特性、`KitForm`、`#form`、`advanced_forms.py`） |
 | A7 | A1 | K-023–026，通知队列、状态展示与减少动效 | 已验收（`eda27b7`，`feedback` 特性、`KitToast`、`KitAlert`、`KitBadge`、`KitProgress`、`#alert`、`#badge`、`#progress`、`#toast`、`feedback.py`） |
-| A8 | A1–A7 | 创建项目样例、Settings 回归、三个开关组合、v0.2 报告 | 已验收（`#create-project` Block、`create_project.py`、五组特性矩阵、Settings 回归） |
-| B1 | A8 | K-031、032，统一命令与快捷键录制 | 进行中 |
-| B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 待做 |
+| A8 | A1–A7 | 创建项目样例、Settings 回归、三个开关组合、v0.2 报告 | 已验收（`0797e4a`，`#create-project` Block、`create_project.py`、五组特性矩阵、Settings 回归） |
+| B1 | A8 | K-031、032，统一命令与快捷键录制 | 已验收（`workbench` 特性、`KitCommandPalette`、`KitShortcutRecorder`、`#command-palette`、`#shortcut-recorder`、`workbench_controls.py`） |
+| B2 | B1 | K-027–030、033，命令入口、导航与面板布局 | 进行中 |
 | B3 | A8 | K-034、035，变高回收、树与稳定选择 | 待做 |
 | B4 | B3 | K-036–039，小表、网格、空态和分页 | 待做 |
 | B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 待做 |
@@ -736,9 +736,8 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · A8（v0.2 里程碑收官 · Create Project Block 与三特性矩阵验收）
+### 最近一批 · B1（v0.3 启动 · 统一命令模型、`K-031 KitCommandPalette` 与 `K-032 KitShortcutRecorder`）
 
-- 基于 `eda27b7`（A7 `feedback` 四组件），完成 **v0.2 里程碑集成收官**：新增门户交互式 Block [pages_blocks.rs](apps/gallery/src/web_shell/pages_blocks.rs)（`#create-project`、`blocks/create-project`，归属 `Blocks` 分区并接入 `⌘K` 搜索，累计 **30 页 / 26 个组件页 / 2 个 Blocks**）与独立消费者 [create_project.rs](tests/fixtures/kit-only/examples/create_project.rs) + [create_project.py](tests/scenarios/create_project.py)，并将五组特性矩阵（`--no-default-features`、`forms`、`overlays`、`feedback`、`forms,overlays,feedback`）同步写入 [.github/workflows/ci.yml](.github/workflows/ci.yml) 与 [scripts/check-ui](scripts/check-ui)。
-- 端到端走通 `HANDOFF.md` §06 A8 全部五步契约：① 空表单输入名称、多行中英 `KitTextArea` 说明、掩码可选 `KitPasswordInput` 密钥、`KitNumberInput` 配额 + `KitPopover` 说明、`KitRadioGroup` 权限、`KitSlider` 保留期、`KitContextMenu` 右键恢复默认与 `KitBadge` 方案胶囊（显式标注本地模拟）；② `KitComboBox` 连续查询 `A→B` 且 `B` 先于 `A` 返回丢弃过期 `A`、选中第二个同名 `"Lee"` ID `u9`、空结果与错误弹层 `"Retry"` 恢复、临时移除 `u9` 后提交首错精确聚焦 `owner`；③ 无效配额 `999` 零请求、修复后连点与回车单次在途锁（`Requests: 1`）、`KitProgress` 等待 → `503` `KitAlertDestructive` 保 100% 草稿 → 重试成功单条 `KitToast` 与 `Committed#1`；④ 重开编辑模态框（含开启态 `F3` 亮暗重载保草稿）逐一验证 `Esc`、`×`、遮罩、`Keep editing` 与确认放弃均零副作用，仅显式保存升至 `Committed#2`（`Echoes: 0`，语义快照、状态摘要、运行日志与截图零密钥明文泄露）；⑤ 主仓与 `kit-only` 五组特性独立编译测试、`cargo tree -e features` 与 `settings` 双入口回归全部通过。
-- 实测与截图逐像素目检捕获并根除两项深层跨组件问题：① 在 `#[derive(Script, Widget)]` 控件上调用 `WidgetRef::set_visible` 仅修改 `self.visible` 而不更新 `runtime_visible`，导致 `dark.png` 亮暗重载时把运行时显隐状态重置回 DSL 默认值——已在全部 8 个派生控件（`KitProgress`、`KitBadge`、`KitTextArea`、`KitTextInput`、`KitCheckBox`、`KitSwitch`、`KitSelect`、`KitSlider`）的 `ScriptHook::on_before_apply` 中于重载覆盖前同步快照 `runtime_visible = self.visible`；② 修正 12 个常驻组件页 `catalog.rs` 中 `("Installation", ...)` 位于页内 `H2` 之前的顺序错位，使全站 `On This Page` 动态定位严格单调递增。
-- 本地提交于 `main`（未推送远端）。**下一步（B1 · v0.3 启动）**：新增 `workbench` 特性，在 `crates/model/src/workbench.rs` 定义统一命令协议（`CommandId`、`CommandSpec`、`ShortcutChord`、`CommandInvoke`）并交付 `K-031 KitCommandPalette` 与 `K-032 KitShortcutRecorder`。
+- 基于 `0797e4a`（A8 v0.2 收官），新增可选 `workbench` 特性，交付纯模型层 [workbench.rs](crates/model/src/workbench.rs)（`CommandScope`、`PlatformStyle`、`ShortcutKey`、`ShortcutChord`、`CommandSpec`、`CommandInvoke`、`CommandReject`、跨窗口 `(window_id, chord)` 作用域隔离与编辑框/IME/录制器三级优先级的 `CommandRegistry`、`CommandPaletteState`、`ShortcutRecorderState`）、5 枚 ISC 许可 `24×24` Lucide 图标（累计 21 枚）、组件 [command_palette.rs](crates/kit/src/components/command_palette.rs) 与 [shortcut_recorder.rs](crates/kit/src/components/shortcut_recorder.rs)、门户页面 [pages_workbench.rs](apps/gallery/src/web_shell/pages_workbench.rs)（`#command-palette`、`#shortcut-recorder`，累计 **32 页 / 28 个组件页 / 2 个 Blocks**）以及独立消费者 [workbench_controls.rs](tests/fixtures/kit-only/examples/workbench_controls.rs) + [workbench_controls.py](tests/scenarios/workbench_controls.py)。
+- 端到端实测与反向故障注入验证全部通过：① `KitCommandPalette` 对齐官方 `shadcn/ui` `base-nova` `CommandDialog` 单框 `InputGroup` 搜索栏，支持 `⇧⌘P`/`Ctrl+Shift+P` 打开、中英双语过滤分组、跳过分组头与禁用项、高亮后变为禁用时 `Enter` 阻断不误执行、IME 组词保护、双窗同 `⌘S` 绑定独立目标（`win-a -> table-orders` vs `win-b -> table-audit`）、聚焦文本框时 `CommandScope::Panel` 编辑组合键让位于编辑器（`YieldedToTextEditor`），以及关闭后精确恢复原触发者焦点；② `KitShortcutRecorder` 录制期间拦截 `⌘S` 绝不误触发保存（`BlockedByRecorder`），展示无溢出的闭合冲突键帽与 `Override`/`Retry`/`Cancel`，拒绝裸字母与保留键 `Tab`，支持 `Escape`/失焦取消、`Clear`（`Unassigned`）与 `Default` 恢复；③ 加固 `scripts/build-web` 的 `a11y.js` 桥接（`Role::ComboBox` 上下键、录制态 `Enter`/`Space` 透传、文本框内非编辑命令组合键透传），`ego-browser` WebGL2 实测与 `/settings.html` 回归、全量 49 项单测与 `scripts/check-ui`（M0 Button `99.693%` / `99.738%`）全部通过。
+- 本地提交于 `main`（未推送远端）。**下一步（B2 · v0.3 命令入口、导航与面板布局）**：在 `workbench` 特性下交付 `K-027 KitToolbar`、`K-028 KitTabs`、`K-029 KitSidebar`、`K-030 KitSplitPane` 与 `K-033 KitBreadcrumb`。

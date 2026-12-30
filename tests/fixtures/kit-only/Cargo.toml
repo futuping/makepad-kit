@@ -12,6 +12,7 @@ default = []
 forms = ["makepad-kit/forms"]
 overlays = ["makepad-kit/overlays"]
 feedback = ["makepad-kit/feedback"]
+workbench = ["makepad-kit/workbench"]
 
 [[example]]
 name = "advanced_forms"
@@ -28,6 +29,10 @@ required-features = ["feedback"]
 [[example]]
 name = "create_project"
 required-features = ["forms", "overlays", "feedback"]
+
+[[example]]
+name = "workbench_controls"
+required-features = ["workbench"]
 
 [dependencies]
 makepad-kit = { path = "../../../crates/kit", default-features = false }

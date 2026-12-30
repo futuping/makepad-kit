@@ -8,7 +8,12 @@ These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/luc
 | `mod.kit.icons.minus` | `minus.svg` | `minus` |
 | `mod.kit.icons.check` | `check.svg` | `check` |
 | `mod.kit.icons.chevron_down` | `chevron-down.svg` | `chevron-down` |
+| `mod.kit.icons.chevron_left` | `chevron-left.svg` | `chevron-left` |
 | `mod.kit.icons.chevron_right` | `chevron-right.svg` | `chevron-right` |
+| `mod.kit.icons.ellipsis` | `ellipsis.svg` | `ellipsis` |
+| `mod.kit.icons.file` | `file.svg` | `file` |
+| `mod.kit.icons.folder` | `folder.svg` | `folder` |
+| `mod.kit.icons.panel_left` | `panel-left.svg` | `panel-left` |
 | `mod.kit.icons.search` | `search.svg` | `search` |
 | `mod.kit.icons.settings` | `settings.svg` | `settings` |
 | `mod.kit.icons.trash` | `trash.svg` | `trash-2` |

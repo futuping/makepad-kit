@@ -778,9 +778,23 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
+        "if(!text&&!modifier&&[\"Enter\",\" \"].includes(event.key)){\n"
+        "event.preventDefault();\n"
+        "if(down&&!event.repeat)this.activate(id);\n"
+        "return;\n"
+        "}",
+        "if(!text&&!modifier&&[\"Enter\",\" \"].includes(event.key)&&[\"press\",\"toggle\",\"select\"].some(n=>this.supports(node,n))){\n"
+        "event.preventDefault();\n"
+        "if(down&&!event.repeat)this.activate(id);\n"
+        "return;\n"
+        "}",
+        "a11y.js allow raw Enter/Space when focused button is actively recording shortcuts",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
         "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&!this.multiline(node)))return;",
-        "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&(!this.multiline(node)||event.metaKey||event.ctrlKey))&&!((event.metaKey||event.ctrlKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()===\"k\"))return;",
-        "a11y.js textarea shortcut enter and cmd+k forward",
+        "if(text&&event.key!==\"Escape\"&&!(event.key===\"Enter\"&&(!this.multiline(node)||event.metaKey||event.ctrlKey))&&!((event.metaKey||event.ctrlKey)&&!event.altKey&&![\"a\",\"c\",\"v\",\"x\",\"z\",\"y\",\"arrowleft\",\"arrowright\",\"arrowup\",\"arrowdown\",\"home\",\"end\",\"backspace\",\"delete\"].includes(event.key.toLowerCase())))return;",
+        "a11y.js textarea shortcut enter and workbench command chords forward",
     )
     a11y_js = replace_exact(
         a11y_js,
