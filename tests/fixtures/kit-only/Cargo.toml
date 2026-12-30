@@ -19,6 +19,11 @@ graph = ["makepad-kit/graph"]
 inspector = ["makepad-kit/inspector"]
 rich-text = ["makepad-kit/rich-text"]
 adaptive = ["makepad-kit/adaptive"]
+pickers = ["makepad-kit/pickers"]
+
+[[example]]
+name = "picker_controls"
+required-features = ["pickers"]
 
 [[example]]
 name = "adaptive_controls"

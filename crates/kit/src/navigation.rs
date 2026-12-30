@@ -344,6 +344,26 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "pickers")]
+            {
+                item.borrow::<crate::components::date_picker::KitDatePicker>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::time_picker::KitTimePicker>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::color_picker::KitColorPicker>()
+                        .is_some()
+                    || item
+                        .borrow::<crate::components::tag_input::KitTagInput>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "pickers"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -460,6 +480,22 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "graph")]
     if let Some(mm) = item.borrow::<crate::components::mini_map::KitMiniMap>() {
         return (!mm.enabled()).then(|| mm.area());
+    }
+    #[cfg(feature = "pickers")]
+    if let Some(dp) = item.borrow::<crate::components::date_picker::KitDatePicker>() {
+        return (!dp.enabled()).then(|| dp.area());
+    }
+    #[cfg(feature = "pickers")]
+    if let Some(tp) = item.borrow::<crate::components::time_picker::KitTimePicker>() {
+        return (!tp.enabled()).then(|| tp.area());
+    }
+    #[cfg(feature = "pickers")]
+    if let Some(cp) = item.borrow::<crate::components::color_picker::KitColorPicker>() {
+        return (!cp.enabled()).then(|| cp.area());
+    }
+    #[cfg(feature = "pickers")]
+    if let Some(ti) = item.borrow::<crate::components::tag_input::KitTagInput>() {
+        return (!ti.enabled()).then(|| ti.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());

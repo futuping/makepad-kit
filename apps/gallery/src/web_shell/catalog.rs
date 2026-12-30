@@ -44,6 +44,8 @@ pub enum PageId {
     #[cfg(feature = "graph")]
     CanvasViewport,
     Checkbox,
+    #[cfg(feature = "pickers")]
+    ColorPicker,
     #[cfg(feature = "forms")]
     Combobox,
     #[cfg(feature = "workbench")]
@@ -52,6 +54,8 @@ pub enum PageId {
     ContextMenu,
     #[cfg(feature = "data")]
     DataGrid,
+    #[cfg(feature = "pickers")]
+    DatePicker,
     Dialog,
     Divider,
     #[cfg(feature = "dock")]
@@ -113,6 +117,10 @@ pub enum PageId {
     Table,
     #[cfg(feature = "workbench")]
     Tabs,
+    #[cfg(feature = "pickers")]
+    TagInput,
+    #[cfg(feature = "pickers")]
+    TimePicker,
     #[cfg(feature = "feedback")]
     Toast,
     #[cfg(feature = "workbench")]
@@ -175,6 +183,8 @@ impl PageId {
         #[cfg(feature = "graph")]
         Self::CanvasViewport,
         Self::Checkbox,
+        #[cfg(feature = "pickers")]
+        Self::ColorPicker,
         #[cfg(feature = "forms")]
         Self::Combobox,
         #[cfg(feature = "workbench")]
@@ -183,6 +193,8 @@ impl PageId {
         Self::ContextMenu,
         #[cfg(feature = "data")]
         Self::DataGrid,
+        #[cfg(feature = "pickers")]
+        Self::DatePicker,
         Self::Dialog,
         Self::Divider,
         #[cfg(feature = "dock")]
@@ -244,6 +256,10 @@ impl PageId {
         Self::Table,
         #[cfg(feature = "workbench")]
         Self::Tabs,
+        #[cfg(feature = "pickers")]
+        Self::TagInput,
+        #[cfg(feature = "pickers")]
+        Self::TimePicker,
         #[cfg(feature = "feedback")]
         Self::Toast,
         #[cfg(feature = "workbench")]
@@ -371,6 +387,14 @@ impl PageId {
             "navigationstack" | "kitnavigationstack" | "nav-stack" | "stack-navigation" => {
                 Some(Self::NavigationStack)
             }
+            #[cfg(feature = "pickers")]
+            "datepicker" | "kitdatepicker" | "calendar" => Some(Self::DatePicker),
+            #[cfg(feature = "pickers")]
+            "timepicker" | "kittimepicker" | "clock" => Some(Self::TimePicker),
+            #[cfg(feature = "pickers")]
+            "colorpicker" | "kitcolorpicker" | "swatch" => Some(Self::ColorPicker),
+            #[cfg(feature = "pickers")]
+            "taginput" | "kittaginput" | "tags" | "chips" => Some(Self::TagInput),
             #[cfg(feature = "graph")]
             "canvasviewport" | "kitcanvasviewport" | "camera" | "viewport" => {
                 Some(Self::CanvasViewport)
@@ -890,6 +914,43 @@ View{
     // Programmatic set_state / set_checked never emits echo actions
 }"#,
     },
+    #[cfg(feature = "pickers")]
+    PageMeta {
+        id: PageId::ColorPicker,
+        slug: "color-picker",
+        default_case_id: "color-picker/default",
+        feature: Some("pickers"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_color_picker),
+        container_id: ids!(page_color_picker),
+        title: "Color Picker",
+        lead: "Un-premultiplied color & alpha picker (`features = [\"pickers\"]`) preserving underlying RGB at `alpha = 0%`, emitting live drag previews with single-commit release, and rejecting partial HEX without polluting committed state.",
+        toc: [
+            ("Overview", 0.0),
+            ("Zero-Alpha RGB & Cancel", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "color picker color-picker swatch hex rgba hsv alpha transparent preview cancel pickers",
+        hero_code: r##"// Cargo.toml: makepad-kit = { ..., features = ["pickers"] }
+use mod.kit.*
+
+accent := KitColorPicker{
+    width: 360.0
+    label: "Accent brand color"
+    value_hex: "#2563EB"
+}"##,
+        usage_code: r#"let accent = self.ui.kit_color_picker(cx, ids!(accent));
+if let Some(preview) = accent.preview_changed(actions) {
+    // Continuous drag preview (`alpha = 0` keeps `preview.r/g/b` intact!)
+    let _ = preview;
+}
+if let Some(committed) = accent.color_committed(actions) {
+    // Fired strictly once on drag release or validated HEX/RGBA Enter!
+    let _ = committed;
+}"#,
+    },
     #[cfg(feature = "forms")]
     PageMeta {
         id: PageId::Combobox,
@@ -1035,6 +1096,39 @@ grid := KitDataGrid{ width: Fill height: 312.0 }"#,
 // Editing R42/C3 then sorting to another screen mutates ONLY R42 on confirm:
 if let Some(commit) = grid.cell_committed(actions) {
     // `commit.key` carries stable `(row_id, col_id)` + `new_revision`
+}"#,
+    },
+    #[cfg(feature = "pickers")]
+    PageMeta {
+        id: PageId::DatePicker,
+        slug: "date-picker",
+        default_case_id: "date-picker/default",
+        feature: Some("pickers"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_date_picker),
+        container_id: ids!(page_date_picker),
+        title: "Date Picker",
+        lead: "Proleptic Gregorian calendar date & range picker (`features = [\"pickers\"]`) with exact leap-day validation (`2024-02-29` vs `2025-02-29`), month-end clamping, host week-start & range rules, 6×7 keyboard grid, and zero timezone day shift.",
+        toc: [
+            ("Overview", 0.0),
+            ("Leap Days & Range Rules", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "date picker date-picker calendar range leap-year clamp week-start iso pickers",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["pickers"] }
+use mod.kit.*
+
+release_date := KitDatePicker{
+    width: 320.0
+    label: "Release cutoff date"
+    value_iso: "2024-02-29"
+}"#,
+        usage_code: r#"let dp = self.ui.kit_date_picker(cx, ids!(release_date));
+if let Some(date) = dp.date_committed(actions) {
+    // Pure civil CalendarDate { year, month, day } — zero timezone drift!
+    let _ = date;
 }"#,
     },
     PageMeta {
@@ -2174,6 +2268,73 @@ tabs := KitTabs{ controlled_close: true empty_action_text: "+ New Tab" }"#,
         usage_code: r#"let tabs = self.ui.kit_tabs(cx, ids!(tabs));
 if let Some(id) = tabs.close_requested(actions) {
     // Validate unsaved dirty state before calling `tabs.confirm_close(cx, &id)`
+}"#,
+    },
+    #[cfg(feature = "pickers")]
+    PageMeta {
+        id: PageId::TagInput,
+        slug: "tag-input",
+        default_case_id: "tag-input/default",
+        feature: Some("pickers"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_tag_input),
+        container_id: ids!(page_tag_input),
+        title: "Tag Input",
+        lead: "Multi-chip tag editor (`features = [\"pickers\"]`) separating stable chip `id`s from display `label`s, guarding CJK IME preedit commas & Backspace from splitting or deleting chips, and enforcing host dedup & max-count policies.",
+        toc: [
+            ("Overview", 0.0),
+            ("IME Guard & Stable IDs", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "tag input tag-input chips tokens badges ime backspace dedup paste pickers",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["pickers"] }
+use mod.kit.*
+
+topics := KitTagInput{
+    width: Fill
+    label: "Project topics"
+    max_tags: 5
+}"#,
+        usage_code: r#"let topics = self.ui.kit_tag_input(cx, ids!(topics));
+if let Some(added) = topics.added(actions) {
+    // Stable `TagItem { id, label, removable }` — IME preedit never misfires!
+    let _ = added;
+}"#,
+    },
+    #[cfg(feature = "pickers")]
+    PageMeta {
+        id: PageId::TimePicker,
+        slug: "time-picker",
+        default_case_id: "time-picker/default",
+        feature: Some("pickers"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_time_picker),
+        container_id: ids!(page_time_picker),
+        title: "Time Picker",
+        lead: "Local wall-clock time picker (`features = [\"pickers\"]`) storing `minutes_of_day` (`0..1440`) with lossless 12h/24h roundtrips across `00:00`, `12:00`, and `23:59`, explicit `15m` end-of-day policy, and Escape draft rollback.",
+        toc: [
+            ("Overview", 0.0),
+            ("12h/24h & 23:59 Step", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "time picker time-picker clock 12h 24h midnight 23:59 am pm minutes pickers",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["pickers"] }
+use mod.kit.*
+
+cutoff := KitTimePicker{
+    width: 320.0
+    label: "Maintenance cutoff"
+    value_24h: "23:59"
+    step_minutes: 15
+}"#,
+        usage_code: r#"let cutoff = self.ui.kit_time_picker(cx, ids!(cutoff));
+if let Some(t) = cutoff.time_committed(actions) {
+    // `00:00` <-> `12:00 AM`, `12:00` <-> `12:00 PM`, `23:59` <-> `11:59 PM`
+    let _ = t;
 }"#,
     },
     #[cfg(feature = "feedback")]

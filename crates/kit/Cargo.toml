@@ -18,6 +18,7 @@ graph = []
 inspector = ["forms", "workbench"]
 rich-text = []
 adaptive = []
+pickers = []
 
 [dependencies]
 makepad-widgets.workspace = true

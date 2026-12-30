@@ -30,6 +30,9 @@ These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/luc
 | `mod.kit.icons.maximize` | `maximize.svg` | `maximize` |
 | `mod.kit.icons.scan` | `scan.svg` | `focus` |
 | `mod.kit.icons.rotate_ccw` | `rotate-ccw.svg` | `rotate-ccw` |
+| `mod.kit.icons.calendar` | `calendar.svg` | `calendar` |
+| `mod.kit.icons.clock` | `clock.svg` | `clock` |
+| `mod.kit.icons.upload` | `upload.svg` | `upload` |
 
 ## ViewBox framing note
 

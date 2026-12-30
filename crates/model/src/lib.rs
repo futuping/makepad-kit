@@ -14,6 +14,7 @@ pub mod inspector;
 pub mod markdown;
 pub mod node_graph;
 pub mod overlays;
+pub mod pickers;
 pub mod workbench;
 pub mod workbench_nav;
 pub use adaptive::*;
@@ -28,6 +29,7 @@ pub use inspector::*;
 pub use markdown::*;
 pub use node_graph::*;
 pub use overlays::*;
+pub use pickers::*;
 pub use workbench::*;
 pub use workbench_nav::*;
 

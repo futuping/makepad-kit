@@ -19,7 +19,7 @@ name = "makepad-kit-settings"
 path = "src/bin/makepad-kit-settings.rs"
 
 [features]
-default = ["forms", "overlays", "feedback", "workbench", "data", "dock", "graph", "inspector", "rich-text", "adaptive"]
+default = ["forms", "overlays", "feedback", "workbench", "data", "dock", "graph", "inspector", "rich-text", "adaptive", "pickers"]
 forms = ["makepad-kit/forms"]
 overlays = ["makepad-kit/overlays"]
 feedback = ["makepad-kit/feedback"]
@@ -30,6 +30,7 @@ graph = ["makepad-kit/graph"]
 inspector = ["forms", "workbench", "makepad-kit/inspector"]
 rich-text = ["makepad-kit/rich-text"]
 adaptive = ["makepad-kit/adaptive"]
+pickers = ["makepad-kit/pickers"]
 
 [dependencies]
 makepad-kit.workspace = true

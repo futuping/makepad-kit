@@ -207,6 +207,30 @@ pub mod prelude {
             ProjectedEdgeCurve, ProjectedHyperHub, VisibleGraphStats,
         },
     };
+    #[cfg(feature = "pickers")]
+    pub use crate::components::{
+        color_picker::{
+            ColorPickerState, ColorSpaceTag, ColorValidationError, ColorValue, KitColorPicker,
+            KitColorPickerAction, KitColorPickerRef, KitColorPickerWidgetExt,
+            KitColorPickerWidgetRefExt,
+        },
+        date_picker::{
+            CalendarDate, CalendarGridCell, DateDisplayFormat, DatePickerState,
+            DateRangeCrossPolicy, DateRangeValue, DateValidationError, KitDatePicker,
+            KitDatePickerAction, KitDatePickerRef, KitDatePickerWidgetExt,
+            KitDatePickerWidgetRefExt, PickerMetrics, WeekStart, Weekday,
+        },
+        tag_input::{
+            KitTagInput, KitTagInputAction, KitTagInputRef, KitTagInputWidgetExt,
+            KitTagInputWidgetRefExt, TagBatchReport, TagDedupPolicy, TagFocusTarget,
+            TagInputPolicy, TagInputState, TagItem, TagKeyOutcome, TagRejectReason,
+        },
+        time_picker::{
+            KitTimePicker, KitTimePickerAction, KitTimePickerRef, KitTimePickerWidgetExt,
+            KitTimePickerWidgetRefExt, LocalTime, TimeClockFormat, TimeEndOfDayPolicy,
+            TimePickerState, TimeValidationError,
+        },
+    };
     #[cfg(feature = "forms")]
     pub use crate::components::{
         combo_box::{
@@ -412,6 +436,13 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     {
         components::drawer::script_mod(vm);
         components::navigation_stack::script_mod(vm);
+    }
+    #[cfg(feature = "pickers")]
+    {
+        components::date_picker::script_mod(vm);
+        components::time_picker::script_mod(vm);
+        components::color_picker::script_mod(vm);
+        components::tag_input::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -8292,5 +8323,170 @@ mod tests {
         let _ = nav.pop(&mut cx);
         assert_eq!(nav.selected_list_id().as_deref(), Some("R813"));
         assert!(nav.last_used_deleted_fallback());
+    }
+
+    #[cfg(feature = "pickers")]
+    fn build_d2_pickers_script(vm: &mut ScriptVm) -> ScriptValue {
+        register_kit(vm);
+        vm.eval(script! {
+            use mod.prelude.widgets.*
+            use mod.kit.*
+
+            View{
+                width: Fill height: Fill flow: Down spacing: 10 padding: 12
+                clip_x: false clip_y: false
+
+                dp := KitDatePicker{
+                    label: "Release date"
+                    value_iso: "2024-02-29"
+                    monday_first: true
+                }
+                tp := KitTimePicker{
+                    label: "Cutoff time"
+                    value_24h: "23:59"
+                    step_minutes: 15
+                    include_end_of_day: true
+                }
+                cp := KitColorPicker{
+                    label: "Brand color"
+                    value_hex: "#2563EB"
+                }
+                ti := KitTagInput{
+                    label: "Tags"
+                    max_tags: 4
+                }
+                host := KitHost{}
+            }
+        })
+    }
+
+    #[cfg(feature = "pickers")]
+    #[test]
+    fn d2_date_time_color_and_tag_pickers_enforce_leap_clamp_12h_24h_zero_alpha_rgb_and_ime_chip_guard(
+    ) {
+        let mut cx = fresh_test_cx();
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(960.0, 760.0));
+        let mut root = cx.with_vm(|vm| {
+            let val = build_d2_pickers_script(vm);
+            WidgetRef::script_from_value(vm, val)
+        });
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // 1. K-051 DatePicker: 2024-02-29 valid, 2025-02-29 rejected without overwriting committed,
+        //    popup PageDown +12 months clamps 2024-02-29 -> 2025-02-28, Escape cancels cleanly!
+        let dp = root.kit_date_picker(&cx, ids!(dp));
+        let leap24 = CalendarDate::try_new(2024, 2, 29).unwrap();
+        assert_eq!(dp.committed(), Some(leap24));
+        root.kit_text_input(&cx, ids!(dp.control_row.input))
+            .set_text_reset(&mut cx, "2025-02-29");
+        let dp_rej_acts = cx.capture_actions(|cx| {
+            dp.submit_typed_draft(cx);
+        });
+        assert!(dp.rejected(&dp_rej_acts).is_some());
+        assert_eq!(dp.committed(), Some(leap24));
+
+        dp.open_popup(&mut cx);
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(dp.is_popup_open());
+        assert_eq!(
+            dp.page_months(&mut cx, 12),
+            Some(CalendarDate::try_new(2025, 2, 28).unwrap())
+        );
+        let esc = Event::KeyDown(KeyEvent {
+            key_code: KeyCode::Escape,
+            is_repeat: false,
+            modifiers: KeyModifiers::default(),
+            time: 1.0,
+        });
+        let dp_esc_acts = cx.capture_actions(|cx| {
+            root.handle_event(cx, &esc, &mut Scope::empty());
+        });
+        assert!(dp.cancelled(&dp_esc_acts));
+        assert!(!dp.is_popup_open());
+        assert_eq!(dp.committed(), Some(leap24));
+        assert_eq!(
+            root.kit_text_input(&cx, ids!(dp.control_row.input)).text(),
+            "2024-02-29"
+        );
+
+        // 2. K-052 TimePicker: 23:59 <-> 11:59 PM & 00:00 <-> 12:00 AM roundtrip + invalid draft reject:
+        let tp = root.kit_time_picker(&cx, ids!(tp));
+        assert_eq!(tp.committed(), Some(LocalTime::END_OF_DAY));
+        tp.set_clock_format(&mut cx, TimeClockFormat::H12);
+        assert_eq!(
+            root.kit_text_input(&cx, ids!(tp.control_row.input)).text(),
+            "11:59 PM"
+        );
+        tp.set_time(&mut cx, Some(LocalTime::MIDNIGHT));
+        assert_eq!(
+            root.kit_text_input(&cx, ids!(tp.control_row.input)).text(),
+            "12:00 AM"
+        );
+        tp.set_clock_format(&mut cx, TimeClockFormat::H24);
+        assert_eq!(
+            root.kit_text_input(&cx, ids!(tp.control_row.input)).text(),
+            "00:00"
+        );
+        root.kit_text_input(&cx, ids!(tp.control_row.input))
+            .set_text_reset(&mut cx, "24:30");
+        let tp_rej = cx.capture_actions(|cx| {
+            tp.submit_typed_draft(cx);
+        });
+        assert!(tp.rejected(&tp_rej).is_some());
+        assert_eq!(tp.committed(), Some(LocalTime::MIDNIGHT));
+
+        // 3. K-053 ColorPicker: alpha = 0 preserves RGB (37, 99, 235), partial HEX rejected, Escape cancels preview!
+        let cp = root.kit_color_picker(&cx, ids!(cp));
+        let orig_col = cp.committed();
+        assert_eq!((orig_col.r, orig_col.g, orig_col.b), (37, 99, 235));
+        let zero_p = cp.set_preview_alpha_permille(&mut cx, 0).unwrap();
+        assert_eq!(
+            (zero_p.r, zero_p.g, zero_p.b, zero_p.alpha_permille),
+            (37, 99, 235, 0)
+        );
+        let rest_p = cp.set_preview_alpha_permille(&mut cx, 1000).unwrap();
+        assert_eq!(rest_p, orig_col);
+
+        root.kit_text_input(&cx, ids!(cp.control_row.input))
+            .set_text_reset(&mut cx, "#256");
+        let cp_rej = cx.capture_actions(|cx| {
+            cp.submit_typed_draft(cx);
+        });
+        assert!(cp.rejected(&cp_rej).is_some());
+        assert_eq!(cp.committed(), orig_col);
+        cp.set_preview_alpha_permille(&mut cx, 250);
+        cp.cancel_preview(&mut cx);
+        assert_eq!(cp.preview(), orig_col);
+        assert_eq!(cp.committed(), orig_col);
+
+        // 4. K-054 TagInput: IME preedit comma/backspace guard + paste dedup + max_tags cap + theme reload retention:
+        let ti = root.kit_tag_input(&cx, ids!(ti));
+        let _ = ti
+            .add_explicit_tag(&mut cx, TagItem::new("seed-1", "Makepad"))
+            .unwrap();
+        // Composing comma must NOT split:
+        let ime_rep = ti.paste_or_ingest(&mut cx, "拼音,预编辑", true);
+        assert!(ime_rep.added.is_empty());
+        assert_eq!(ti.tags().len(), 1);
+        // Non-composing paste deduplicates & enforces max_tags = 4:
+        let paste_rep =
+            ti.paste_or_ingest(&mut cx, "Rust, makepad, WebGL2, Wasm, Overflow,", false);
+        assert_eq!(paste_rep.added.len(), 3);
+        assert_eq!(ti.tags().len(), 4);
+
+        // Theme reload preserves runtime values:
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            vm.with_reload(|vm| {
+                let reloaded_val = build_d2_pickers_script(vm);
+                root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), reloaded_val);
+            });
+        });
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert_eq!(dp.committed(), Some(leap24));
+        assert_eq!(tp.committed(), Some(LocalTime::MIDNIGHT));
+        assert_eq!(cp.committed(), orig_col);
+        assert_eq!(ti.tags().len(), 4);
     }
 }

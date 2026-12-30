@@ -40,6 +40,9 @@ script_mod! {
         maximize: crate_resource("self:resources/icons/maximize.svg")
         scan: crate_resource("self:resources/icons/scan.svg")
         rotate_ccw: crate_resource("self:resources/icons/rotate-ccw.svg")
+        calendar: crate_resource("self:resources/icons/calendar.svg")
+        clock: crate_resource("self:resources/icons/clock.svg")
+        upload: crate_resource("self:resources/icons/upload.svg")
     }
 
     mod.kit.DrawIconSlotBase = #(DrawIconSlot::script_component(vm))

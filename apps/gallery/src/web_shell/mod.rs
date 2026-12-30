@@ -15,6 +15,7 @@ mod pages_graph;
 mod pages_graph_studio;
 mod pages_inspector;
 mod pages_overlays;
+mod pages_pickers;
 mod pages_workbench;
 mod pages_workbench_block;
 pub mod theme;
@@ -179,10 +180,12 @@ script_mod! {
                             nav_button := SidebarItem{ text: "Button" active: true }
                             nav_canvas_viewport := SidebarItem{ text: "Canvas Viewport" }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
+                            nav_color_picker := SidebarItem{ text: "Color Picker" }
                             nav_combobox := SidebarItem{ text: "Combobox" }
                             nav_command_palette := SidebarItem{ text: "Command Palette" }
                             nav_context_menu := SidebarItem{ text: "Context Menu" }
                             nav_data_grid := SidebarItem{ text: "Data Grid" }
+                            nav_date_picker := SidebarItem{ text: "Date Picker" }
                             nav_dialog := SidebarItem{ text: "Dialog" }
                             nav_divider := SidebarItem{ text: "Divider" }
                             nav_dock_layout := SidebarItem{ text: "Dock Layout" }
@@ -218,6 +221,8 @@ script_mod! {
                             nav_switch := SidebarItem{ text: "Switch" }
                             nav_table := SidebarItem{ text: "Table" }
                             nav_tabs := SidebarItem{ text: "Tabs" }
+                            nav_tag_input := SidebarItem{ text: "Tag Input" }
+                            nav_time_picker := SidebarItem{ text: "Time Picker" }
                             nav_toast := SidebarItem{ text: "Toast" }
                             nav_toolbar := SidebarItem{ text: "Toolbar" }
                             nav_tooltip := SidebarItem{ text: "Tooltip" }
@@ -305,10 +310,12 @@ script_mod! {
                             page_button := ButtonPage{ visible: true }
                             page_canvas_viewport := CanvasViewportPage{ visible: false }
                             page_checkbox := CheckboxPage{ visible: false }
+                            page_color_picker := ColorPickerPage{ visible: false }
                             page_combobox := ComboboxPage{ visible: false }
                             page_command_palette := CommandPalettePage{ visible: false }
                             page_context_menu := ContextMenuPage{ visible: false }
                             page_data_grid := DataGridPage{ visible: false }
+                            page_date_picker := DatePickerPage{ visible: false }
                             page_dialog := DialogPage{ visible: false }
                             page_divider := DividerPage{ visible: false }
                             page_dock_layout := DockLayoutPage{ visible: false }
@@ -344,6 +351,8 @@ script_mod! {
                             page_switch := SwitchPage{ visible: false }
                             page_table := TablePage{ visible: false }
                             page_tabs := TabsPage{ visible: false }
+                            page_tag_input := TagInputPage{ visible: false }
+                            page_time_picker := TimePickerPage{ visible: false }
                             page_toast := ToastPage{ visible: false }
                             page_toolbar := ToolbarPage{ visible: false }
                             page_tooltip := TooltipPage{ visible: false }
@@ -708,6 +717,8 @@ pub struct PortalState {
     graph_pages: pages_graph::GraphPagesState,
     #[cfg(feature = "adaptive")]
     adaptive_pages: pages_adaptive::AdaptivePagesState,
+    #[cfg(feature = "pickers")]
+    pickers_pages: pages_pickers::PickersPagesState,
     inspector_pages: pages_inspector::InspectorPagesState,
 
     // Embedded Workspace Settings Block state
@@ -741,6 +752,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_dock::script_mod(vm);
     pages_graph::script_mod(vm);
     pages_adaptive::script_mod(vm);
+    pages_pickers::script_mod(vm);
     pages_inspector::register_scripts(vm);
     self::script_mod(vm);
 }
@@ -831,6 +843,8 @@ impl PortalState {
         self.inspector_pages.init(cx, ui);
         #[cfg(feature = "adaptive")]
         self.adaptive_pages.init(cx, ui);
+        #[cfg(feature = "pickers")]
+        self.pickers_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -983,6 +997,18 @@ impl PortalState {
             for (nav_id, page_id) in [
                 (ids!(nav_drawer), ids!(page_drawer)),
                 (ids!(nav_navigation_stack), ids!(page_navigation_stack)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
+        }
+        #[cfg(not(feature = "pickers"))]
+        {
+            for (nav_id, page_id) in [
+                (ids!(nav_color_picker), ids!(page_color_picker)),
+                (ids!(nav_date_picker), ids!(page_date_picker)),
+                (ids!(nav_tag_input), ids!(page_tag_input)),
+                (ids!(nav_time_picker), ids!(page_time_picker)),
             ] {
                 ui.web_nav_button(cx, nav_id).set_visible(cx, false);
                 ui.view(cx, page_id).set_visible(cx, false);
@@ -1166,6 +1192,8 @@ impl PortalState {
         if target != PageId::Drawer {
             self.adaptive_pages.close_overlays(cx, ui);
         }
+        #[cfg(feature = "pickers")]
+        self.pickers_pages.close_overlays(cx, ui);
         cx.set_key_focus(Area::Empty);
         self.current_page = Some(target);
         self.active_toc = 0;
@@ -1870,6 +1898,11 @@ impl PortalState {
         }
         #[cfg(feature = "adaptive")]
         if let Some(note) = self.adaptive_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(feature = "pickers")]
+        if let Some(note) = self.pickers_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3722,6 +3755,27 @@ mod tests {
             );
             assert_eq!(PageId::NavigationStack.meta().feature, Some("adaptive"));
         }
+        #[cfg(feature = "pickers")]
+        {
+            assert_eq!(PageId::from_slug("date-picker"), Some(PageId::DatePicker));
+            assert_eq!(
+                PageId::DatePicker.meta().default_case_id,
+                "date-picker/default"
+            );
+            assert_eq!(PageId::DatePicker.meta().feature, Some("pickers"));
+            assert_eq!(PageId::from_slug("time-picker"), Some(PageId::TimePicker));
+            assert_eq!(
+                PageId::TimePicker.meta().default_case_id,
+                "time-picker/default"
+            );
+            assert_eq!(PageId::from_slug("color-picker"), Some(PageId::ColorPicker));
+            assert_eq!(
+                PageId::ColorPicker.meta().default_case_id,
+                "color-picker/default"
+            );
+            assert_eq!(PageId::from_slug("tag-input"), Some(PageId::TagInput));
+            assert_eq!(PageId::TagInput.meta().default_case_id, "tag-input/default");
+        }
         #[cfg(all(
             feature = "forms",
             feature = "overlays",
@@ -3732,9 +3786,10 @@ mod tests {
             feature = "graph",
             feature = "inspector",
             feature = "rich-text",
-            feature = "adaptive"
+            feature = "adaptive",
+            feature = "pickers"
         ))]
-        assert_eq!(PageId::component_count(), 50);
+        assert_eq!(PageId::component_count(), 54);
 
         // Guard against duplicate top-level `id := Widget{...}` bindings across live page modules:
         let mut seen = std::collections::BTreeMap::<String, String>::new();

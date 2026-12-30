@@ -8,6 +8,8 @@ pub mod button;
 #[cfg(feature = "graph")]
 pub mod canvas_viewport;
 pub mod check_box;
+#[cfg(feature = "pickers")]
+pub mod color_picker;
 #[cfg(feature = "forms")]
 pub mod combo_box;
 #[cfg(feature = "workbench")]
@@ -16,6 +18,8 @@ pub mod command_palette;
 pub mod context_menu;
 #[cfg(feature = "data")]
 pub mod data_grid;
+#[cfg(feature = "pickers")]
+pub mod date_picker;
 pub mod dialog;
 pub mod divider;
 #[cfg(feature = "dock")]
@@ -75,9 +79,13 @@ pub mod switch;
 pub mod table;
 #[cfg(feature = "workbench")]
 pub mod tabs;
+#[cfg(feature = "pickers")]
+pub mod tag_input;
 #[cfg(feature = "forms")]
 pub mod text_area;
 pub mod text_input;
+#[cfg(feature = "pickers")]
+pub mod time_picker;
 #[cfg(feature = "feedback")]
 pub mod toast;
 #[cfg(feature = "workbench")]
