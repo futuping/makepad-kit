@@ -464,6 +464,10 @@ impl KitNodeGraph {
         &self.state
     }
 
+    pub fn has_active_gesture(&self) -> bool {
+        self.drag_mode.is_some() || self.state.has_active_interaction()
+    }
+
     pub fn state_mut(&mut self) -> &mut NodeGraphState {
         &mut self.state
     }

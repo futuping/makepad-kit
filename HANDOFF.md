@@ -20,10 +20,10 @@
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
 | 已有交付 | **v0.1 + v0.2 + v0.3 + v0.4（`7de714c`）+ v0.5 全量收官 `D1`..`D4`（`01aa1b2`、`dcae56d`、`33cb7ac` + `D4`）共全部 56/56 计划组件与 5 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`、K-055 `KitSkeleton`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033、K-045 `KitInlineRename`）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`）+ `graph` 实验特性（`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、K-041..044 + 双空间索引 + 三级 LOD）+ `inspector`（K-046 `KitPropertyGrid`、K-047 `KitInspectorPanel`）+ `rich-text`（K-048 `KitMarkdownView`）+ `adaptive`（K-049 `KitDrawer`、K-050 `KitNavigationStack`）+ `pickers`（K-051 `KitDatePicker`、K-052 `KitTimePicker`、K-053 `KitColorPicker`、K-054 `KitTagInput`）+ `dropzone`（K-056 `KitFileDrop`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），63 个 Web 页面含全部 56 个组件页与 5 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`、`#graph-studio`、`#adaptive-workspace`），窄屏 `390px`/`320px`/`667×375` 响应式导航/检索/代码复制与首错可见性适配，分平台逐组件真实能力矩阵，`10k` 列表/网格与 `1k/3k` & `10k/30k` 图画布五轮 Release Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、B1..B6（`22f0349`）、C1..C4（`7de714c`）、D1..D4（`308d497`）、X1..X3（`d32d076`）、Q（`fec512f`）、**R1**（64 项全清单审查、双独立持锁消费工程、`A -> B -> C` 两轮快照升级回退演练、迁移/变更/贡献文档与许可核查）已验收 → 进入 **收官演练与最终反思 `R2`** |
-| 下一次可见成果 | `R2`（`$TMPDIR` 干净 `git clone` 与精确 Git `rev` 外部消费者验证、全量 21 场景 `scripts/check-ui`、`scripts/build-web` + `ego-browser` `/` 与 `/settings.html` 双入口实测、路径卫生、`nix flake check` 与最终对抗性反思报告） |
-| 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
-| 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
+| 当前任务 | **全计划批次 `A0`..`A8`（`0797e4a`）、`B1`..`B6`（`22f0349`）、`C1`..`C4`（`7de714c`）、`D1`..`D4`（`308d497`）、`X1`..`X3`（`d32d076`）、`Q`（`fec512f`）、`R1`（`164faf7`）与 `R2` 本地收官演练已全部验收**（`main` 本地提交就绪，严格遵守未授权不执行 `git push` / `crates.io` 发布边界） |
+| 下一次可见成果 | 待用户授权后执行 `git push origin main` 触发 `.github/workflows/pages.yml` 与 `Desktop` 工作流并复验线上 GitHub Pages，或在 Linux / Windows / 移动真机与系统读屏环境下补测 `docs/compatibility.md` 待验证列 |
+| 尚欠证据 | 非 Button 常驻组件的独立冻结浏览器 PNG 对照图、Windows 和 Linux 真机图形会话、系统原生拼音候选窗与读屏（VoiceOver/NVDA）、Safari/Firefox 及移动真机。已如实分列于 [docs/compatibility.md](docs/compatibility.md) |
+| 接续办法 | 执行第 02 节检查及 `tests/consumers/lite-settings`、`tests/consumers/studio-workspace` 独立消费回归；如需上线，获用户明确授权后推送并按第 13 节以 40 位完整 SHA 核验工作流与线上双入口 |
 
 **读法**　第一次接手读 00–05，按当前版本读 06–10，每个任务都用 11–12 收尾，完整发布准备见 13。要查某个组件，搜索 `K-037` 或 `data-grid/default`。要恢复中断，先读本表和最后一条记录。
 
@@ -81,8 +81,8 @@
 | X1 | D4 | K-057、060、061，内容与媒体实验 | 已验收（`candidates` 隔离特性、`KitChartExperiment`/`parse_math_expression`/`KitImageViewerExperiment`、`examples/candidates_x1.rs` + `candidates_x1.py`、`docs/candidates.md`） |
 | X2 | D4 | K-058、059，两个编辑器的真实交互原型与引擎决策 | 已验收（`candidates` 隔离特性、`CodeEditorExperiment` 50k 行 + 20k 长行 / `RichTextEditorExperiment` 结构化块与往返、`examples/candidates_x2.rs` + `candidates_x2.py`、`docs/candidates.md`） |
 | X3 | D4 | K-062–064，路径编辑、树选择和看板 | 已验收（`candidates` 隔离特性、`KitEdgeEditorExperiment`/`TreeSelectModel`/`KanbanBoardModel`、`examples/candidates_x3.rs` + `candidates_x3.py`、`docs/candidates.md`） |
-| R1 | A8、B6、C4、D4、Q、X1–X3 | 逐项审查、两个独立消费者、两轮升级、候选结论与迁移文档 | 已验收（`docs/release-audit.md` + `release_audit_covers_all_64_*`、`tests/consumers/lite-settings` & `studio-workspace` 独立持锁、`ad5fe82 -> 22f0349 -> HEAD` 两轮升级回退实测、`docs/migration.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`ci.yml` 特性矩阵） |
-| R2 | R1 | 干净克隆演练、授权范围内准备交付、逐项列明限制与版本证据 | 进行中 |
+| R1 | A8、B6、C4、D4、Q、X1–X3 | 逐项审查、两个独立消费者、两轮升级、候选结论与迁移文档 | 已验收（`164faf7`，`docs/release-audit.md` + `release_audit_covers_all_64_*`、`tests/consumers/lite-settings` & `studio-workspace` 独立持锁、`ad5fe82 -> 22f0349 -> HEAD` 两轮升级回退实测、`docs/migration.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`ci.yml` 特性矩阵） |
+| R2 | R1 | 干净克隆演练、授权范围内准备交付、逐项列明限制与版本证据 | 已验收（`$TMPDIR` 干净 `git clone` + 精确 40 位 Git `rev` 外部消费演练、全量 21 场景 `scripts/check-ui` + `99.693%`/`99.738%` M0 基准、`scripts/build-web` 生产子路径双入口 `ego-browser` 实测与 `Cmd+K` 五级相关性排序、`nix flake check`、零 `$HOME` 路径卫生及最终对抗性自省） |
 
 缺少真机时把对应验收标为待补证，不宣告该平台完成。原规划按单人全职估算 v0.2 约 4–6 周、v0.3 约 6–9 周、v0.4 约 6–10 周、v0.5 约 4–7 周。用实际进度重估，时间不作通过条件。
 
@@ -736,7 +736,10 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · R1（64 项全清单审查、双独立持锁外部消费者、`A -> B -> C` 两轮升级演练与迁移/维护文档）
+### 最近一批 · R2（干净克隆与精确 Git `rev` 外部消费演练、全量原生与 Web 生产子路径验收、对抗性自省收官）
 
-- 基于 `fec512f`（Q），完成 **`R1` 稳定化与发布准备**：① 在 [docs/release-audit.md](docs/release-audit.md) 建立全部 64 个 `K-001`..`K-064` 编号去向与稳定等级核对表（`26 Stable`、`26 Preview`、`4 Experimental`、`8 Candidate`），并在 `makepad-kit-gallery` 新增 `release_audit_covers_all_64_components_and_matches_catalog_1_to_1` 自动化单测保证 `components.csv`、`catalog.rs`、`release-audit.md` 与 `candidates.md` 严格 1:1 对齐；② 新增两个彼此独立持锁的外部消费工作区：[tests/consumers/lite-settings](tests/consumers/lite-settings)（同时覆盖 `--no-default-features` 纯常驻 `minimal-resident` 与 `forms + feedback` 轻量设置表单、`KIT_FONT_ASSETS` 校验与 `v1 -> v3` 快照迁移）和 [tests/consumers/studio-workspace](tests/consumers/studio-workspace)（独立 `Cargo.lock` 启用全部 12 项生产/实验特性并验证 `v0.3` 缺失插件 Dock 降级恢复与图工作区撤销一致性），同步接入 [.github/workflows/ci.yml](.github/workflows/ci.yml) 全特性切片矩阵；③ 在 `$TMPDIR` 临时 Git 工作树检出真实历史快照 `A`（`ad5fe82` · v0.1）、`B`（`22f0349` · v0.3）与 `C`（当前工作区 · v0.5+Q），实测完成 `A -> B` 与 `B -> C` 两轮状态落盘、升级迁移、重启与双向回退验证，完整记录于 [docs/migration.md](docs/migration.md)；④ 交付 [CHANGELOG.md](CHANGELOG.md)、[CONTRIBUTING.md](CONTRIBUTING.md)（含组件 PR 模板与月度上游 Makepad rev 升级手册）及全量双许可/OFL/ISC/MIT 资源核查。
-- 本地提交于 `main`（未推送远端）。**下一步（干净克隆演练与最终对抗性自省 `R2`）**：在 `$TMPDIR` 执行干净 `git clone` 与精确 Git `rev` 外部消费者演练，复跑全量 `scripts/check-ui`、`scripts/build-web` 与 `ego-browser` `/` & `/settings.html` 双入口实测、路径卫生与 `nix flake check`，最后逐行做对抗性反思（`最后还要反思有没有可能犯错？！`）并交付完整结项报告。
+- 基于 `164faf7`（R1），完成 **`R2` 全流程收官演练与对抗性自省加固**：
+  1. **干净克隆与精确 Git `rev` 外部消费者演练**：在 `$TMPDIR` 独立临时目录执行干净 `git clone`，运行 `makepad-kit-model --features candidates`（64 项单测）、`lite-settings` 与 `studio-workspace` 全部通过；另建仓外独立工程以 40 位精确 Git `rev` 依赖 `makepad-kit`（`default-features = false`），验证依赖解算、`KIT_FONT_ASSETS` 四套字体声明、控件脚本注册与 `vm.with_reload` 亮/暗主题状态保留全部通过。明确结论：Git 精确 `rev` 与本地 `path` 分发完全可行；由于上游 `makepad-widgets` 当前以锁定 Git `rev = "15cf31c3..."` 消费而非 `crates.io` 版本，工作区保持 `publish = false`（`makepad-kit-model` 零 Git 依赖，待上游发布后可率先发包）。
+  2. **全量双倍率原生回归与冻结 M0 Button 基准**：`direnv exec . scripts/check-ui` 完整跑通全部 21 组双倍率（`2.0×` & `1.25×`）窗口场景与两组 Button 采样，23 份场景日志零 `"[E] "` 错误，M0 冻结基准保持 **`132,967 / 133,376` (`99.693%`)** 与 **`237,281 / 237,904` (`99.738%`)** 一字不差。
+  3. **生产子路径静态 Web 包实测与截图目检捕获修复**：`scripts/build-web target/preview-site/makepad-kit` 构建单线程 Wasm 双入口（`makepad-kit-web` `10,472,206` B、`makepad-kit-settings` `10,472,210` B，动态校验全部 4 套字体与 29 枚 Lucide 图标，零 `$HOME` 字节残留）。通过 `ego-browser` 实测 `/makepad-kit/` 与 `/makepad-kit/settings/`（自动跳转 `settings.html`）冷启动、亮/暗切换、`#input` `新项目 Kit 03` 中英混排拖选、`#graph-studio`/`#adaptive-workspace`、`320px` 窄屏响应式布局及模态框内 `Select` 双层 `Escape` 与取消零回声（`Echoes: 0`、`Committed#1 -> Committed#2`）；在 `read_file` 逐张目检截图时发现 `Cmd+K` 搜索无空格别名 `"FileDrop"` 因未按匹配权重排序而落入摘要提及 `KitFileDrop` 的 `Adaptive Workspace`，当即实现 `rank_search_pages` 五级相关性排序并补齐全部 63 页首项命中单测（`cmd_k_search_ranks_every_page_and_tail_component_first_by_title_slug_and_kit_alias`），同时加固模态 `KitDialog`/`KitDrawer` 内 `KitSplitPane`/`KitDataGrid`/`KitNodeGraph` 活跃拖拽或单元格编辑的按层 `Escape` 让渡及 HTML 启动壳 `v0.5` 版本号一致，重打包后于 Chromium 实测确认 `#file-drop` 与末页 `#virtual-list` 均首项直达。
+  4. **洁净树与授权边界**：通过全套 `cargo fmt --check`、`clippy -D warnings`、四套独立锁文件工作区测试、冻结基准零改动校验、全仓零 `$HOME` 路径泄漏检查与 `nix flake check --no-update-lock-file`。所有变更仅在本地 `main` 提交，未执行 `git push`、未部署线上 Pages、未打标签或发布注册表。

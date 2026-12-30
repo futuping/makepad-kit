@@ -409,6 +409,23 @@ pub(crate) fn has_composing_or_dragging_in(cx: &Cx, subtree: &WidgetRef) -> bool
                 return true;
             }
         }
+        if let Some(sp) = subtree.borrow::<crate::components::split_pane::KitSplitPane>() {
+            if sp.is_dragging() {
+                return true;
+            }
+        }
+    }
+    #[cfg(feature = "data")]
+    if let Some(dg) = subtree.borrow::<crate::components::data_grid::KitDataGrid>() {
+        if dg.edit_session().is_some() {
+            return true;
+        }
+    }
+    #[cfg(feature = "graph")]
+    if let Some(ng) = subtree.borrow::<crate::components::node_graph::KitNodeGraph>() {
+        if ng.has_active_gesture() {
+            return true;
+        }
     }
     let mut found = false;
     subtree.children(&mut |_, child| {

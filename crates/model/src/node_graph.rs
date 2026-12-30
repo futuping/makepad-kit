@@ -1569,6 +1569,10 @@ impl NodeGraphState {
         self.marquee.take().is_some()
     }
 
+    pub fn has_active_interaction(&self) -> bool {
+        self.connect_tx.is_some() || self.move_tx.is_some() || self.marquee.is_some()
+    }
+
     /// Cancels whichever transient interaction (`connect`, `move`, `marquee`) is active on `Escape`/blur.
     pub fn cancel_active_interaction(
         &mut self,

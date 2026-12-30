@@ -1358,20 +1358,7 @@ impl PortalState {
     }
 
     fn update_search_results(&mut self, cx: &mut Cx, ui: &WidgetRef, query: &str) {
-        let q = query.trim().to_ascii_lowercase();
-        let mut matches = Vec::new();
-        for page in PAGES {
-            if q.is_empty()
-                || page.title.to_ascii_lowercase().contains(&q)
-                || page.slug.contains(&q)
-                || page.default_case_id.contains(&q)
-                || page.keywords.contains(&q)
-                || page.lead.to_ascii_lowercase().contains(&q)
-            {
-                matches.push(page.id);
-            }
-        }
-        self.search_matches = matches;
+        self.search_matches = rank_search_pages(query);
         let slots = [
             ids!(cmd_res_0),
             ids!(cmd_res_1),
@@ -3607,6 +3594,73 @@ impl PortalState {
     }
 }
 
+pub(crate) fn rank_search_pages(query: &str) -> Vec<PageId> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return PAGES.iter().map(|p| p.id).collect();
+    }
+    let q_compact: String = q.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let direct_slug_hit = PageId::from_slug(&q);
+
+    let mut scored: Vec<(u8, u8, usize, PageId)> = Vec::new();
+    for (idx, page) in PAGES.iter().enumerate() {
+        let title_lower = page.title.to_ascii_lowercase();
+        let title_compact: String = title_lower
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
+        let slug_compact: String = page
+            .slug
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
+        let kit_compact = format!("kit{title_compact}");
+        let section_rank = match page.section {
+            TopSection::Components => 0,
+            TopSection::Blocks => 1,
+            TopSection::Docs => 2,
+        };
+
+        let tier = if direct_slug_hit == Some(page.id)
+            || title_lower == q
+            || page.slug == q
+            || page.default_case_id == q
+            || (!q_compact.is_empty()
+                && (title_compact == q_compact
+                    || slug_compact == q_compact
+                    || (page.section == TopSection::Components && kit_compact == q_compact)))
+        {
+            Some(0)
+        } else if title_lower.starts_with(&q)
+            || page.slug.starts_with(&q)
+            || (!q_compact.is_empty()
+                && (title_compact.starts_with(&q_compact)
+                    || (page.section == TopSection::Components
+                        && kit_compact.starts_with(&q_compact))))
+        {
+            Some(1)
+        } else if title_lower.contains(&q)
+            || page.slug.contains(&q)
+            || page.default_case_id.contains(&q)
+            || (!q_compact.is_empty() && title_compact.contains(&q_compact))
+        {
+            Some(2)
+        } else if page.keywords.to_ascii_lowercase().contains(&q) {
+            Some(3)
+        } else if page.lead.to_ascii_lowercase().contains(&q) {
+            Some(4)
+        } else {
+            None
+        };
+
+        if let Some(t) = tier {
+            scored.push((t, section_rank, idx, page.id));
+        }
+    }
+    scored.sort_by_key(|&(t, sr, idx, _)| (t, sr, idx));
+    scored.into_iter().map(|(_, _, _, id)| id).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4098,5 +4152,58 @@ mod tests {
         }
         assert_eq!(planned_count, 56);
         assert_eq!(candidate_count, 8);
+    }
+
+    #[test]
+    fn cmd_k_search_ranks_every_page_and_tail_component_first_by_title_slug_and_kit_alias() {
+        for page in PAGES {
+            let by_title = rank_search_pages(page.title);
+            assert_eq!(
+                by_title.first().copied(),
+                Some(page.id),
+                "title search {:?} did not rank {:?} first: {:?}",
+                page.title,
+                page.id,
+                by_title
+            );
+
+            let by_slug = rank_search_pages(page.slug);
+            assert_eq!(
+                by_slug.first().copied(),
+                Some(page.id),
+                "slug search {:?} did not rank {:?} first: {:?}",
+                page.slug,
+                page.id,
+                by_slug
+            );
+
+            let compact: String = page
+                .title
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect();
+            let by_compact = rank_search_pages(&compact);
+            assert_eq!(
+                by_compact.first().copied(),
+                Some(page.id),
+                "compact search {:?} did not rank {:?} first: {:?}",
+                compact,
+                page.id,
+                by_compact
+            );
+
+            if page.section == TopSection::Components {
+                let kit_alias = format!("Kit{compact}");
+                let by_kit = rank_search_pages(&kit_alias);
+                assert_eq!(
+                    by_kit.first().copied(),
+                    Some(page.id),
+                    "Kit alias search {:?} did not rank {:?} first: {:?}",
+                    kit_alias,
+                    page.id,
+                    by_kit
+                );
+            }
+        }
     }
 }

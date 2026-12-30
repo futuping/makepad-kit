@@ -141,7 +141,7 @@ def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
             "<path d='M2 15L10 3M8.5 15L16.5 3' stroke='#0a0a0a' stroke-width='2.2' stroke-linecap='round'/>"
             "</svg>"
             "<span>makepad/kit</span>"
-            "<span class='kit_boot_pill'>v0.1</span>"
+            "<span class='kit_boot_pill'>v0.5</span>"
             "</div>"
             "<div class='kit_boot_center'>"
             "<span class='kit_boot_spin'></span>"
@@ -917,25 +917,15 @@ def main() -> None:
     )
     a11y_js_path.write_text(a11y_js, encoding="utf-8")
 
-    # Verify all required Geist / KitText font strikes and Lucide icons were packaged.
+    # Verify all required Geist / KitText font strikes and all bundled Lucide icons were packaged.
     required_assets = [
         "makepad_kit/resources/fonts/Geist-Regular.ttf",
         "makepad_kit/resources/fonts/Geist-Medium.ttf",
         "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
         "makepad_kit/resources/fonts/KitText-Medium.ttf",
-        "makepad_kit/resources/icons/check.svg",
-        "makepad_kit/resources/icons/chevron-down.svg",
-        "makepad_kit/resources/icons/chevron-right.svg",
-        "makepad_kit/resources/icons/copy.svg",
-        "makepad_kit/resources/icons/eye.svg",
-        "makepad_kit/resources/icons/eye-off.svg",
-        "makepad_kit/resources/icons/info.svg",
-        "makepad_kit/resources/icons/minus.svg",
-        "makepad_kit/resources/icons/plus.svg",
-        "makepad_kit/resources/icons/search.svg",
-        "makepad_kit/resources/icons/settings.svg",
-        "makepad_kit/resources/icons/trash.svg",
-        "makepad_kit/resources/icons/x.svg",
+    ] + [
+        f"makepad_kit/resources/icons/{svg.name}"
+        for svg in sorted((ROOT / "crates/kit/resources/icons").glob("*.svg"))
     ]
     for rel in required_assets:
         asset = OUT_DIR / rel

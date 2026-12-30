@@ -20,7 +20,8 @@ All notable changes to `makepad-kit` are documented in this file.
 
 ### Fixed
 - **Multi-window overlay `sweep_lock` & `Escape` isolation (`Q`)**: `pass_id_for_area` now walks `DrawList::codeflow_parent_id` so `Overlay` sub-drawlists (`KitHost`, `KitDialog`, `KitDrawer`) resolve their owning window `DrawPassId` accurately, and `KitDialog` / `KitDrawer` verify `navigation::window_receives_keys` before consuming `Escape`.
-- **Layered `Escape` inside modal `KitDrawer` / `KitDialog` (`D4`)**: `has_composing_or_dragging_in` yields `Escape` to open `DatePicker`/`TimePicker`/`ColorPicker` popups and active `InlineRename`/`ShortcutRecorder` sessions before closing the enclosing modal.
+- **Layered `Escape` inside modal `KitDrawer` / `KitDialog` (`D4`, `R2`)**: `has_composing_or_dragging_in` yields `Escape` to open `DatePicker`/`TimePicker`/`ColorPicker` popups, active `InlineRename`/`ShortcutRecorder` sessions, and active `SplitPane` drags, `DataGrid` cell edits, or `NodeGraph` transactions before closing the enclosing modal.
+- **Portal `Cmd+K` 5-tier search relevance ranking (`R2`)**: `rank_search_pages` prioritizes exact title/slug/compact-PascalCase/`Kit*` identity matches above substring matches in Block descriptions so every one of all 63 pages (including tail components such as `FileDrop`, `Select`, `Switch`, `TreeView`, and `VirtualList`) ranks first.
 - **Responsive narrow Web portal (`320px` / `390px`, `D4`)**: `apply_responsive_chrome` collapses top-bar chrome below `560px` and clamps `center_column` (`272..704px`) so `Menu`, search modal, and `Copy DSL` remain unclipped.
 
 ## [v0.4 Milestone · `7de714c`] — Graph Studio, Inspector & MarkdownView (`K-041`..`K-048`)

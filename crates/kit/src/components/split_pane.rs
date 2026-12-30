@@ -336,6 +336,10 @@ impl KitSplitPane {
         self.state.active_ratio()
     }
 
+    pub fn is_dragging(&self) -> bool {
+        self.state.is_dragging()
+    }
+
     pub fn last_layout(&self) -> Option<SplitLayout> {
         self.last_layout
     }
