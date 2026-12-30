@@ -19,9 +19,9 @@
 | 项目 | 当前值 |
 |---|---|
 | 核对基点 | `0492647385f46ea199d0e0127daee1faf9692e18`（清理前参考点）→ `26af2ed8d8a41d4fcc657fe98dac05b1fcbdaaba`（旧桌面 Gallery 退役）→ `ad5fe82`（交接手册基线）。Cargo 包版本 `0.0.1`，`publish = false` |
-| 已有交付 | **v0.1 + v0.2 + v0.3 全量 40 组件与 3 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），45 个 Web 页面含 40 个组件页与 3 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`），十组特性矩阵验证，五轮 Release 万行 Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
-| 当前任务 | A0..A8、**B1**..**B6**（v0.3 全里程碑）已验收 → 进入 **v0.4 `C1`**（`graph` 特性：`makepad-canvas` `Camera` vs `FlowCanvas` 原型对照、`K-041 KitCanvasViewport` 与 `K-044 KitGraphControls`） |
-| 下一次可见成果 | C1 交付相机坐标原型对照数据（`±10^9` 世界坐标 `f64 -> f32` 局部重基准往返误差 `<= 1/16 px << 0.5 dpx`）、`graph` 特性、`K-041 KitCanvasViewport` 与 `K-044 KitGraphControls` |
+| 已有交付 | **v0.1 + v0.2 + v0.3 + v0.4 `C1` 共 42 组件与 3 个交互式 Blocks**：K-001 至 K-012 常驻 + `forms`（K-013..020，含万项 `ComboBoxVirtualWindow`）+ `overlays`（K-021..022）+ `feedback`（K-023..026、K-038 `KitEmptyState`）+ `workbench`（`CommandRegistry`/`CommandInvoke` + K-027..033）+ `data`（K-034..037、K-039）+ `dock`（K-040 `KitDockLayout`）+ `graph` 实验特性（`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、K-041 `KitCanvasViewport`、K-044 `KitGraphControls`），每窗独立 `KitHost`（跨窗 `sweep_lock` 与 `Escape` 隔离），47 个 Web 页面含 42 个组件页与 3 个 Blocks（`#workspace-settings`、`#create-project`、`#data-workbench`），十一组特性矩阵验证，五轮 Release 万行 Metal 性能报告，两套 Button 视觉基准（`99.693%` / `99.738%`） |
+| 当前任务 | A0..A8、B1..B6（`22f0349`）、**C1** 已验收 → 进入 **v0.4 `C2`**（`graph` 实验特性：`K-042 KitNodeGraph` 只读节点/端口/边/超边投影与 `Begin/Update/Commit/Cancel` 单笔历史事务、`K-043 KitMiniMap` 单向视口导航） |
+| 下一次可见成果 | C2 交付 `K-042 KitNodeGraph`（显式端口/手柄优先命中、多选/框选、3 节点 100 次移动单笔历史提交、`Esc`/失焦/删除/冲突零历史、超边交汇投影）与 `K-043 KitMiniMap`（单向导航零死循环） |
 | 尚欠证据 | 其余常驻组件的独立逐像素基准、Windows 和 Linux 真机图形会话、系统输入法和读屏、移动设备。按 Q 与第 12 节持续跟进 |
 | 接续办法 | 执行第 02 节与 `--features forms,overlays,feedback,workbench` 检查，核对任务表、实际文件和最近测试，按依赖继续推进 B2 → R2 |
 
@@ -69,9 +69,9 @@
 | B3 | A8 | K-034、035，变高回收、树与稳定选择 | 已验收（`a86b1c2`，`data` 特性、`KitVirtualList`、`KitTreeView`、`#virtual-list`、`#tree-view`、`data_controls.py`） |
 | B4 | B3 | K-036–039，小表、网格、空态和分页 | 已验收（`4489da7`，`data` + `feedback`、`KitTable`、`KitDataGrid`、`KitEmptyState`、`KitPagination`、`#table`、`#data-grid`、`#empty-state`、`#pagination`、`data_controls.py` + `feedback.py`） |
 | B5 | B2、B4 | K-040，Dock 迁移、容错恢复及多窗隔离 | 已验收（`5bffb0e`，`dock` 特性、`KitDockLayout`、`#dock-layout`、`dock_controls.py` 双系统窗口隔离） |
-| B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 已验收（`#data-workbench` Block、`examples/workbench.rs` + `workbench.py` 双窗全流程、五轮 Release 万行 Metal 性能报告、万项 `ComboBox` 虚拟窗口与跨窗 `sweep_lock`/`Escape` 隔离） |
-| C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 进行中 |
-| C2 | C1 | K-042、043，图事务、命中、连线和缩略导航 | 待做 |
+| B6 | B1–B5 | 双窗数据工作台，万行性能原始数据与恢复测试 | 已验收（`22f0349`，`#data-workbench` Block、`examples/workbench.rs` + `workbench.py` 双窗全流程、五轮 Release 万行 Metal 性能报告、万项 `ComboBox` 虚拟窗口与跨窗 `sweep_lock`/`Escape` 隔离） |
+| C1 | B6 | K-041、044，相机原型对照、坐标和视口命令 | 已验收（`graph` 实验特性、`RebasedCanvasCamera` vs `FixedOrigin32kCamera` 原型对照、`KitCanvasViewport`、`KitGraphControls`、`#canvas-viewport`、`#graph-controls`、`graph_controls.py`） |
+| C2 | C1 | K-042、043，图事务、命中、连线和缩略导航 | 进行中 |
 | C3 | B6 | K-045–048，改名、属性、检查器、文档展示 | 待做 |
 | C4 | C1–C3 | 独立图工作区、撤销证明、大图测量与最小依赖检查 | 待做 |
 | D1 | C4 | K-049、050，宽窄切换和导航栈 | 待做 |
@@ -736,7 +736,7 @@ Idle → Begin(tx=9, revision=42, targets=[N1,N2], initial_positions)
 本地提交、远端推送、Pages 与发布状态分别记录
 ```
 
-### 最近一批 · B6（v0.3 收官 · 双窗数据工作台整体验收、五轮万行 Release 性能报告与长列表 `ComboBox` 虚拟适配）
+### 最近一批 · C1（v0.4 相机原型对照、幂次重基准视口与图形控制栏 · `K-041`、`K-044`）
 
-- 基于 `5bffb0e`（B5），完成 v0.3 全里程碑收官：① 为长列表 `KitComboBox`（`> 32` 项）接入 `ComboBoxVirtualWindow`（`10,000` 项仅挂载 `12..16 <= 20` 个虚拟行与 `Role::Option` 节点、支持 `Home`/`End` `O(1)` 跳转，且 `cargo test --locked -p makepad-kit --no-default-features --features forms` 独立通过，零 `data` 依赖；反向注入关闭虚拟窗口立即被单测捕获）；② 新增门户 **Data Workbench** Block（`#data-workbench`，[pages_workbench_block.rs](apps/gallery/src/web_shell/pages_workbench_block.rs)，累计 **45 页 / 40 个组件页 / 3 个 Blocks**）与双真实系统窗口独立消费者 [workbench.rs](tests/fixtures/kit-only/examples/workbench.rs) + [workbench.py](tests/scenarios/workbench.py)（接入 `scripts/check-ui`）；③ 修复集成与截图目检发现的 3 项真实跨组件/多窗缺陷（`KitDockLayout` 首帧前 `WidgetNode::children` 插槽可见性、`KitContextMenu` 包裹 `Fill` 网格水平尺寸坍缩、以及多窗全局 `cx.sweep_lock` 与未聚焦窗口 `KeyDown(Escape)` 串扰，新增 `b6_multi_window_menu_sweep_lock_and_escape_isolation` 无头双窗单测）；④ 在 Apple M1 Max（Metal / `2×` Retina / Release 真实时钟）实测 5 轮 `10,000` 行变高 `KitVirtualList`（`DrawPass` P95 `1.192..3.710 ms`、峰值挂载 `13` 行）与 5 轮 `10,000 × 12` `KitDataGrid`（含离屏编辑与中途万行排序，`DrawPass` P95 `2.667..8.340 ms`、最坏单帧 `15.454 ms <= 16.7 ms`、峰值挂载 `13` 行、双窗峰值 RSS `170.77 MiB`），完整原始数据载入 [compatibility.md](docs/compatibility.md) §4。
-- 本地提交于 `main`（未推送远端）。**下一步（C1 · v0.4 相机原型对照与画布视口 · `K-041`、`K-044`）**：对比锁定版本 `makepad-canvas` `Camera` 局部重基准与 `FlowCanvas`，新增 `graph` 特性并交付 `K-041 KitCanvasViewport` 与 `K-044 KitGraphControls`。
+- 基于 `22f0349`（B6），交付 v0.4 首批实验特性 `graph`（`default = []` 不启用，零 `makepad-flowgraph` / `publish = false` 编辑器依赖）：① 在 [graph.rs](crates/model/src/graph.rs) 对同一组嵌套分组、交叉三次贝塞尔边与中英混排节点场景对比锁定版本 `makepad-canvas` 幂次局部重基准 `RebasedCanvasCamera` 与 `FlowCanvas` 固定 `LOCAL_ORIGIN = 32768.0`：在缩放 `2^-16..=2^6` 与世界坐标 `±10^9` 全区间内，幂次重基准 `f32` 绘制路径最大屏幕偏差 **`0.0005..0.0625 lpx`（`<= 1/16 px << 0.5 dpx`）**、四角锚点缩放世界漂移 `< 10^-6 lpx`，而未重基准固定原点在 `10^9 @ 1×` 漂移 **`48.8 lpx`**、`64×` 下高达 **`1511.98 lpx`**；保留重基准实现与可复跑对照函数；② 交付 `K-041 KitCanvasViewport`（[canvas_viewport.rs](crates/kit/src/components/canvas_viewport.rs)）与 `K-044 KitGraphControls`（[graph_controls.rs](crates/kit/src/components/graph_controls.rs)），内联硬件裁剪绘制配合布局后 `resolved_area_rect` 保证四角缩放、嵌套偏移面板与滚动居中 Web 页 1:1 命中一致，`0×0` 视口与空选择恒保持有限矩阵，鼠标按钮与键盘快捷键进入同一 `dispatch_command` 并在上下限与空选择自动禁用，同时通过无重入借用的 `text_editor_areas` 守卫防止文本框输入 `+-0fs` 误触发缩放（顺带修复上游 `Button` 硬编码 `NavRole::TextInput` 的识别陷阱）；③ 新增门户 `#canvas-viewport` 与 `#graph-controls`（[pages_graph.rs](apps/gallery/src/web_shell/pages_graph.rs)，累计 **47 页 / 42 个组件页 / 3 个 Blocks**）及独立消费者 [graph_controls.rs](tests/fixtures/kit-only/examples/graph_controls.rs) + [graph_controls.py](tests/scenarios/graph_controls.py)（`2.0×` & `1.25×` 原生双倍率与 `ego-browser` Chromium WebGL2 实测 + 明暗截图逐像素目检通过；反向故障注入关闭局部重基准立即被两层单测捕获）。
+- 本地提交于 `main`（未推送远端）。**下一步（C2 · v0.4 节点图事务、显式命中与缩略导航 · `K-042`、`K-043`）**：交付 `K-042 KitNodeGraph`（端口/手柄优先命中、多选/框选、连线吸附与拒绝原因、3 节点 100 次移动单笔提交与取消零历史、超边交汇投影）与 `K-043 KitMiniMap`（单向导航意图零反馈环）。

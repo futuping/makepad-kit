@@ -14,6 +14,7 @@ feedback = []
 workbench = []
 data = []
 dock = ["workbench"]
+graph = []
 
 [dependencies]
 makepad-widgets.workspace = true

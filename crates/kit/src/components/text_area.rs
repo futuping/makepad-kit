@@ -1404,6 +1404,7 @@ impl Widget for KitTextArea {
         };
         self.draw_chrome.begin(cx, effective_walk, chrome_layout);
         let _ = self.inner.draw_walk(cx, scope, Walk::fill());
+        crate::navigation::register_text_editor_area(cx.cx.cx, self.inner.area());
         self.draw_chrome.end(cx);
 
         self.inner.semantics(cx.cx.cx, &mut self.probe_node);

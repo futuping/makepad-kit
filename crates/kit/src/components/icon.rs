@@ -37,6 +37,9 @@ script_mod! {
         circle_alert: crate_resource("self:resources/icons/circle-alert.svg")
         eye: crate_resource("self:resources/icons/eye.svg")
         eye_off: crate_resource("self:resources/icons/eye-off.svg")
+        maximize: crate_resource("self:resources/icons/maximize.svg")
+        scan: crate_resource("self:resources/icons/scan.svg")
+        rotate_ccw: crate_resource("self:resources/icons/rotate-ccw.svg")
     }
 
     mod.kit.DrawIconSlotBase = #(DrawIconSlot::script_component(vm))

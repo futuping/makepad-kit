@@ -15,6 +15,11 @@ feedback = ["makepad-kit/feedback"]
 workbench = ["makepad-kit/workbench"]
 data = ["makepad-kit/data"]
 dock = ["makepad-kit/dock"]
+graph = ["makepad-kit/graph"]
+
+[[example]]
+name = "graph_controls"
+required-features = ["graph"]
 
 [[example]]
 name = "workbench"

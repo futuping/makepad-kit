@@ -109,24 +109,7 @@ pub fn key_code_to_shortcut_key(code: KeyCode) -> Option<ShortcutKey> {
 /// Checks whether keyboard focus currently sits inside a text-editing control (`TextInput`,
 /// `KitTextInput`, or `KitTextArea`).
 pub fn is_text_editor_focused(cx: &Cx) -> bool {
-    let focus = cx.key_focus();
-    if focus.is_empty() {
-        return false;
-    }
-    let Some(w) = find_widget_by_area(cx, focus).upgrade() else {
-        return false;
-    };
-    w.borrow::<TextInput>().is_some() || w.borrow::<KitTextInput>().is_some() || {
-        #[cfg(feature = "forms")]
-        {
-            w.borrow::<crate::components::text_area::KitTextArea>()
-                .is_some()
-        }
-        #[cfg(not(feature = "forms"))]
-        {
-            false
-        }
-    }
+    crate::navigation::is_text_editor_focused(cx)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]

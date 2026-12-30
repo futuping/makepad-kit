@@ -27,6 +27,9 @@ These 24×24 stroke icons come from [Lucide](https://github.com/lucide-icons/luc
 | `mod.kit.icons.circle_alert` | `circle-alert.svg` | `circle-alert` |
 | `mod.kit.icons.eye` | `eye.svg` | `eye` |
 | `mod.kit.icons.eye_off` | `eye-off.svg` | `eye-off` |
+| `mod.kit.icons.maximize` | `maximize.svg` | `maximize` |
+| `mod.kit.icons.scan` | `scan.svg` | `focus` |
+| `mod.kit.icons.rotate_ccw` | `rotate-ccw.svg` | `rotate-ccw` |
 
 ## ViewBox framing note
 

@@ -10,6 +10,7 @@ mod pages_data;
 mod pages_dock;
 mod pages_feedback;
 mod pages_forms;
+mod pages_graph;
 mod pages_overlays;
 mod pages_workbench;
 mod pages_workbench_block;
@@ -69,7 +70,7 @@ script_mod! {
                         SecondaryPill{
                             height: 20
                             padding: Inset{left: 7 right: 7}
-                            header_version_pill := KitLabelCaption{ text: "v0.3" }
+                            header_version_pill := KitLabelCaption{ text: "v0.4" }
                         }
                     }
 
@@ -172,6 +173,7 @@ script_mod! {
                             nav_badge := SidebarItem{ text: "Badge" }
                             nav_breadcrumb := SidebarItem{ text: "Breadcrumb" }
                             nav_button := SidebarItem{ text: "Button" active: true }
+                            nav_canvas_viewport := SidebarItem{ text: "Canvas Viewport" }
                             nav_checkbox := SidebarItem{ text: "Checkbox" }
                             nav_combobox := SidebarItem{ text: "Combobox" }
                             nav_command_palette := SidebarItem{ text: "Command Palette" }
@@ -183,6 +185,7 @@ script_mod! {
                             nav_empty_state := SidebarItem{ text: "Empty State" }
                             nav_field := SidebarItem{ text: "Field" }
                             nav_form := SidebarItem{ text: "Form" }
+                            nav_graph_controls := SidebarItem{ text: "Graph Controls" }
                             nav_icon := SidebarItem{ text: "Icon" }
                             nav_icon_button := SidebarItem{ text: "Icon Button" }
                             nav_input := SidebarItem{ text: "Input" }
@@ -287,6 +290,7 @@ script_mod! {
                             page_badge := BadgePage{ visible: false }
                             page_breadcrumb := BreadcrumbPage{ visible: false }
                             page_button := ButtonPage{ visible: true }
+                            page_canvas_viewport := CanvasViewportPage{ visible: false }
                             page_checkbox := CheckboxPage{ visible: false }
                             page_combobox := ComboboxPage{ visible: false }
                             page_command_palette := CommandPalettePage{ visible: false }
@@ -298,6 +302,7 @@ script_mod! {
                             page_empty_state := EmptyStatePage{ visible: false }
                             page_field := FieldPage{ visible: false }
                             page_form := FormPage{ visible: false }
+                            page_graph_controls := GraphControlsPage{ visible: false }
                             page_icon := IconPage{ visible: false }
                             page_icon_button := IconButtonPage{ visible: false }
                             page_input := InputPage{ visible: false }
@@ -669,6 +674,8 @@ pub struct PortalState {
     data_pages: pages_data::DataPagesState,
     #[cfg(feature = "dock")]
     dock_pages: pages_dock::DockPagesState,
+    #[cfg(feature = "graph")]
+    graph_pages: pages_graph::GraphPagesState,
 
     // Embedded Workspace Settings Block state
     committed: SettingsSnapshot,
@@ -698,6 +705,7 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_workbench_block::script_mod(vm);
     pages_data::script_mod(vm);
     pages_dock::script_mod(vm);
+    pages_graph::script_mod(vm);
     self::script_mod(vm);
 }
 
@@ -773,6 +781,8 @@ impl PortalState {
         self.data_pages.init(cx, ui);
         #[cfg(feature = "dock")]
         self.dock_pages.init(cx, ui);
+        #[cfg(feature = "graph")]
+        self.graph_pages.init(cx, ui);
         self.sync_page(cx, ui, false);
     }
 
@@ -906,6 +916,16 @@ impl PortalState {
             ui.web_nav_button(cx, ids!(nav_dock_layout))
                 .set_visible(cx, false);
             ui.view(cx, ids!(page_dock_layout)).set_visible(cx, false);
+        }
+        #[cfg(not(feature = "graph"))]
+        {
+            for (nav_id, page_id) in [
+                (ids!(nav_canvas_viewport), ids!(page_canvas_viewport)),
+                (ids!(nav_graph_controls), ids!(page_graph_controls)),
+            ] {
+                ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+                ui.view(cx, page_id).set_visible(cx, false);
+            }
         }
 
         let comp_count = PageId::component_count();
@@ -1733,6 +1753,11 @@ impl PortalState {
         }
         #[cfg(feature = "dock")]
         if let Some(note) = self.dock_pages.handle_actions(cx, ui, actions) {
+            self.record_event(cx, ui, note);
+            return;
+        }
+        #[cfg(feature = "graph")]
+        if let Some(note) = self.graph_pages.handle_actions(cx, ui, actions) {
             self.record_event(cx, ui, note);
             return;
         }
@@ -3528,13 +3553,44 @@ mod tests {
             feature = "dock"
         ))]
         {
-            assert_eq!(PageId::component_count(), 40);
+            assert!(PageId::component_count() >= 40);
             assert_eq!(
                 PageId::from_slug("data-workbench"),
                 Some(PageId::DataWorkbench)
             );
             assert_eq!(PageId::DataWorkbench.meta().section, TopSection::Blocks);
         }
+        #[cfg(feature = "graph")]
+        {
+            assert_eq!(
+                PageId::from_slug("canvas-viewport"),
+                Some(PageId::CanvasViewport)
+            );
+            assert_eq!(
+                PageId::from_slug("graph-controls"),
+                Some(PageId::GraphControls)
+            );
+            assert_eq!(
+                PageId::CanvasViewport.meta().default_case_id,
+                "canvas-viewport/default"
+            );
+            assert_eq!(
+                PageId::GraphControls.meta().default_case_id,
+                "graph-controls/default"
+            );
+            assert_eq!(PageId::CanvasViewport.meta().feature, Some("graph"));
+            assert_eq!(PageId::GraphControls.meta().feature, Some("graph"));
+        }
+        #[cfg(all(
+            feature = "forms",
+            feature = "overlays",
+            feature = "feedback",
+            feature = "workbench",
+            feature = "data",
+            feature = "dock",
+            feature = "graph"
+        ))]
+        assert_eq!(PageId::component_count(), 42);
     }
 
     #[test]

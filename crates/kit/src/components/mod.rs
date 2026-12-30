@@ -5,6 +5,8 @@ pub mod badge;
 #[cfg(feature = "workbench")]
 pub mod breadcrumb;
 pub mod button;
+#[cfg(feature = "graph")]
+pub mod canvas_viewport;
 pub mod check_box;
 #[cfg(feature = "forms")]
 pub mod combo_box;
@@ -23,6 +25,8 @@ pub mod empty_state;
 pub mod field;
 #[cfg(feature = "forms")]
 pub mod form;
+#[cfg(feature = "graph")]
+pub mod graph_controls;
 pub mod host;
 pub mod icon;
 pub mod icon_button;

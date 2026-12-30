@@ -32,6 +32,8 @@ pub enum PageId {
     #[cfg(feature = "workbench")]
     Breadcrumb,
     Button,
+    #[cfg(feature = "graph")]
+    CanvasViewport,
     Checkbox,
     #[cfg(feature = "forms")]
     Combobox,
@@ -50,6 +52,8 @@ pub enum PageId {
     Field,
     #[cfg(feature = "forms")]
     Form,
+    #[cfg(feature = "graph")]
+    GraphControls,
     Icon,
     IconButton,
     Input,
@@ -134,6 +138,8 @@ impl PageId {
         #[cfg(feature = "workbench")]
         Self::Breadcrumb,
         Self::Button,
+        #[cfg(feature = "graph")]
+        Self::CanvasViewport,
         Self::Checkbox,
         #[cfg(feature = "forms")]
         Self::Combobox,
@@ -152,6 +158,8 @@ impl PageId {
         Self::Field,
         #[cfg(feature = "forms")]
         Self::Form,
+        #[cfg(feature = "graph")]
+        Self::GraphControls,
         Self::Icon,
         Self::IconButton,
         Self::Input,
@@ -298,6 +306,12 @@ impl PageId {
             "virtuallist" | "kitvirtuallist" | "portallist" => Some(Self::VirtualList),
             #[cfg(feature = "dock")]
             "docklayout" | "kitdocklayout" | "dock" => Some(Self::DockLayout),
+            #[cfg(feature = "graph")]
+            "canvasviewport" | "kitcanvasviewport" | "camera" | "viewport" => {
+                Some(Self::CanvasViewport)
+            }
+            #[cfg(feature = "graph")]
+            "graphcontrols" | "kitgraphcontrols" | "zoom-controls" => Some(Self::GraphControls),
             _ => None,
         }
     }
@@ -690,6 +704,40 @@ if self.ui.button(cx, ids!(save_btn)).clicked(actions) {
     // Handle click, Space or Enter activation
 }"#,
     },
+    #[cfg(feature = "graph")]
+    PageMeta {
+        id: PageId::CanvasViewport,
+        slug: "canvas-viewport",
+        default_case_id: "canvas-viewport/default",
+        feature: Some("graph"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_canvas_viewport),
+        container_id: ids!(page_canvas_viewport),
+        title: "Canvas Viewport",
+        lead: "Experimental read-only 2D camera viewport (`features = [\"graph\"]`) with power-of-two coordinate rebasing (`<= 1/16 px` `f32` precision out to `±10^9`), cursor-anchored zoom, wheel vs pinch disambiguation, and 1:1 nested hit-testing.",
+        toc: [
+            ("Overview", 0.0),
+            ("Local Rebasing vs Fixed Origin", 460.0),
+            ("Installation", 940.0),
+            ("Usage", 1220.0),
+            ("Accessibility", 1480.0),
+        ],
+        keywords: "canvas viewport camera zoom pan rebase world coordinates fit selection graph experimental",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["graph"] } // Experimental
+use mod.kit.*
+
+viewport := KitCanvasViewport{
+    width: Fill
+    height: 320.0
+    a11y_name: "Pipeline canvas"
+}"#,
+        usage_code: r#"let viewport = self.ui.kit_canvas_viewport(cx, ids!(viewport));
+viewport.set_scene(cx, sample_c1_comparison_scene(WorldPoint::ZERO));
+let _ = viewport.execute_command(cx, ViewportCommand::FitAll);
+if let Some(change) = viewport.viewport_changed(actions) {
+    // `change.camera` carries `f64` pan & zoom; `matrix_f32` stays finite on 0x0 views
+}"#,
+    },
     PageMeta {
         id: PageId::Checkbox,
         slug: "checkbox",
@@ -1070,6 +1118,35 @@ if let Some(ticket) = form.submitted(actions) {
     // Rapid Enter / double-click emits strictly ONE ticket while in flight.
     // On error: form.complete_submit_failure(cx, &ticket, Some(msg), &field_errs);
 }"#,
+    },
+    #[cfg(feature = "graph")]
+    PageMeta {
+        id: PageId::GraphControls,
+        slug: "graph-controls",
+        default_case_id: "graph-controls/default",
+        feature: Some("graph"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_graph_controls),
+        container_id: ids!(page_graph_controls),
+        title: "Graph Controls",
+        lead: "Experimental viewport command toolbar (`features = [\"graph\"]`) composing `KitIconButton` with Zoom In/Out, Fit All, Fit Selection, Reset, live zoom readout, shared mouse/keyboard dispatch, and text-input shortcut isolation.",
+        toc: [
+            ("Overview", 0.0),
+            ("Shared Dispatch & Input Guard", 440.0),
+            ("Installation", 920.0),
+            ("Usage", 1200.0),
+            ("Accessibility", 1460.0),
+        ],
+        keywords: "graph controls zoom fit selection reset toolbar shortcuts camera icon-button experimental",
+        hero_code: r#"// Cargo.toml: makepad-kit = { ..., features = ["graph"] } // Experimental
+use mod.kit.*
+
+controls := KitGraphControls{}
+viewport := KitCanvasViewport{ width: Fill height: 320.0 }"#,
+        usage_code: r#"let controls = self.ui.kit_graph_controls(cx, ids!(controls));
+let viewport = self.ui.kit_canvas_viewport(cx, ids!(viewport));
+// Synchronizes button disabled states, zoom readout, and shared mouse/keyboard commands:
+controls.sync_actions(cx, actions, &viewport);"#,
     },
     PageMeta {
         id: PageId::Icon,

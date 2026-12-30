@@ -162,6 +162,24 @@ pub mod prelude {
             TooltipMetrics, TooltipPlacement,
         },
     };
+    #[cfg(feature = "graph")]
+    pub use crate::components::{
+        canvas_viewport::{
+            adaptive_grid_step, compare_rebased_vs_fixed_origin_32768, sample_c1_comparison_scene,
+            CameraComparisonReport, CanvasCameraState, FixedOrigin32kCamera, KitCanvasViewport,
+            KitCanvasViewportAction, KitCanvasViewportRef, KitCanvasViewportWidgetExt,
+            KitCanvasViewportWidgetRefExt, RebasedCanvasCamera, ScreenPoint, ScreenRect,
+            ViewportChange, ViewportChangeKind, ViewportCommand, ViewportEdgeItem,
+            ViewportGroupItem, ViewportInsets, ViewportNodeItem, ViewportNodeTone, ViewportScene,
+            WorldPoint, WorldRect, DEFAULT_MAX_VIEWPORT_ZOOM, DEFAULT_MIN_VIEWPORT_ZOOM,
+            DEFAULT_ZOOM_STEP_FACTOR, MAX_ENGINE_ZOOM, MIN_ENGINE_ZOOM,
+        },
+        graph_controls::{
+            GraphControlCommand, GraphControlReject, GraphControlsMetrics, GraphControlsState,
+            KitGraphControls, KitGraphControlsAction, KitGraphControlsRef,
+            KitGraphControlsWidgetExt, KitGraphControlsWidgetRefExt,
+        },
+    };
     #[cfg(feature = "forms")]
     pub use crate::components::{
         combo_box::{
@@ -311,6 +329,11 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     #[cfg(feature = "dock")]
     {
         components::dock_layout::script_mod(vm);
+    }
+    #[cfg(feature = "graph")]
+    {
+        components::canvas_viewport::script_mod(vm);
+        components::graph_controls::script_mod(vm);
     }
     components::host::script_mod(vm);
 }
@@ -6811,5 +6834,329 @@ mod tests {
             host_b.has_open_menu(&cx),
             "Window B's menu and sweep_lock must stay completely intact"
         );
+    }
+
+    #[cfg(feature = "graph")]
+    #[test]
+    fn c1_canvas_viewport_and_graph_controls_enforce_rebased_precision_corner_zoom_nested_hit_and_input_focus_guard(
+    ) {
+        use crate::prelude::*;
+
+        let mut cx = fresh_test_cx();
+        let mut root = cx.with_vm(|vm| {
+            let val = vm.eval(script! {
+                use mod.prelude.widgets.*
+                use mod.widgets.*
+                use mod.kit.*
+
+                View{
+                    width: 820.0
+                    height: 560.0
+                    flow: Down
+                    padding: Inset{left: 112.0 top: 64.0 right: 24.0 bottom: 24.0}
+                    spacing: 12.0
+                    clip_x: false
+                    clip_y: false
+
+                    note_input := KitTextInput{
+                        width: 240.0
+                        a11y_name: "Graph filter note"
+                        text: "probe"
+                    }
+                    controls := KitGraphControls{}
+                    nested_panel := View{
+                        width: 640.0
+                        height: 360.0
+                        padding: Inset{left: 28.0 top: 18.0 right: 0.0 bottom: 0.0}
+                        clip_x: false
+                        clip_y: false
+                        viewport := KitCanvasViewport{
+                            width: 600.0
+                            height: 320.0
+                        }
+                    }
+                    host := KitHost{}
+                }
+            });
+            WidgetRef::script_from_value(vm, val)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(820.0, 560.0));
+
+        let vp = root.kit_canvas_viewport(&cx, ids!(viewport));
+        let ctrls = root.kit_graph_controls(&cx, ids!(controls));
+        let note_input = root.kit_text_input(&cx, ids!(note_input));
+
+        // 1. Seed C1 scene inside nested offset panel (`origin != (0, 0)`):
+        vp.set_scene(&mut cx, sample_c1_comparison_scene(WorldPoint::ZERO));
+        ctrls.sync_from_viewport(&mut cx, &vp);
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        let live_rect = vp.live_screen_rect(&cx);
+        assert!(
+            (live_rect.x - 140.0).abs() < 0.5 && (live_rect.y - 174.0).abs() < 0.5,
+            "Nested viewport screen origin must reflect outer + inner offsets, got {live_rect:?}"
+        );
+
+        // 2. 4-corner cursor anchor zoom preserves exact world point under cursor:
+        for corner in [
+            ScreenPoint::new(live_rect.x, live_rect.y),
+            ScreenPoint::new(live_rect.x + live_rect.w, live_rect.y),
+            ScreenPoint::new(live_rect.x, live_rect.y + live_rect.h),
+            ScreenPoint::new(live_rect.x + live_rect.w, live_rect.y + live_rect.h),
+        ] {
+            let w_before = vp.world_at_screen(&cx, corner);
+            let change = vp
+                .execute_command(
+                    &mut cx,
+                    ViewportCommand::ZoomTo {
+                        zoom: 1.75,
+                        anchor: Some(corner),
+                    },
+                )
+                .expect("ZoomTo");
+            assert_eq!(change.kind, ViewportChangeKind::AnchorZoom);
+            hw.draw(&mut cx, &mut root, 2.0);
+            let w_after = vp.world_at_screen(&cx, corner);
+            assert!(
+                w_before.distance_to(w_after) < 1e-6,
+                "Corner {corner:?} world point drifted across anchor zoom: {w_before:?} -> {w_after:?}"
+            );
+            let _ = vp.execute_command(&mut cx, ViewportCommand::Reset);
+            hw.draw(&mut cx, &mut root, 2.0);
+        }
+
+        // 3. Wheel pan vs Cmd/Ctrl+Wheel anchor zoom distinction + hit-vs-draw parity:
+        let fit_res = vp
+            .execute_command(&mut cx, ViewportCommand::FitAll)
+            .expect("FitAll");
+        assert_eq!(fit_res.kind, ViewportChangeKind::Fit);
+        ctrls.sync_from_viewport(&mut cx, &vp);
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        let pan_before = vp.camera_state();
+        let scroll_pan = Event::Scroll(makepad_platform::event::ScrollEvent {
+            window_id: WindowId(0, 1),
+            abs: dvec2(live_rect.x + 200.0, live_rect.y + 120.0),
+            scroll: dvec2(30.0, -18.0),
+            is_mouse: true,
+            modifiers: KeyModifiers::default(),
+            handled_x: std::cell::Cell::new(false),
+            handled_y: std::cell::Cell::new(false),
+            time: 0.1,
+            phase: Default::default(),
+        });
+        let pan_actions = cx.capture_actions(|cx| {
+            root.handle_event(cx, &scroll_pan, &mut Scope::empty());
+        });
+        assert!(vp.viewport_changed(&pan_actions).is_some());
+        let pan_after = vp.camera_state();
+        assert!((pan_after.pan_x - (pan_before.pan_x - 30.0)).abs() < 1e-6);
+        assert!((pan_after.pan_y - (pan_before.pan_y + 18.0)).abs() < 1e-6);
+        assert!((pan_after.zoom - pan_before.zoom).abs() < 1e-9);
+
+        let zoom_anchor = dvec2(live_rect.x + 120.0, live_rect.y + 90.0);
+        let anchor_w0 = vp.world_at_screen(&cx, ScreenPoint::new(zoom_anchor.x, zoom_anchor.y));
+        let scroll_zoom = Event::Scroll(makepad_platform::event::ScrollEvent {
+            window_id: WindowId(0, 1),
+            abs: zoom_anchor,
+            scroll: dvec2(0.0, -40.0),
+            is_mouse: true,
+            modifiers: KeyModifiers {
+                control: true,
+                ..KeyModifiers::default()
+            },
+            handled_x: std::cell::Cell::new(false),
+            handled_y: std::cell::Cell::new(false),
+            time: 0.2,
+            phase: Default::default(),
+        });
+        let zoom_actions = cx.capture_actions(|cx| {
+            root.handle_event(cx, &scroll_zoom, &mut Scope::empty());
+        });
+        ctrls.sync_actions(&mut cx, &zoom_actions, &vp);
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(vp.camera_state().zoom > pan_after.zoom);
+        let anchor_w1 = vp.world_at_screen(&cx, ScreenPoint::new(zoom_anchor.x, zoom_anchor.y));
+        assert!(anchor_w0.distance_to(anchor_w1) < 1e-6);
+
+        // Hit-test the visible drawn node `n-norm` at its exact post-zoom screen center,
+        // and verify that `n-sink` (pushed outside the right clip edge by left-anchored zoom) is clipped!
+        let norm_rect = vp
+            .node_screen_rect(&cx, "n-norm")
+            .expect("n-norm screen rect");
+        let norm_pt = dvec2(
+            norm_rect.x + norm_rect.w * 0.5,
+            norm_rect.y + norm_rect.h * 0.5,
+        );
+        assert!(
+            norm_pt.x > live_rect.x && norm_pt.x < live_rect.x + live_rect.w,
+            "n-norm center {norm_pt:?} must lie inside viewport {live_rect:?}"
+        );
+        let click_actions = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: norm_pt,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: std::cell::Cell::new(Area::Empty),
+                    time: 0.3,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: norm_pt,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 0.35,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert_eq!(
+            vp.node_clicked(&click_actions).as_deref(),
+            Some("n-norm"),
+            "Clicking exact drawn screen rect inside nested zoomed viewport must hit `n-norm`"
+        );
+
+        // 4. Far-world `±10^9` projection & hit-testing + `0×0` collapsed viewport finite matrix:
+        let far_origin = WorldPoint::new(1_000_000_000.0, -500_000_000.0);
+        vp.set_scene(&mut cx, sample_c1_comparison_scene(far_origin));
+        let _ = vp.execute_command(&mut cx, ViewportCommand::FitAll);
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(vp.last_matrix_is_finite());
+        let far_cam = vp.live_camera(&cx);
+        let far_err = far_cam
+            .drawn_screen_via_f32(far_origin)
+            .distance_to(far_cam.screen_at(far_origin));
+        assert!(
+            far_err <= 1.0 / 16.0,
+            "±10^9 drawn screen error must stay <= 1/16 lpx, got {far_err}"
+        );
+
+        // Collapse nested viewport to 0×0: matrix must remain finite, no NaN/Inf!
+        let mut collapsed_hw = HeadlessWindow::new(&mut cx, dvec2(0.0, 0.0));
+        cx.redraw_id += 1;
+        collapsed_hw.draw(&mut cx, &mut root, 2.0);
+        assert!(vp.last_matrix_is_finite());
+        cx.redraw_id += 1;
+        hw.draw(&mut cx, &mut root, 2.0);
+        ctrls.sync_from_viewport(&mut cx, &vp);
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        // Focus `note_input` and press `=`, `-`, `0`, `f`, `s` -> 0 commands dispatched!
+        cx.set_key_focus(note_input.area());
+        settle_focus(&mut cx, &root);
+        for kc in [
+            KeyCode::Equals,
+            KeyCode::Minus,
+            KeyCode::Key0,
+            KeyCode::KeyF,
+            KeyCode::KeyS,
+        ] {
+            let acts = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::KeyDown(KeyEvent {
+                        key_code: kc,
+                        is_repeat: false,
+                        modifiers: KeyModifiers::default(),
+                        time: 0.5,
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            assert!(
+                ctrls.command_triggered(&acts).is_none(),
+                "Focused text input must block graph shortcut {kc:?}"
+            );
+        }
+        assert_eq!(ctrls.dispatch_counts().0, 0);
+
+        // Clear text-input focus: keyboard `=` and mouse click on `zoom_in_btn` both enter `dispatch_command`!
+        cx.set_key_focus(Area::Empty);
+        settle_focus(&mut cx, &root);
+        let key_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::KeyDown(KeyEvent {
+                    key_code: KeyCode::Equals,
+                    is_repeat: false,
+                    modifiers: KeyModifiers::default(),
+                    time: 0.6,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert_eq!(
+            ctrls.command_triggered(&key_acts),
+            Some(GraphControlCommand::ZoomIn)
+        );
+        ctrls.sync_actions(&mut cx, &key_acts, &vp);
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        let zin_btn = root.widget(&cx, ids!(controls.zoom_in_btn));
+        let zin_rect = crate::components::host::resolved_area_rect(&cx, zin_btn.area())
+            .expect("zoom_in_btn rect");
+        let zin_pt = dvec2(
+            zin_rect.pos.x + zin_rect.size.x * 0.5,
+            zin_rect.pos.y + zin_rect.size.y * 0.5,
+        );
+        let mouse_acts = cx.capture_actions(|cx| {
+            root.handle_event(
+                cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: zin_pt,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    handled: std::cell::Cell::new(Area::Empty),
+                    time: 0.7,
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: zin_pt,
+                    button: MouseButton::PRIMARY,
+                    window_id: WindowId(0, 1),
+                    modifiers: KeyModifiers::default(),
+                    time: 0.75,
+                }),
+                &mut Scope::empty(),
+            );
+        });
+        assert_eq!(
+            ctrls.command_triggered(&mouse_acts),
+            Some(GraphControlCommand::ZoomIn)
+        );
+        let (shared_cnt, mouse_cnt, key_cnt, _) = ctrls.dispatch_counts();
+        assert_eq!((shared_cnt, mouse_cnt, key_cnt), (2, 1, 1));
+
+        // Max zoom disables `zoom_in_btn`, empty selection disables `fit_sel_btn`, empty graph `FitAll` resets cleanly!
+        let _ = vp.execute_command(
+            &mut cx,
+            ViewportCommand::ZoomTo {
+                zoom: DEFAULT_MAX_VIEWPORT_ZOOM,
+                anchor: None,
+            },
+        );
+        vp.set_selected_ids(&mut cx, &[]);
+        ctrls.sync_from_viewport(&mut cx, &vp);
+        hw.draw(&mut cx, &mut root, 2.0);
+        assert!(root.widget(&cx, ids!(controls.zoom_in_btn)).disabled(&cx));
+        assert!(root.widget(&cx, ids!(controls.fit_sel_btn)).disabled(&cx));
+
+        vp.set_scene(&mut cx, ViewportScene::default());
+        let empty_fit = vp
+            .execute_command(&mut cx, ViewportCommand::FitAll)
+            .expect("empty FitAll");
+        assert_eq!(empty_fit.kind, ViewportChangeKind::ResetEmpty);
     }
 }

@@ -18,6 +18,8 @@ struct TabFilter {
     masked: Vec<(DrawListId, usize, Area)>,
     parked_sweep_locks: Vec<Area>,
     focused_window_pass: Option<DrawPassId>,
+    text_editor_areas: HashSet<Area>,
+    checked_focus: Option<(Area, bool)>,
     focused: WidgetWeakRef,
     button_templates: HashSet<(usize, ScriptObject)>,
     keyboard_modality: bool,
@@ -29,6 +31,8 @@ impl Default for TabFilter {
             masked: Vec::new(),
             parked_sweep_locks: Vec::new(),
             focused_window_pass: None,
+            text_editor_areas: HashSet::new(),
+            checked_focus: None,
             focused: WidgetWeakRef::default(),
             button_templates: HashSet::new(),
             keyboard_modality: true,
@@ -54,6 +58,55 @@ pub(crate) fn window_receives_keys(cx: &Cx, pass_id: Option<DrawPassId>) -> bool
 pub(crate) fn is_keyboard_modality(cx: &Cx) -> bool {
     cx.get_global_ref::<TabFilter>()
         .is_none_or(|tf| tf.keyboard_modality)
+}
+
+pub(crate) fn register_text_editor_area(cx: &mut Cx, area: Area) {
+    if area.is_empty() {
+        return;
+    }
+    install(cx);
+    cx.get_global::<TabFilter>().text_editor_areas.insert(area);
+}
+
+#[cfg(any(feature = "workbench", feature = "graph"))]
+fn classify_widget_is_text_editor(w: &WidgetRef) -> bool {
+    if w.try_widget_uid().is_none() {
+        return false;
+    }
+    w.borrow::<TextInput>().is_some() || w.borrow::<KitTextInput>().is_some() || {
+        #[cfg(feature = "forms")]
+        {
+            w.borrow::<crate::components::text_area::KitTextArea>()
+                .is_some()
+        }
+        #[cfg(not(feature = "forms"))]
+        {
+            false
+        }
+    }
+}
+
+/// Checks whether keyboard focus currently sits inside a text-editing control (`TextInput`,
+/// `KitTextInput`, or `KitTextArea`) without borrowing any currently executing ancestor container.
+#[cfg(any(feature = "workbench", feature = "graph"))]
+pub(crate) fn is_text_editor_focused(cx: &Cx) -> bool {
+    let focus = cx.key_focus();
+    if focus.is_empty() {
+        return false;
+    }
+    if let Some(tf) = cx.get_global_ref::<TabFilter>() {
+        if tf.text_editor_areas.contains(&focus) {
+            return true;
+        }
+        if let Some((checked_area, is_editor)) = tf.checked_focus {
+            if checked_area == focus {
+                return is_editor;
+            }
+        }
+    }
+    crate::components::host::find_widget_by_area(cx, focus)
+        .upgrade()
+        .is_some_and(|w| classify_widget_is_text_editor(&w))
 }
 
 pub(crate) fn set_keyboard_modality(cx: &mut Cx, keyboard: bool) {
@@ -243,6 +296,20 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                 false
             }
         }
+        || {
+            #[cfg(feature = "graph")]
+            {
+                item.borrow::<crate::components::canvas_viewport::KitCanvasViewport>()
+                    .is_some()
+                    || item
+                        .borrow::<crate::components::graph_controls::KitGraphControls>()
+                        .is_some()
+            }
+            #[cfg(not(feature = "graph"))]
+            {
+                false
+            }
+        }
         || item.borrow::<KitField>().is_some()
         || item.borrow::<KitCheckBox>().is_some()
         || item.borrow::<KitSwitch>().is_some()
@@ -347,6 +414,10 @@ fn unavailable_kit_area(cx: &Cx, item: &WidgetRef) -> Option<Area> {
     #[cfg(feature = "data")]
     if let Some(dg) = item.borrow::<crate::components::data_grid::KitDataGrid>() {
         return (!dg.enabled).then(|| dg.area());
+    }
+    #[cfg(feature = "graph")]
+    if let Some(cv) = item.borrow::<crate::components::canvas_viewport::KitCanvasViewport>() {
+        return (!cv.enabled()).then(|| cv.area());
     }
     if let Some(field) = item.borrow::<KitField>() {
         return (!field.enabled()).then(|| field.input().area());
@@ -477,6 +548,22 @@ fn on_event(cx: &mut Cx, event: &Event) {
             cx.get_global::<TabFilter>().keyboard_modality = false;
         }
         Event::KeyDown(key) => {
+            #[cfg(any(feature = "workbench", feature = "graph"))]
+            {
+                let focus = cx.key_focus();
+                if focus.is_empty() {
+                    cx.get_global::<TabFilter>().checked_focus = None;
+                } else if cx.get_global::<TabFilter>().checked_focus.map(|(a, _)| a) != Some(focus)
+                {
+                    let is_ed = cx
+                        .get_global_ref::<TabFilter>()
+                        .is_some_and(|tf| tf.text_editor_areas.contains(&focus))
+                        || crate::components::host::find_widget_by_area(cx, focus)
+                            .upgrade()
+                            .is_some_and(|w| classify_widget_is_text_editor(&w));
+                    cx.get_global::<TabFilter>().checked_focus = Some((focus, is_ed));
+                }
+            }
             if !key.modifiers.control && !key.modifiers.logo {
                 cx.get_global::<TabFilter>().keyboard_modality = true;
             }
@@ -488,7 +575,14 @@ fn on_event(cx: &mut Cx, event: &Event) {
                 mask_unavailable(cx);
             }
         }
-        Event::Draw(_) => release_disabled_focus(cx),
+        Event::Draw(_) => {
+            let prev_areas = std::mem::take(&mut cx.get_global::<TabFilter>().text_editor_areas);
+            let valid_areas: HashSet<Area> =
+                prev_areas.into_iter().filter(|a| a.is_valid(cx)).collect();
+            cx.get_global::<TabFilter>().text_editor_areas = valid_areas;
+            cx.get_global::<TabFilter>().checked_focus = None;
+            release_disabled_focus(cx);
+        }
         _ => {}
     }
 }
