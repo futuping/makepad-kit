@@ -926,6 +926,10 @@ def main() -> None:
         "if(k===\"p\"&&event.shiftKey)return false;\n"
         "return[\"r\",\"l\",\"t\",\"w\",\"n\",\"q\",\"h\",\"d\",\"j\",\"u\",\"f\",\"g\",\"p\",\"+\",\"-\",\"=\",\"_\",\"0\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\",\"[\",\"]\"].includes(k);\n"
         "}\n"
+        "is_app_pointer_target(e){\n"
+        "const t=e?.target;\n"
+        "return !t||t===window||t===this.canvas||t===document.body||t===document.documentElement||Boolean(this.a11y?.layer?.contains(t));\n"
+        "}\n"
         "flush_pending_mouse_move(){\n"
         "if(this.pending_mouse_move){\n"
         "const m=this.pending_mouse_move;\n"
@@ -946,10 +950,10 @@ def main() -> None:
         "const g=this.wheel_glide;\n"
         "const dt=Math.min(48,Math.max(4,frame_ms-(g.last_ms||frame_ms)||8.33));\n"
         "g.last_ms=frame_ms;\n"
-        "this._scrollingUntil=performance.now()+120;\n"
+        "this._scrollingUntil=performance.now()+130;\n"
         "const alpha=1.0-Math.exp(-dt/24.0);\n"
-        "const sx=Math.abs(g.rem_x)<=0.6?g.rem_x:g.rem_x*alpha;\n"
-        "const sy=Math.abs(g.rem_y)<=0.6?g.rem_y:g.rem_y*alpha;\n"
+        "const sx=Math.abs(g.rem_x)<=0.45?g.rem_x:g.rem_x*alpha;\n"
+        "const sy=Math.abs(g.rem_y)<=0.45?g.rem_y:g.rem_y*alpha;\n"
         "g.rem_x-=sx;g.rem_y-=sy;\n"
         "if(sx!==0||sy!==0){\n"
         "this.to_wasm.ToWasmScroll({x:g.x,y:g.y,modifiers:g.modifiers,is_touch:true,scroll_x:sx,scroll_y:sy,time:frame_ms/1000.0});\n"
@@ -1007,8 +1011,10 @@ def main() -> None:
         "this.do_wasm_pump();\n"
         "}",
         "this.handlers.on_mouse_down=e=>{\n"
+        "if(!this.is_app_pointer_target(e))return;\n"
         "this.resume_audio_from_gesture();\n"
         "e.preventDefault();\n"
+        "this._lastPointerDownAt=performance.now();\n"
         "this.flush_pending_inputs();\n"
         "this.a11y?.finishCompositionsBeforePointer?.();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)|(1<<e.button);\n"
@@ -1019,13 +1025,16 @@ def main() -> None:
         "this.resume_audio_from_gesture();\n"
         "}\n"
         "this.handlers.on_mouse_up=e=>{\n"
+        "if(((this.mouse_buttons_down||0)&(1<<e.button))===0&&!this.is_app_pointer_target(e))return;\n"
         "e.preventDefault();\n"
+        "this._lastPointerUpAt=performance.now();\n"
         "this.flush_pending_inputs();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)&~(1<<e.button);\n"
         "this.to_wasm.ToWasmMouseUp({mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
         "}\n"
         "this.handlers.on_mouse_move=e=>{\n"
+        "if(((this.mouse_buttons_down||0)&1)===0&&!this.is_app_pointer_target(e))return;\n"
         "if(document.body.scrollTop!==0)document.body.scrollTop=0;\n"
         "if(document.body.scrollLeft!==0)document.body.scrollLeft=0;\n"
         "if(((this.mouse_buttons_down||0)&1)!==0&&typeof e.buttons===\"number\"&&(e.buttons&1)===0){\n"
@@ -1038,12 +1047,63 @@ def main() -> None:
         "this.FromWasmRequestAnimationFrame();\n"
         "}\n"
         "this.handlers.on_mouse_out=e=>{\n"
+        "if(e.relatedTarget)return;\n"
         "this.pending_mouse_move=null;\n"
         "this.flush_pending_wheel();\n"
         "this.to_wasm.ToWasmMouseMove({was_out:true,mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
         "}",
         "web.js mouse handlers",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('mousedown',e=>this.handlers.on_mouse_down(e))",
+        "window.addEventListener('mousedown',e=>this.handlers.on_mouse_down(e))",
+        "web.js bind mousedown on window so canvas needs no clickable listener",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('contextmenu',e=>this.handlers.on_contextmenu(e))",
+        "window.addEventListener('contextmenu',e=>{if(this.is_app_pointer_target(e))this.handlers.on_contextmenu(e);})",
+        "web.js bind contextmenu on window",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('touchstart',e=>this.handlers.on_touchstart(e),{passive:false})\n"
+        "canvas.addEventListener('touchmove',e=>this.handlers.on_touchmove(e),{passive:false})\n"
+        "canvas.addEventListener('touchend',e=>this.handlers.on_touch_end_cancel_leave(e),{passive:false});\n"
+        "canvas.addEventListener('touchcancel',e=>this.handlers.on_touch_end_cancel_leave(e),{passive:false});\n"
+        "canvas.addEventListener('touchleave',e=>this.handlers.on_touch_end_cancel_leave(e),{passive:false});",
+        "window.addEventListener('touchstart',e=>{if(this.is_app_pointer_target(e))this.handlers.on_touchstart(e);},{passive:false})\n"
+        "window.addEventListener('touchmove',e=>{if(this.is_app_pointer_target(e))this.handlers.on_touchmove(e);},{passive:false})\n"
+        "window.addEventListener('touchend',e=>{if(this.is_app_pointer_target(e))this.handlers.on_touch_end_cancel_leave(e);},{passive:false});\n"
+        "window.addEventListener('touchcancel',e=>{if(this.is_app_pointer_target(e))this.handlers.on_touch_end_cancel_leave(e);},{passive:false});\n"
+        "window.addEventListener('touchleave',e=>{if(this.is_app_pointer_target(e))this.handlers.on_touch_end_cancel_leave(e);},{passive:false});",
+        "web.js bind touch listeners on window",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('dragenter',event=>{",
+        "window.addEventListener('dragenter',event=>{if(!this.is_app_pointer_target(event))return;",
+        "web.js bind dragenter on window",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('dragover',event=>{",
+        "window.addEventListener('dragover',event=>{if(!this.is_app_pointer_target(event))return;",
+        "web.js bind dragover on window",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('dragleave',event=>{",
+        "window.addEventListener('dragleave',event=>{if(!this.is_app_pointer_target(event))return;",
+        "web.js bind dragleave on window",
+    )
+    web_js = replace_exact(
+        web_js,
+        "canvas.addEventListener('drop',event=>{",
+        "window.addEventListener('drop',event=>{if(!this.is_app_pointer_target(event))return;",
+        "web.js bind drop on window",
     )
     web_js = replace_exact(
         web_js,
@@ -1061,47 +1121,92 @@ def main() -> None:
         "};\n"
         "canvas.addEventListener('wheel',e=>this.handlers.on_mouse_wheel(e))",
         "else if(e.deltaMode===2)fac=window.innerHeight||800;\n"
-        "this._scrollingUntil=performance.now()+120;\n"
-        "const wmod=pack_key_modifier(e),sx=e.deltaX*fac,sy=e.deltaY*fac,wt=e.timeStamp/1000.0;\n"
-        "const hasTpRatio=Boolean(e.wheelDeltaY&&e.deltaY&&Math.abs(Math.abs(e.deltaY/e.wheelDeltaY)-(1/3))<0.001);\n"
-        "if(hasTpRatio||(e.deltaMode===0&&Math.abs(sx)<48&&Math.abs(sy)<48&&(!e.wheelDeltaY||Math.abs(e.wheelDeltaY)<120))){\n"
-        "this._lastTrackpadAt=e.timeStamp;\n"
+        "const nowMs=performance.now();\n"
+        "const wdt=this._lastWheelMs?(nowMs-this._lastWheelMs):999;\n"
+        "this._lastWheelMs=nowMs;\n"
+        "this._scrollingUntil=nowMs+130;\n"
+        "const wmod=pack_key_modifier(e),wt=e.timeStamp/1000.0;\n"
+        "const rawX=e.deltaX||0,rawY=e.deltaY||0;\n"
+        "const tp=this._tpState||(this._tpState={active:false,fastFrames:0});\n"
+        "if(e.deltaMode!==0){\n"
+        "tp.active=false;tp.fastFrames=0;\n"
+        "}else{\n"
+        "const mag=Math.abs(rawX)+Math.abs(rawY);\n"
+        "const frac=(rawX%1!==0)||(rawY%1!==0);\n"
+        "const diag=rawX!==0&&rawY!==0;\n"
+        "const winWheel=Boolean(e.wheelDeltaY&&rawY&&Math.abs(e.wheelDeltaY)>=120&&(e.wheelDeltaY%120)===0&&Math.abs(Math.abs(rawY/e.wheelDeltaY)-(1/3))>0.02);\n"
+        "if(winWheel){\n"
+        "tp.active=false;tp.fastFrames=0;\n"
+        "}else if(wdt>160){\n"
+        "tp.active=frac||diag||(mag>0&&mag<=5.5);\n"
+        "tp.fastFrames=wdt<20?1:0;\n"
+        "}else{\n"
+        "if(frac||diag)tp.active=true;\n"
+        "if(wdt<16&&mag<36){\n"
+        "tp.fastFrames+=1;\n"
+        "if(tp.fastFrames>=3)tp.active=true;\n"
+        "}else if(wdt>32){\n"
+        "tp.fastFrames=0;\n"
         "}\n"
-        "const inTp=hasTpRatio||(this._lastTrackpadAt!==undefined&&(e.timeStamp-this._lastTrackpadAt)<180&&e.deltaMode===0);\n"
-        "const stepped=!inTp&&!wmod&&(e.deltaMode===1||e.deltaMode===2||Math.abs(sy)>=48||Math.abs(sx)>=48);\n"
-        "if(stepped){\n"
+        "}\n"
+        "}\n"
+        "if(wmod){\n"
+        "this.wheel_glide=null;\n"
+        "const zsx=rawX*fac,zsy=rawY*fac;\n"
+        "if(this.pending_wheel&&this.pending_wheel.modifiers!==wmod){this.flush_pending_inputs();this.do_wasm_pump();}\n"
+        "if(this.pending_wheel){\n"
+        "this.pending_wheel.x=e.clientX;this.pending_wheel.y=e.clientY;\n"
+        "this.pending_wheel.scroll_x+=zsx;this.pending_wheel.scroll_y+=zsy;this.pending_wheel.time=wt;\n"
+        "}else{\n"
+        "this.pending_wheel={x:e.clientX,y:e.clientY,modifiers:wmod,is_touch:true,scroll_x:zsx,scroll_y:zsy,time:wt};\n"
+        "}\n"
+        "}else if(tp.active){\n"
+        "this.wheel_glide=null;\n"
+        "this._wheelStreak=0;\n"
+        "const dtSec=Math.max(0.004,Math.min(0.05,(wdt<160?wdt:16.67)/1000.0));\n"
+        "const speed=Math.hypot(rawX,rawY)/dtSec;\n"
+        "let gain=1.0;\n"
+        "if(speed>320.0){\n"
+        "const t=Math.min(1.0,(speed-320.0)/1600.0);\n"
+        "gain=1.0+0.56*t*t*(3.0-2.0*t);\n"
+        "}\n"
+        "const sx=rawX*gain,sy=rawY*gain;\n"
+        "if(this.pending_wheel&&this.pending_wheel.modifiers!==0){this.flush_pending_inputs();this.do_wasm_pump();}\n"
+        "if(this.pending_wheel){\n"
+        "this.pending_wheel.x=e.clientX;this.pending_wheel.y=e.clientY;\n"
+        "this.pending_wheel.scroll_x+=sx;this.pending_wheel.scroll_y+=sy;this.pending_wheel.time=wt;\n"
+        "}else{\n"
+        "this.pending_wheel={x:e.clientX,y:e.clientY,modifiers:0,is_touch:true,scroll_x:sx,scroll_y:sy,time:wt};\n"
+        "}\n"
+        "}else{\n"
+        "let sx=0,sy=0;\n"
+        "if(e.deltaMode===1){sx=rawX*52;sy=rawY*52;}\n"
+        "else if(e.deltaMode===2){const pg=(window.innerHeight||800)*0.88;sx=rawX*pg;sy=rawY*pg;}\n"
+        "else{\n"
+        "sx=rawX===0?0:Math.sign(rawX)*Math.max(50,Math.abs(rawX));\n"
+        "sy=rawY===0?0:Math.sign(rawY)*Math.max(50,Math.abs(rawY));\n"
+        "}\n"
+        "const dir=sy!==0?Math.sign(sy):Math.sign(sx);\n"
+        "if(dir!==0&&dir===this._lastWheelDir&&wdt<150){\n"
+        "this._wheelStreak=Math.min(6,(this._wheelStreak||0)+1);\n"
+        "}else{\n"
+        "this._wheelStreak=0;\n"
+        "}\n"
+        "this._lastWheelDir=dir;\n"
+        "const accel=this._wheelStreak>0?(1.0+Math.min(1.8,this._wheelStreak*0.32*Math.max(0.28,(150-Math.min(150,wdt))/120.0))):1.0;\n"
+        "sx*=accel;sy*=accel;\n"
         "if(this.wheel_glide){\n"
         "if(sx!==0&&this.wheel_glide.rem_x*sx<0)this.wheel_glide.rem_x=0;\n"
         "if(sy!==0&&this.wheel_glide.rem_y*sy<0)this.wheel_glide.rem_y=0;\n"
-        "this.wheel_glide.x=e.clientX;\n"
-        "this.wheel_glide.y=e.clientY;\n"
-        "this.wheel_glide.modifiers=wmod;\n"
-        "this.wheel_glide.rem_x+=sx;\n"
-        "this.wheel_glide.rem_y+=sy;\n"
-        "this.wheel_glide.time=wt;\n"
+        "this.wheel_glide.x=e.clientX;this.wheel_glide.y=e.clientY;this.wheel_glide.modifiers=0;\n"
+        "this.wheel_glide.rem_x+=sx;this.wheel_glide.rem_y+=sy;this.wheel_glide.time=wt;\n"
         "}else{\n"
-        "this.wheel_glide={x:e.clientX,y:e.clientY,modifiers:wmod,rem_x:sx,rem_y:sy,last_ms:performance.now(),time:wt};\n"
-        "}\n"
-        "}else{\n"
-        "this.wheel_glide=null;\n"
-        "const wtouch=!last_was_wheel||inTp;\n"
-        "if(this.pending_wheel&&(this.pending_wheel.modifiers!==wmod||this.pending_wheel.is_touch!==wtouch)){\n"
-        "this.flush_pending_inputs();\n"
-        "this.do_wasm_pump();\n"
-        "}\n"
-        "if(this.pending_wheel){\n"
-        "this.pending_wheel.x=e.clientX;\n"
-        "this.pending_wheel.y=e.clientY;\n"
-        "this.pending_wheel.scroll_x+=sx;\n"
-        "this.pending_wheel.scroll_y+=sy;\n"
-        "this.pending_wheel.time=wt;\n"
-        "}else{\n"
-        "this.pending_wheel={x:e.clientX,y:e.clientY,modifiers:wmod,is_touch:wtouch,scroll_x:sx,scroll_y:sy,time:wt};\n"
+        "this.wheel_glide={x:e.clientX,y:e.clientY,modifiers:0,rem_x:sx,rem_y:sy,last_ms:nowMs-8.33,time:wt};\n"
         "}\n"
         "}\n"
         "this.FromWasmRequestAnimationFrame();\n"
         "};\n"
-        "canvas.addEventListener('wheel',e=>this.handlers.on_mouse_wheel(e),{passive:false})",
+        "window.addEventListener('wheel',e=>{if(this.is_app_pointer_target(e))this.handlers.on_mouse_wheel(e);},{passive:false})",
         "web.js per-rAF wheel coalescing & discrete wheel smooth glide",
     )
     web_js = replace_exact(
@@ -1150,7 +1255,7 @@ def main() -> None:
     web_js = replace_exact(
         web_js,
         "this.handlers.on_keydown=e=>{",
-        "this.handlers.on_keydown=e=>{\nif(this.is_browser_shortcut(e))return;\nthis.flush_pending_inputs();",
+        "this.handlers.on_keydown=e=>{\nif(e.defaultPrevented||this.is_browser_shortcut(e))return;\nthis.flush_pending_inputs();",
         "web.js legacy keydown browser shortcut bypass",
     )
     web_js = replace_exact(
@@ -1209,21 +1314,107 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "this.composing.clear();\nthis.focus=0n;",
-        "this.composing.clear();\nthis.deferredPos.clear();\nif(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\nthis.focus=0n;",
-        "a11y.js clear deferred positions on full tree reset",
+        "this.composing.clear();\nthis.deferredPos.clear();\nif(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\nif(this.scrollSpacer){this._spacerH=0;this.scrollSpacer.style.height=\"0px\";}\nthis.focus=0n;",
+        "a11y.js clear deferred positions and scroll spacer on full tree reset",
     )
     a11y_js = replace_exact(
         a11y_js,
-        "if(this.enabled&&event.key!==\"Tab\")this.rawKey(event,down);",
-        "if(this.enabled&&event.key!==\"Tab\"&&!event.isComposing&&event.keyCode!==229&&!this.composing.size&&!this.app.is_browser_shortcut?.(event))this.rawKey(event,down);",
-        "a11y.js canvas browser shortcut & IME bypass",
+        "this.layer.style.cssText=\"position:absolute;pointer-events:none;opacity:0;overflow:hidden;z-index:1000\";",
+        "this.layer.style.cssText=\"position:absolute;pointer-events:none;opacity:1;overflow:hidden;z-index:1000\";\n"
+        "if(!document.head.querySelector(\"[data-makepad-a11y-style]\")){\n"
+        "const st=document.createElement(\"style\");\n"
+        "st.dataset.makepadA11yStyle=\"\";\n"
+        "st.textContent=\"[data-makepad-a11y],[data-makepad-a11y] *{background:transparent!important;color:transparent!important;caret-color:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;text-shadow:none!important;-webkit-text-fill-color:transparent!important;-webkit-appearance:none!important;appearance:none!important;}[data-makepad-a11y] ::placeholder,[data-makepad-a11y] ::selection{color:transparent!important;background:transparent!important;-webkit-text-fill-color:transparent!important;}[data-makepad-scroll-proxy]::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}\";\n"
+        "document.head.appendChild(st);\n"
+        "}\n"
+        "this.scrollProxy=document.createElement(\"div\");\n"
+        "this.scrollProxy.dataset.makepadScrollProxy=\"\";\n"
+        "this.scrollProxy.setAttribute(\"aria-hidden\",\"true\");\n"
+        "this.scrollProxy.tabIndex=-1;\n"
+        "this.scrollProxy.style.cssText=\"position:fixed;left:236px;top:58px;right:0;bottom:0;overflow-y:auto;overflow-x:hidden;pointer-events:none;opacity:0;z-index:0;scrollbar-width:none\";\n"
+        "this.scrollSpacer=document.createElement(\"div\");\n"
+        "this.scrollSpacer.style.cssText=\"width:1px;height:0px\";\n"
+        "this.scrollProxy.appendChild(this.scrollSpacer);\n"
+        "this.scrollProxy.hidden=!enabled;\n"
+        "document.body.appendChild(this.scrollProxy);\n"
+        "this.scrollProxy.addEventListener(\"scroll\",()=>{\n"
+        "if(!this.enabled||this._syncingProxy)return;\n"
+        "const cur=this.scrollProxy.scrollTop;\n"
+        "const dy=cur-(this._lastProxyTop||0);\n"
+        "this._lastProxyTop=cur;\n"
+        "if(Math.abs(dy)<0.05)return;\n"
+        "const now=performance.now();\n"
+        "this._proxyActiveUntil=now+220;\n"
+        "this.app._scrollingUntil=now+130;\n"
+        "const cr=this.canvasRect||this.app.canvas.getBoundingClientRect();\n"
+        "const tx=this._proxyTargetX??(cr.left+Math.max(320,cr.width*0.52));\n"
+        "const ty=this._proxyTargetY??(cr.top+Math.max(120,cr.height*0.5));\n"
+        "this.app.wheel_glide=null;\n"
+        "this.app.to_wasm.ToWasmScroll({x:tx,y:ty,modifiers:0,is_touch:true,scroll_x:0,scroll_y:dy,time:now/1000.0});\n"
+        "this.app.do_wasm_pump();\n"
+        "},{passive:true});\n"
+        "if(typeof MutationObserver===\"function\"){\n"
+        "this._extObserver=new MutationObserver(muts=>{\n"
+        "for(const m of muts)if(m.addedNodes&&m.addedNodes.length){this.app.wheel_glide=null;this.flushDeferredPositions();break;}\n"
+        "});\n"
+        "this._extObserver.observe(document.documentElement,{childList:true});\n"
+        "}",
+        "a11y.js transparent layer style and Vimium C DOM scroll proxy",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "app.canvas.tabIndex=-1;\n"
+        "for(const[type,down]of[[\"keydown\",true],[\"keyup\",false]]){\n"
+        "app.canvas.addEventListener(type,event=>{\n"
+        "if(this.enabled&&event.key!==\"Tab\")this.rawKey(event,down);\n"
+        "});\n"
+        "}",
+        "if(enabled){app.canvas.removeAttribute(\"tabindex\");app.canvas.setAttribute(\"aria-hidden\",\"true\");app.canvas.style.pointerEvents=\"none\";}\n"
+        "else{app.canvas.tabIndex=-1;}\n"
+        "for(const[type,down]of[[\"keydown\",true],[\"keyup\",false]]){\n"
+        "const h=event=>{\n"
+        "if(this.enabled&&!event.defaultPrevented&&event.key!==\"Tab\"&&!event.isComposing&&event.keyCode!==229&&!this.composing.size&&!this.app.is_browser_shortcut?.(event))this.rawKey(event,down);\n"
+        "};\n"
+        "app.canvas.addEventListener(type,h);\n"
+        "this.scrollProxy.addEventListener(type,h);\n"
+        "}",
+        "a11y.js non-clickable canvas attributes and scrollProxy rawKey forwarding",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "this.layer.hidden=!enabled;\n"
+        "if(enabled){\n"
+        "const old=this.app.text_area;\n"
+        "this.app.text_area=null;\n"
+        "if(old)old.remove();\n"
+        "}else{\n"
+        "this.clear();\n"
+        "this.app.bind_keyboard();\n"
+        "}",
+        "this.layer.hidden=!enabled;\n"
+        "if(this.scrollProxy)this.scrollProxy.hidden=!enabled;\n"
+        "if(enabled){\n"
+        "this.app.canvas.removeAttribute(\"tabindex\");\n"
+        "this.app.canvas.setAttribute(\"aria-hidden\",\"true\");\n"
+        "this.app.canvas.style.pointerEvents=\"none\";\n"
+        "const old=this.app.text_area;\n"
+        "this.app.text_area=null;\n"
+        "if(old)old.remove();\n"
+        "}else{\n"
+        "this.app.canvas.tabIndex=-1;\n"
+        "this.app.canvas.removeAttribute(\"aria-hidden\");\n"
+        "this.app.canvas.style.pointerEvents=\"auto\";\n"
+        "this.clear();\n"
+        "this.app.bind_keyboard();\n"
+        "}",
+        "a11y.js toggle canvas pointer-events and scrollProxy on setEnabled",
     )
     a11y_js = replace_exact(
         a11y_js,
         "window.addEventListener(\"focus\",()=>this.syncFocus());",
         "for(const[type,down]of[[\"keydown\",true],[\"keyup\",false]]){\n"
         "window.addEventListener(type,event=>{\n"
-        "if(this.enabled&&event.key!==\"Tab\"&&!event.isComposing&&event.keyCode!==229&&!this.composing.size&&!this.app.is_browser_shortcut?.(event)&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
+        "if(this.enabled&&!event.defaultPrevented&&event.key!==\"Tab\"&&!event.isComposing&&event.keyCode!==229&&!this.composing.size&&!this.app.is_browser_shortcut?.(event)&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
         "});\n"
         "}\n"
         "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
@@ -1287,8 +1478,33 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "if(!this.syncing)this.act(node.id,\"focus\");",
-        "if(!this.syncing&&!this.focusingDom)this.act(node.id,\"focus\");",
-        "a11y.js suppress echo focus action during programmatic DOM focus",
+        "if(!this.syncing&&!this.focusingDom&&(performance.now()-(this.app._lastPointerDownAt||0)>90))this.act(node.id,\"focus\");",
+        "a11y.js suppress echo focus action during programmatic DOM focus and pointer press",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "el.addEventListener(\"click\",event=>{\n"
+        "event.stopPropagation();\n"
+        "if(!this.isText(this.nodes.get(node.id))){\n"
+        "event.preventDefault();\n"
+        "this.activate(node.id);\n"
+        "}\n"
+        "});",
+        "el.addEventListener(\"click\",event=>{\n"
+        "event.stopPropagation();\n"
+        "if(!this.isText(this.nodes.get(node.id))){\n"
+        "event.preventDefault();\n"
+        "if(performance.now()-(this.app._lastPointerUpAt||0)<120&&event.detail>0)return;\n"
+        "this.activate(node.id);\n"
+        "}\n"
+        "});",
+        "a11y.js deduplicate click activation when mousedown/mouseup already handled pointer or Vimium click",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "const action=[\"press\",\"toggle\",\"select\"].find(name=>this.supports(node,name));",
+        "const action=[\"press\",\"toggle\",\"select\",\"expand\"].find(name=>this.supports(node,name));",
+        "a11y.js include expand action in assistive activate()",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -1305,8 +1521,8 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "key(id,event,down){\nevent.stopPropagation();",
-        "key(id,event,down){\nif(this.app.is_browser_shortcut?.(event))return;\nevent.stopPropagation();",
-        "a11y.js element key browser shortcut bypass",
+        "key(id,event,down){\nif(event.defaultPrevented||this.app.is_browser_shortcut?.(event))return;\nevent.stopPropagation();",
+        "a11y.js element key browser shortcut and extension bypass",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -1372,20 +1588,20 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "el.style.pointerEvents=this.focus===node.id?\"auto\":\"none\";",
-        "el.style.pointerEvents=\"none\";",
-        "a11y.js attributes pointer-events",
+        "if(el._pe===undefined){el._pe=\"none\";el.style.pointerEvents=\"none\";}",
+        "a11y.js initialize pointer-events managed by syncInteractiveScopes",
     )
     a11y_js = replace_exact(
         a11y_js,
         "if(node&&this.isText(node))el.style.pointerEvents=id===this.focus?\"auto\":\"none\";",
-        "if(node&&this.isText(node))el.style.pointerEvents=\"none\";",
-        "a11y.js apply pointer-events",
+        "",
+        "a11y.js let syncInteractiveScopes own pointer-events across focus changes",
     )
     a11y_js = replace_exact(
         a11y_js,
         "if(!el&&this.layer.contains(document.activeElement))document.activeElement.blur();",
-        "if(!el&&(this.layer.contains(document.activeElement)||document.activeElement===document.body))this.app.canvas.focus({preventScroll:true});",
-        "a11y.js park cleared or removed-node focus on canvas so rawKey shortcuts and open menus stay reachable",
+        "const idleSink=this.scrollProxy||this.app.canvas;\nif(!el&&(this.layer.contains(document.activeElement)||document.activeElement===document.body||document.activeElement===this.app.canvas))idleSink.focus({preventScroll:true});",
+        "a11y.js park cleared or removed-node focus on scrollProxy so Vimium j/k and rawKey shortcuts stay reachable",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -1396,7 +1612,7 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "const hadDomFocus=this.layer.contains(document.activeElement);",
-        "const hadDomFocus=this.layer.contains(document.activeElement)||document.activeElement===this.app.canvas||document.activeElement===document.body;",
+        "const hadDomFocus=this.layer.contains(document.activeElement)||document.activeElement===this.scrollProxy||document.activeElement===this.app.canvas||document.activeElement===document.body;",
         "a11y.js recover DOM focus when transient disabled state drops activeElement to body",
     )
     a11y_js = replace_exact(
@@ -1458,7 +1674,7 @@ def main() -> None:
         "if(!this.enabled||!document.hasFocus())return;\n"
         "if(this.gestureFocus!==null&&this.gestureFocus!==undefined&&this.elements.get(this.gestureFocus)===document.activeElement)return;\n"
         "if(this.elements.has(this.focus))this.syncFocus();\n"
-        "else this.app.canvas.focus({preventScroll:true});\n"
+        "else (this.scrollProxy||this.app.canvas).focus({preventScroll:true});\n"
         "});\n"
         "}",
         "a11y.js focusTextAtPoint gesture helper",
@@ -1468,7 +1684,7 @@ def main() -> None:
         "rawKey(event,down){\n"
         "if(down)event.preventDefault();",
         "rawKey(event,down){\n"
-        "if(event.isComposing||event.keyCode===229||this.composing.size||this.app.is_browser_shortcut?.(event))return;\n"
+        "if(event.defaultPrevented||event.isComposing||event.keyCode===229||this.composing.size||this.app.is_browser_shortcut?.(event))return;\n"
         "this.app.flush_pending_inputs?.();\n"
         "const k=(event.key||\"\").toLowerCase(),cmd=Boolean(event.ctrlKey||event.metaKey);\n"
         "if(down&&![\"Shift\",\"Control\",\"Alt\",\"Meta\",\"CapsLock\"].includes(event.key)&&("
@@ -1503,8 +1719,10 @@ def main() -> None:
         "const hot=new Set();\n"
         "for(let cur=this.focus;cur!==undefined&&cur!==0n;cur=this.parents.get(cur))hot.add(cur);\n"
         "for(const id of position){\n"
-        "if(!this.nodes.has(id))continue;\n"
-        "if(hot.has(id))this.position(this.nodes.get(id));\n"
+        "const n=this.nodes.get(id);\n"
+        "if(!n)continue;\n"
+        "const el=this.elements.get(id);\n"
+        "if(hot.has(id)||this.isInteractive(n)||!el||el._w===undefined)this.position(n);\n"
         "else this.deferredPos.add(id);\n"
         "}\n"
         "if(this.deferredPos.size){\n"
@@ -1518,7 +1736,8 @@ def main() -> None:
         "}\n"
         "if(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\n"
         "for(const id of position)if(this.nodes.has(id))this.position(this.nodes.get(id));\n"
-        "}",
+        "}\n"
+        "this.syncInteractiveScopes();",
         "a11y.js defer unfocused invisible DOM style mutations during active scroll",
     )
     a11y_js = replace_exact(
@@ -1528,6 +1747,76 @@ def main() -> None:
         "}",
         "sameChildren(a,b){\n"
         "return a&&a.length===b.length&&a.every((id,i)=>id===b[i]);\n"
+        "}\n"
+        "isInteractive(node){\n"
+        "if(!node||this.has(node,\"disabled\")||this.has(node,\"hidden\"))return false;\n"
+        "if(this.isText(node))return !this.has(node,\"read_only\");\n"
+        "const role=this.codec.roles[node.role];\n"
+        "if([\"application\",\"menubar\",\"group\",\"region\",\"dialog\",\"listbox\",\"menu\",\"table\",\"grid\",\"row\",\"scrollbar\",\"status\",\"alert\",\"tooltip\",\"progressbar\",\"separator\",\"img\",\"heading\"].includes(role))return false;\n"
+        "return this.has(node,\"focusable\")||[\"button\",\"link\",\"tab\",\"checkbox\",\"radio\",\"switch\",\"menuitem\",\"menuitemcheckbox\",\"menuitemradio\",\"option\",\"combobox\",\"treeitem\",\"slider\",\"spinbutton\"].includes(role)||[\"press\",\"toggle\",\"select\",\"expand\"].some(a=>this.supports(node,a));\n"
+        "}\n"
+        "syncInteractiveScopes(){\n"
+        "const popupRoots=[];\n"
+        "let topDialogId=null,topDialogNode=null;\n"
+        "const vScrollbars=[];\n"
+        "for(const[id,node]of this.nodes){\n"
+        "if(this.has(node,\"hidden\"))continue;\n"
+        "const role=this.codec.roles[node.role];\n"
+        "if((role===\"menu\"||role===\"listbox\")&&node.bounds.w>1&&node.bounds.h>1)popupRoots.push(id);\n"
+        "if((this.has(node,\"modal\")||role===\"dialog\")&&node.bounds.w>1&&node.bounds.h>1){topDialogId=id;topDialogNode=node;}\n"
+        "if(role===\"scrollbar\"&&!this.has(node,\"horizontal\")&&node.range)vScrollbars.push([id,node]);\n"
+        "}\n"
+        "const hasAncestor=(id,target)=>{\n"
+        "for(let cur=id;cur!==undefined;cur=this.parents.get(cur))if(cur===target)return true;\n"
+        "return false;\n"
+        "};\n"
+        "const inScope=(id,node)=>{\n"
+        "if(popupRoots.length>0){\n"
+        "if(this.isText(node)&&this.has(node,\"expanded\"))return true;\n"
+        "return popupRoots.some(r=>hasAncestor(id,r));\n"
+        "}\n"
+        "if(topDialogId!==null)return hasAncestor(id,topDialogId);\n"
+        "return true;\n"
+        "};\n"
+        "for(const[id,node]of this.nodes){\n"
+        "const el=this.elements.get(id);\n"
+        "if(!el)continue;\n"
+        "const pe=(this.isInteractive(node)&&node.bounds.w>=4&&node.bounds.h>=4&&inScope(id,node))?\"auto\":\"none\";\n"
+        "if(el._pe!==pe){el._pe=pe;el.style.pointerEvents=pe;}\n"
+        "}\n"
+        "if(this.scrollProxy){\n"
+        "const cr=this.canvasRect||this.app.canvas.getBoundingClientRect();\n"
+        "const leftPx=cr.width>=900?236:0;\n"
+        "if(this._proxyLeft!==leftPx){this._proxyLeft=leftPx;this.scrollProxy.style.left=`${leftPx}px`;}\n"
+        "let sbNode=null;\n"
+        "if(topDialogId!==null){\n"
+        "for(const[sid,sn]of vScrollbars)if(hasAncestor(sid,topDialogId))sbNode=sn;\n"
+        "if(topDialogNode){\n"
+        "this._proxyTargetX=cr.left+topDialogNode.bounds.x+topDialogNode.bounds.w*0.5;\n"
+        "this._proxyTargetY=cr.top+topDialogNode.bounds.y+topDialogNode.bounds.h*0.5;\n"
+        "}\n"
+        "}else{\n"
+        "this._proxyTargetX=cr.left+Math.max(leftPx+16,cr.width-12);\n"
+        "this._proxyTargetY=cr.top+Math.min(96,Math.max(64,cr.height*0.2));\n"
+        "const rootKids=this.nodes.get(this.root)?.children||[];\n"
+        "for(const cid of rootKids){\n"
+        "const cn=this.nodes.get(cid);\n"
+        "if(cn&&!this.has(cn,\"hidden\")&&this.codec.roles[cn.role]===\"scrollbar\"&&!this.has(cn,\"horizontal\")&&cn.range)sbNode=cn;\n"
+        "}\n"
+        "if(!sbNode&&vScrollbars.length)sbNode=vScrollbars[vScrollbars.length-1][1];\n"
+        "}\n"
+        "const maxScroll=Math.max(0,Number(sbNode?.range?.max||0));\n"
+        "const curScroll=Math.max(0,Number(sbNode?.range?.now||0));\n"
+        "const ph=Math.max(1,cr.height-58);\n"
+        "const totalH=Math.ceil(ph+maxScroll);\n"
+        "if(this._spacerH!==totalH){this._spacerH=totalH;this.scrollSpacer.style.height=`${totalH}px`;}\n"
+        "if(performance.now()>=(this._proxyActiveUntil||0)&&Math.abs(this.scrollProxy.scrollTop-curScroll)>1.0){\n"
+        "this._syncingProxy=true;\n"
+        "this.scrollProxy.scrollTop=curScroll;\n"
+        "this._lastProxyTop=this.scrollProxy.scrollTop;\n"
+        "this._syncingProxy=false;\n"
+        "}\n"
+        "}\n"
         "}\n"
         "sameAttrs(a,b,el){\n"
         "if(!a||a.role!==b.role||a.states!==b.states||a.actions!==b.actions||a.toggle!==b.toggle\n"

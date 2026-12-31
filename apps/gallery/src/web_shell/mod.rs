@@ -201,7 +201,7 @@ script_mod! {
                                 }
                             }
 
-                            left_sidebar_scroll := ScrollYView{
+                            left_sidebar_scroll := PortalScrollYView{
                                 new_batch: true
                                 width: Fill height: Fill flow: Down
                                 padding: Inset{top: 4 bottom: 36 left: 16 right: 14}
@@ -312,7 +312,7 @@ script_mod! {
                     }
 
                     // Column 2: Center Main Documentation Scroll (GPU-isolated DrawList batch)
-                    center_scroll := ScrollYView{
+                    center_scroll := PortalScrollYView{
                         new_batch: true
                         width: Fill height: Fill flow: Down
                         align: Align{x: 0.5}
@@ -572,7 +572,7 @@ script_mod! {
                                 width: Fill
                                 text: "63 pages · ↑↓ navigate · ↵ open"
                             }
-                            cmd_results_scroll := ScrollYView{
+                            cmd_results_scroll := PortalScrollYView{
                                 width: Fill
                                 height: 256
                                 flow: Down
@@ -743,6 +743,7 @@ pub struct PortalState {
     search_matches: Vec<PageId>,
     search_selected_index: usize,
     last_viewport_width: f64,
+    scroll_goal_y: Option<(f64, f64)>,
 
     #[cfg(feature = "forms")]
     pub(crate) ta_hero_submits: usize,
@@ -1286,6 +1287,7 @@ impl PortalState {
 
         if reset_scroll {
             self.active_toc = 0;
+            self.scroll_goal_y = None;
             toc_rail
                 .web_nav_button(cx, ids!(toc_0))
                 .set_active(cx, true);
@@ -1495,6 +1497,45 @@ impl PortalState {
             self.last_viewport_width = geom.new_geom.inner_size.x;
             self.apply_responsive_chrome(cx, ui, self.last_viewport_width);
         }
+        // Forward unhandled vertical wheel/trackpad scrolls over the sticky top header,
+        // right-rail `On This Page` column, or margins directly to `center_scroll` so the
+        // entire document viewport scrolls seamlessly without dead zones (preserving
+        // independent scrolling inside `left_sidebar` and modal/popup `sweep_lock` scopes).
+        if let Event::Scroll(se) = event {
+            if se.handled_y.get() {
+                self.scroll_goal_y = None;
+            } else if se.scroll.y.abs() > f64::EPSILON
+                && !se.modifiers.control
+                && !se.modifiers.logo
+                && cx.sweep_lock_area().is_none()
+            {
+                let over_left_sidebar = {
+                    let sb = ui.view(cx, ids!(left_sidebar));
+                    if !sb.visible() {
+                        false
+                    } else {
+                        let scroll_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
+                        (se.abs.x < 236.0 && se.abs.y >= 59.0)
+                            || (scroll_area.is_valid(cx)
+                                && scroll_area.clipped_rect(cx).contains(se.abs))
+                    }
+                };
+                if !over_left_sidebar {
+                    let center = ui.view(cx, ids!(center_scroll));
+                    if let Some(ext) = center.scroll_extent() {
+                        let max_y = ext.max().y;
+                        if max_y > 0.5 {
+                            let next_y = (ext.pos.y + se.scroll.y).clamp(0.0, max_y);
+                            if (next_y - ext.pos.y).abs() > 0.01 {
+                                self.scroll_goal_y = None;
+                                center.set_scroll_pos(cx, dvec2(0.0, next_y));
+                                se.handled_y.set(true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let active = self.active_page();
         let _ = active;
         #[cfg(feature = "adaptive")]
@@ -1593,7 +1634,46 @@ impl PortalState {
                     false
                 }
             };
-            let _ = self.handle_search_key_event(cx, ui, ke, blocked);
+            if !self.handle_search_key_event(cx, ui, ke, blocked)
+                && !blocked
+                && cx.sweep_lock_area().is_none()
+                && cx.key_focus().is_empty()
+                && !ke.modifiers.alt
+                && !ke.modifiers.control
+            {
+                let center = ui.view(cx, ids!(center_scroll));
+                if let Some(ext) = center.scroll_extent() {
+                    let max_y = ext.max().y;
+                    if max_y > 0.5 {
+                        let page_step = (ext.visible.y - 72.0).max(160.0);
+                        let base_y = self
+                            .scroll_goal_y
+                            .filter(|(_, t)| ke.time >= *t && (ke.time - *t) < 0.38)
+                            .map_or(ext.pos.y, |(y, _)| y);
+                        let target_opt = match ke.key_code {
+                            KeyCode::ArrowDown if ke.modifiers.logo => Some(max_y),
+                            KeyCode::ArrowUp if ke.modifiers.logo => Some(0.0),
+                            KeyCode::End if !ke.modifiers.logo => Some(max_y),
+                            KeyCode::Home if !ke.modifiers.logo => Some(0.0),
+                            KeyCode::PageDown if !ke.modifiers.logo => Some(base_y + page_step),
+                            KeyCode::PageUp if !ke.modifiers.logo => Some(base_y - page_step),
+                            KeyCode::Space if !ke.modifiers.logo => Some(if ke.modifiers.shift {
+                                base_y - page_step
+                            } else {
+                                base_y + page_step
+                            }),
+                            KeyCode::ArrowDown if !ke.modifiers.logo => Some(base_y + 72.0),
+                            KeyCode::ArrowUp if !ke.modifiers.logo => Some(base_y - 72.0),
+                            _ => None,
+                        };
+                        if let Some(raw_target) = target_opt {
+                            let goal = raw_target.clamp(0.0, max_y);
+                            self.scroll_goal_y = Some((goal, ke.time));
+                            center.smooth_scroll_to(cx, dvec2(0.0, goal));
+                        }
+                    }
+                }
+            }
         }
         #[cfg(feature = "forms")]
         if let Some(is_preedit) = self.pending_srch_ime_sim {
@@ -1900,8 +1980,9 @@ impl PortalState {
             if toc_rail.web_nav_button(cx, *id).clicked(actions) {
                 self.active_toc = idx;
                 let y = self.resolve_toc_scroll_y(cx, ui, idx);
+                self.scroll_goal_y = None;
                 ui.view(cx, ids!(center_scroll))
-                    .set_scroll_pos(cx, dvec2(0.0, y));
+                    .smooth_scroll_to(cx, dvec2(0.0, y));
                 self.sync_page(cx, ui, false);
                 return;
             }
@@ -2243,6 +2324,98 @@ mod tests {
             assert!(
                 ys[2] > ys[1],
                 "expected monotonic H2 scroll offsets, got {ys:?}"
+            );
+
+            // Verify Apple HIG viewport scroll forwarding:
+            // 1) Scrolling over right-rail TOC (`x=1320`) and top header (`x=700, y=24`) forwards to `center_scroll`;
+            // 2) Scrolling over `left_sidebar` (`x=80`) stays isolated to `left_sidebar_scroll`.
+            use makepad_widgets::event::{ScrollEvent, ScrollPhase};
+            let right_rail_scroll = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 120.0),
+                abs: dvec2(1320.0, 300.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.0,
+                phase: ScrollPhase::None,
+            });
+            ui.handle_event(&mut cx, &right_rail_scroll, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &right_rail_scroll);
+            let pos_after_right = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                (pos_after_right - 120.0).abs() < 0.5,
+                "right-rail scroll should forward to center_scroll, got {pos_after_right}"
+            );
+
+            let header_scroll = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 60.0),
+                abs: dvec2(700.0, 24.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.1,
+                phase: ScrollPhase::None,
+            });
+            ui.handle_event(&mut cx, &header_scroll, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &header_scroll);
+            let pos_after_header = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                (pos_after_header - 180.0).abs() < 0.5,
+                "top-header scroll should forward to center_scroll, got {pos_after_header}"
+            );
+
+            let sidebar_scroll = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 90.0),
+                abs: dvec2(80.0, 300.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.2,
+                phase: ScrollPhase::None,
+            });
+            ui.handle_event(&mut cx, &sidebar_scroll, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &sidebar_scroll);
+            let pos_after_sidebar = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                (pos_after_sidebar - 180.0).abs() < 0.5,
+                "left-sidebar scroll must not move center_scroll, got {pos_after_sidebar}"
+            );
+
+            // Verify keyboard PageDown schedules smooth scroll goal when no widget holds key focus:
+            cx.set_key_focus(Area::Empty);
+            let page_down = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::PageDown,
+                is_repeat: false,
+                modifiers: KeyModifiers::default(),
+                time: 1.5,
+            });
+            ui.handle_event(&mut cx, &page_down, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &page_down);
+            assert!(
+                state.scroll_goal_y.is_some_and(|(goal, _)| goal > 180.0),
+                "PageDown should advance smooth scroll goal beyond 180px, got {:?}",
+                state.scroll_goal_y
             );
 
             // Verify top-left sidebar filter hides non-matching items & sections and shows empty state on 0 matches:

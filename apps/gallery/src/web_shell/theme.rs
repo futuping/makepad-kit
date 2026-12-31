@@ -16,10 +16,14 @@ pub fn register_web_palette(vm: &mut ScriptVm) {
                 search_bg: #xf5f5f5
                 search_border: #xf5f5f5
                 code_bg: #xfafafa
+                muted_surface: #xfafafa
                 code_fg: #x24292e
                 code_lineno: #xa3a3a3
                 callout_bg: #xf5f5f5
                 keycap_bg: #xffffff
+                scroller: vec4(0.04,0.04,0.04,0.24)
+                scroller_hover: vec4(0.04,0.04,0.04,0.44)
+                scroller_drag: vec4(0.04,0.04,0.04,0.60)
             }
         });
     } else {
@@ -36,10 +40,14 @@ pub fn register_web_palette(vm: &mut ScriptVm) {
                 search_bg: #x141414
                 search_border: vec4(1.0,1.0,1.0,0.12)
                 code_bg: #x141414
+                muted_surface: #x141414
                 code_fg: #xe5e5e5
                 code_lineno: #x666666
                 callout_bg: #x161616
                 keycap_bg: #x222222
+                scroller: vec4(1.0,1.0,1.0,0.26)
+                scroller_hover: vec4(1.0,1.0,1.0,0.48)
+                scroller_drag: vec4(1.0,1.0,1.0,0.66)
             }
         });
     }
@@ -152,6 +160,33 @@ script_mod! {
     mod.web_ui.FlowView = View{
         clip_x: false
         clip_y: false
+    }
+
+    // Apple HIG macOS overlay capsule scrollbar (`UIScrollViewDecelerationRateNormal = 0.998`).
+    mod.web_ui.PortalScrollBar = mod.widgets.ScrollBar{
+        bar_size: 10.0
+        bar_side_margin: 2.0
+        min_handle_size: 32.0
+        fling_decel: 0.998
+        auto_hide: true
+        hide_delay: 0.85
+        drag_scrolling: true
+        draw_bg +: {
+            size: uniform(6.0)
+            border_size: uniform(0.0)
+            border_radius: uniform(3.0)
+            color: wp.scroller
+            color_hover: wp.scroller_hover
+            color_drag: wp.scroller_drag
+        }
+    }
+
+    mod.web_ui.PortalScrollYView = mod.widgets.ViewBase{
+        scroll_bars: mod.widgets.ScrollBars{
+            show_scroll_x: false
+            show_scroll_y: true
+            scroll_bar_y: mod.web_ui.PortalScrollBar{}
+        }
     }
 
     // Layered `ui.shadcn.com` showcase figure: crisp `16px`-rounded `surface` preview box
