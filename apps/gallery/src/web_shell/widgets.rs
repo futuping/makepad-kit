@@ -85,10 +85,15 @@ script_mod! {
         draw_text +: {
             color: mod.web_palette.foreground
             text_style: mod.kit.medium{
-                font_size: 10.5
+                font_size: 9.6
                 line_spacing: 1.0
             }
         }
+    }
+
+    // Tailored `ui.shadcn.com` left-sidebar navigation pill (`width: Fit`, `12.8px` medium).
+    mod.web.SidebarNavItem = mod.web.SidebarItem{
+        width: Fit
     }
 
     mod.web.TopNavItem = mod.web.SidebarItem{
@@ -97,15 +102,22 @@ script_mod! {
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         muted_when_inactive: true
+        high_contrast_nav: true
         draw_bg +: {
             bg_active: uniform(#0000)
+        }
+        draw_text +: {
+            text_style: mod.kit.medium{
+                font_size: 10.5
+                line_spacing: 1.0
+            }
         }
     }
 
     mod.web.UnderlineTab = mod.web.SidebarItem{
         width: Fit
         height: 34
-        padding: Inset{left: 2 right: 2 top: 0 bottom: 6}
+        padding: Inset{left: 1 right: 1 top: 0 bottom: 6}
         align: Align{x: 0.5 y: 0.5}
         underline_mode: true
         muted_when_inactive: true
@@ -119,7 +131,7 @@ script_mod! {
 
     mod.web.TocItem = mod.web.SidebarItem{
         width: Fill
-        height: 24
+        height: 25
         padding: Inset{left: 0 right: 4 top: 0 bottom: 0}
         align: Align{x: 0.0 y: 0.5}
         muted_when_inactive: true
@@ -255,6 +267,8 @@ pub struct WebNavButton {
     #[live(false)]
     pub muted_when_inactive: bool,
     #[live(false)]
+    pub high_contrast_nav: bool,
+    #[live(false)]
     pub split_circle_icon: bool,
     #[live(true)]
     #[visible]
@@ -324,6 +338,12 @@ impl WebNavButton {
             } else {
                 vec4(0.980, 0.980, 0.980, 1.0)
             }
+        } else if self.high_contrast_nav {
+            if light {
+                vec4(0.039, 0.039, 0.039, 0.72)
+            } else {
+                vec4(0.980, 0.980, 0.980, 0.76)
+            }
         } else if light {
             vec4(0.451, 0.451, 0.451, 1.0)
         } else {
@@ -387,7 +407,7 @@ impl Widget for WebNavButton {
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
                 self.pointer_activating = true;
                 self.key_focus_visible = false;
-                cx.set_key_focus(self.draw_bg.area());
+                cx.set_key_focus(Area::Empty);
                 self.draw_bg.redraw(cx);
             }
             Hit::FingerUp(fe) if fe.is_primary_hit() && fe.is_over => {

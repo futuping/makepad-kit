@@ -69,8 +69,9 @@
 
 ### 3.3 脚本系统、主题样式重载与无头单元测试陷阱
 
-1. **`cx.request_style_reload()`（亮/暗切换）覆盖运行时布尔/枚举状态**
-   - Makepad `15cf31c` 在 `apply.is_reload()` 时只自动保留 `String`/`ArcStringMut`，其余 `bool`、`f64`、枚举 `#[live]` 字段会被 DSL 模板默认值重置，且脚本重求值会创建新的 `KitButton` 原型对象。
+1. **`cx.request_style_reload()` vs `cx.request_live_edit()`（亮/暗切换）与运行时状态保护**
+   - Makepad `15cf31c` 中 `cx.request_style_reload()` 走 `Apply::ScriptReapply`，**不会**重新求值 `script_mod!` 顶层颜色表达式（`mod.web_palette` / `mod.kit.palette`）；动态切换亮/暗主题必须调用 `cx.request_live_edit()`（触发 `Apply::Rebake`）并在 `Event::LiveEdit` 时同步普通 `View` 的响应式显隐与列宽。
+   - 同时 `apply.is_reload()`（含 `Apply::Rebake`）只自动保留 `String`/`ArcStringMut`，其余 `bool`、`f64`、枚举 `#[live]` 字段会被 DSL 模板默认值重置，且脚本重求值会创建新的 `KitButton` 原型对象。
    - **规范**：所有组件在 `on_after_apply` 中当 `apply.is_reload()` 为真时必须从 `#[rust] runtime_*` 镜像字段恢复状态（`visible` 须标 `#[visible]`）；`navigation.rs` 累积保留历次重载的 `KitButton` 原型对象；`KitSelect` 区分拦截禁用项的 `set_selected_id` 与允许表单取消回退至存量禁用项的 `restore_selected_id`。
 2. **动态调色板颜色字节序错误**
    - 切勿用 `ScriptValue::from_color(u32::from_be(...))` 构造颜色（小端平台会反转 RGBA 导致粉红半透明偏色）；统一使用 `vm.eval(script! { use mod.pod.* ... #xRRGGBB / vec4(...) })`。
@@ -83,7 +84,7 @@
 
 1. **Web 端滑动多选卡顿/冻结与选区偏移 1～3+ 个汉字**
    - **根因**：上游 `a11y.js` 在 `<input>` 获焦后设 `pointer-events: auto` 截断画布鼠标事件，但浏览器 `<input>` 在 `mousemove` 拖拽全程**不触发 `"select"` 事件**（松手才触发 1 次），且透明 `<input>` 的 `0px` 内边距 + `Arial` 字宽与 WebGL2 渲染的 `11px` 内边距 + `Geist`/`LXGWWenKai` 完全不同；无选区按方向键移动光标也不触发 `"select"`。
-   - **标准解法（`scripts/build-web`）**：将 `<canvas>` 设为 `pointer-events: none; aria-hidden="true"` 并将鼠标/滚轮/触控/拖放监听统一提升至 `window`（配合 `is_app_pointer_target` 与 `on_mouse_out` 的 `if (e.relatedTarget) return;` 守卫，以及 `on_mouse_down` 的 `e.preventDefault()` 阻止原生 `<input>` 抢占拖拽），同时将 `[data-makepad-a11y]` 设为 `opacity: 1` + 全透明文本/背景 CSS，并由 `syncInteractiveScopes` 仅为当前活动模态/弹层作用域内的可见可交互控件开启 `pointer-events: auto`（既让 WebGL2 画布全程实时命中真实排版字形，又让 Vimium C `f` 链接提示准确覆盖所有可点击组件、彻底消除 `<canvas>` 左上角 `(0, 0)` 错误 `s` 提示，并通过兄弟 `scrollProxy` 支持 Vimium C `j/k/d/u/gg/G` 滚动）；注册 `document` `"selectionchange"` 同步折叠光标移动；`mousedown`/`touchend` 调用带 `gestureFocus` 微任务保护的 `focusTextAtPoint`；`web.js` 将高频 `mousemove` 合并至每帧 `ToWasmAnimationFrame` 冲刷，并在窗口外松开主键移回时自动补发 `MouseUp`。
+   - **标准解法（`scripts/build-web`）**：将 `<canvas>` 设为 `pointer-events: none; aria-hidden="true"` 并将鼠标/滚轮/触控/拖放监听统一提升至 `window`（配合 `is_app_pointer_target` 与 `on_mouse_out` 的 `if (e.relatedTarget) return;` 守卫，以及 `on_mouse_down` 的 `e.preventDefault()` 阻止原生 `<input>` 抢占拖拽），同时将 `position: fixed` 的 `[data-makepad-a11y]` 嵌套在全视口透明 `[data-makepad-scroll-proxy]`（`opacity: 1; outline: none !important`，无 `aria-hidden`）内部，并由 `syncInteractiveScopes` 仅为当前活动模态/弹层作用域内的可见可交互控件开启 `pointer-events: auto`、按主视口几何边界与最浅语义深度精确绑定 `center_scroll`（既让 WebGL2 画布全程实时命中真实排版字形，又让 Vimium C `f` 链接提示点击任意标签/按钮后沿 DOM 祖先链无条件命中 `scrollProxy` 执行 `j/k/d/u/gg/G` 滚动，且彻底消除 `(0, 0)` 错误 `s` 提示）；在 `on_mouse_up` 的 `do_wasm_pump()` **之后**刷新 `_lastPointerUpAt`（`< 220ms` 去重守卫）防止 `LiveEdit` 等长耗时同步泵导致合成 `click` 双重触发开关；注册 `document` `"selectionchange"` 同步折叠光标移动；`mousedown`/`touchend` 调用带 `gestureFocus` 微任务保护的 `focusTextAtPoint`；`web.js` 将高频 `mousemove` 合并至每帧 `ToWasmAnimationFrame` 冲刷，并在窗口外松开主键移回时自动补发 `MouseUp`。
 2. **原生与画布选区精准度及边界**
    - `KitTextInputInner` 固定 `selection_pad: 0.0`、`draw_selection.border_radius: 0.0`，并在范围多选（`anchor != cursor`）或 `is_read_only` 时通过 `show_caret = 0.0` 隐藏光标，折叠态绘制设备像素对齐的 `1px` 光标；`KitTextInputSm` 直接设 `font_size: #(SM.font_px * 0.75)` + `font_scale: 1.0`。
    - 预折叠非 `Shift` 的 `MouseDown` 消除上游 `touching_selection` 旧锚点残留（同时避免 `Shift+Click` 选区内收缩在 `MouseUp` 时被 `preserved_selection_cursor` 清空）；单击按字形中点舍入，双击按字符盒 `[x0, x1)` 包含判定并用 `word_bounds_for_char_start` 兼容单字汉字与词首边界，保持左右双向按词拖选锚点对称；密码框通过 `SET_TEXT_SELECTION` 按字素簇单次原子映射，双击全选遮罩防止泄露口令内部空格分词；超长单行越界拖拽由 `NextFrame` 驱动双向平滑滚动；`set_text_reset` 与失捕时立即清理拖拽状态并对 `word_drag_origin` 做长度夹紧。

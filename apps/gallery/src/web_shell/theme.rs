@@ -12,15 +12,16 @@ pub fn register_web_palette(vm: &mut ScriptVm) {
                 border: #xe5e5e5
                 subtle_border: #xf0f0f0
                 pill_bg: #xf5f5f5
-                pill_hover: #xf7f7f7
+                pill_hover: #xf5f5f5
                 search_bg: #xf5f5f5
-                search_border: #xf5f5f5
+                search_border: #x00000000
                 code_bg: #xfafafa
                 muted_surface: #xfafafa
                 code_fg: #x24292e
                 code_lineno: #xa3a3a3
                 callout_bg: #xf5f5f5
                 keycap_bg: #xffffff
+                top_nav_muted: vec4(0.039,0.039,0.039,0.72)
                 scroller: vec4(0.04,0.04,0.04,0.24)
                 scroller_hover: vec4(0.04,0.04,0.04,0.44)
                 scroller_drag: vec4(0.04,0.04,0.04,0.60)
@@ -34,17 +35,18 @@ pub fn register_web_palette(vm: &mut ScriptVm) {
                 foreground: vec4(0.980254,0.980263,0.980195,1.0)
                 muted: #xa1a1a1
                 border: vec4(1.0,1.0,1.0,0.10)
-                subtle_border: vec4(1.0,1.0,1.0,0.07)
-                pill_bg: #x262626
-                pill_hover: #x1a1a1a
+                subtle_border: vec4(1.0,1.0,1.0,0.08)
+                pill_bg: #x27272a
+                pill_hover: #x1c1c1f
                 search_bg: #x141414
-                search_border: vec4(1.0,1.0,1.0,0.12)
+                search_border: vec4(1.0,1.0,1.0,0.14)
                 code_bg: #x141414
                 muted_surface: #x141414
                 code_fg: #xe5e5e5
                 code_lineno: #x666666
                 callout_bg: #x161616
                 keycap_bg: #x222222
+                top_nav_muted: vec4(0.980,0.980,0.980,0.76)
                 scroller: vec4(1.0,1.0,1.0,0.26)
                 scroller_hover: vec4(1.0,1.0,1.0,0.48)
                 scroller_drag: vec4(1.0,1.0,1.0,0.66)
@@ -119,7 +121,7 @@ script_mod! {
     }
 
     mod.web_ui.SidebarSectionLabel = Label{
-        padding: Inset{left: 10 right: 8 top: 0 bottom: 0}
+        padding: Inset{left: 10 right: 8 top: 6 bottom: 2}
         draw_text +: {
             color: wp.muted
             text_style: mod.kit.medium{
@@ -129,14 +131,20 @@ script_mod! {
         }
     }
 
+    let code_font_family = FontFamily{
+        latin := FontMember{res: crate_resource("makepad_widgets:resources/LiberationMono-Regular.ttf") asc: 0.0 desc: 0.0}
+        symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
+    }
+
     mod.web_ui.CodeNums = Label{
         width: Fit
         padding: 0
         draw_text +: {
             color: wp.code_lineno
             text_style: theme.font_code{
-                font_size: 9.75
-                line_spacing: 1.45
+                font_size: 10.25
+                line_spacing: 1.55
+                font_family: code_font_family
             }
         }
     }
@@ -147,12 +155,9 @@ script_mod! {
         draw_text +: {
             color: wp.code_fg
             text_style: theme.font_code{
-                font_size: 9.75
-                line_spacing: 1.45
-                font_family: FontFamily{
-                    latin := FontMember{res: crate_resource("makepad_widgets:resources/LiberationMono-Regular.ttf") asc: 0.0 desc: 0.0}
-                    symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
-                }
+                font_size: 10.25
+                line_spacing: 1.55
+                font_family: code_font_family
             }
         }
     }
@@ -213,7 +218,7 @@ script_mod! {
         clip_y: false
         flow: Right
         align: Center
-        padding: Inset{top: 56 bottom: 56 left: 32 right: 32}
+        padding: Inset{top: 64 bottom: 64 left: 32 right: 32}
         spacing: 12
         draw_bg +: {
             color_dither: 0.0
@@ -221,6 +226,27 @@ script_mod! {
             border_color: wp.border
             border_size: 1.0
             border_radius: 16.0
+            pixel: fn() {
+                let q = self.pos * self.rect_size
+                let dpi = max(self.draw_pass.dpi_factor, 0.001)
+                let origin = self.rect_pos + self.draw_list.view_shift
+                let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+                let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+                let c = (lo + hi) * 0.5
+                let b = max((hi - lo) * 0.5, vec2(0.5))
+                let p = q - c
+                let r = if p.y < 0.0 {
+                    min(self.border_radius, min(b.x, b.y))
+                } else {
+                    0.0
+                }
+                let d = abs(p) - b + vec2(r, r)
+                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
+                let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
+                let inside = clamp(0.5 - (dist + self.border_size) * dpi, 0.0, 1.0)
+                return Pal.premul(self.color) * inside
+                    + Pal.premul(self.border_color) * max(0.0, outside - inside)
+            }
         }
     }
 
@@ -231,7 +257,7 @@ script_mod! {
         clip_y: false
         flow: Right
         align: Align{x: 0.0 y: 0.0}
-        padding: Inset{top: 14 bottom: 14 left: 16 right: 12}
+        padding: Inset{top: 16 bottom: 16 left: 18 right: 16}
         spacing: 14
     }
 
@@ -242,7 +268,7 @@ script_mod! {
         clip_y: false
         flow: Right
         align: Align{x: 0.0 y: 0.0}
-        padding: Inset{top: 14 bottom: 14 left: 16 right: 12}
+        padding: Inset{top: 16 bottom: 16 left: 18 right: 16}
         spacing: 14
         draw_bg +: {
             color_dither: 0.0

@@ -62,9 +62,9 @@ script_mod! {
             body +: {
                 flow: Down
 
-                // Sticky Top Site Header (`height: 58`, matching ui.shadcn.com)
+                // Sticky Top Site Header (`height: 64`, borderless open chrome matching ui.shadcn.com)
                 top_header := FlowView{
-                    width: Fill height: 58
+                    width: Fill height: 64
                     flow: Right align: Align{y: 0.5}
                     padding: Inset{left: 24 right: 24 top: 0 bottom: 0}
                     spacing: 4
@@ -88,13 +88,15 @@ script_mod! {
                     // Brand cluster (`// makepad/kit v0.5`)
                     View{
                         width: Fit height: 32 flow: Right align: Align{y: 0.5}
-                        padding: Inset{left: 4 right: 10} spacing: 8
+                        padding: Inset{left: 2 right: 10} spacing: 7
                         BrandMark{}
-                        Label{
-                            padding: 0
+                        brand_home_btn := TopNavItem{
+                            height: 30
+                            padding: Inset{left: 4 right: 6 top: 0 bottom: 0}
+                            muted_when_inactive: false
+                            a11y_name: "Makepad Kit Home"
                             text: "makepad/kit"
                             draw_text +: {
-                                color: wp.foreground
                                 text_style: mod.kit.semibold{ font_size: 11.0 }
                             }
                         }
@@ -106,7 +108,7 @@ script_mod! {
                     }
 
                     top_nav_cluster := FlowView{
-                        width: Fit height: 32 flow: Right align: Align{y: 0.5} spacing: 4
+                        width: Fit height: 32 flow: Right align: Align{y: 0.5} spacing: 2
                         top_nav_docs := TopNavItem{ text: "Docs" }
                         top_nav_components := TopNavItem{ text: "Components" active: true }
                         top_nav_blocks := TopNavItem{ text: "Blocks" }
@@ -114,12 +116,12 @@ script_mod! {
 
                     View{ width: Fill height: 1 }
 
-                    // Search documentation... `⌘K` trigger pill
+                    // Search documentation... `⌘K` trigger pill (`256×32`, radius 10, matching ui.shadcn.com)
                     search_pill := RoundedView{
-                        width: 242 height: 32
+                        width: 256 height: 32
                         clip_x: false clip_y: false
                         flow: Right align: Align{y: 0.5}
-                        padding: Inset{left: 10 right: 6 top: 0 bottom: 0}
+                        padding: Inset{left: 11 right: 7 top: 0 bottom: 0}
                         spacing: 6
                         draw_bg +: {
                             color_dither: 0.0
@@ -173,28 +175,31 @@ script_mod! {
 
                     header_extra_b := FlowView{
                         width: Fit height: 32 flow: Right align: Align{y: 0.5} spacing: 4
+                        View{ width: 2 height: 1 }
+                        SolidView{ width: 1 height: 16 draw_bg.color: wp.border }
                         View{ width: 4 height: 1 }
                         cta_blocks_btn := KitButtonSm{
-                            text: "+ Blocks"
+                            draw_bg.border_radius: 8.0
+                            icon_walk: Walk{ width: 13 height: 13 }
+                            draw_icon.svg: mod.kit.icons.plus
+                            text: "Blocks"
                         }
                     }
                 }
-
-                SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
 
                 // Three-Column shadcn/ui Documentation Shell
                 View{
                     width: Fill height: Fill flow: Right
 
-                    // Column 1: Left Navigation Sidebar (`236px`) with sticky top-left component filter
+                    // Column 1: Left Navigation Sidebar (`240px`) with sticky top-left component filter
                     left_sidebar := View{
-                        width: 236 height: Fill flow: Right
+                        width: 240 height: Fill flow: Right
                         View{
-                            width: 235 height: Fill flow: Down
+                            width: 239 height: Fill flow: Down
 
                             FlowView{
                                 width: Fill height: Fit flow: Down
-                                padding: Inset{top: 14 bottom: 10 left: 14 right: 14}
+                                padding: Inset{top: 8 bottom: 10 left: 20 right: 16}
                                 sidebar_filter_input := PortalSearchBox{
                                     a11y_name: "Filter components"
                                     empty_text: "Filter components..."
@@ -204,7 +209,7 @@ script_mod! {
                             left_sidebar_scroll := PortalScrollYView{
                                 new_batch: true
                                 width: Fill height: Fill flow: Down
-                                padding: Inset{top: 4 bottom: 36 left: 16 right: 14}
+                                padding: Inset{top: 2 bottom: 36 left: 20 right: 16}
                                 spacing: 2
 
                                 sidebar_filter_empty := FlowView{
@@ -227,88 +232,92 @@ script_mod! {
                                 sidebar_sec_docs := FlowView{
                                     width: Fill height: Fit flow: Down
                                     SidebarSectionLabel{ text: "Getting Started" }
-                                    View{ height: 4 width: Fill }
+                                    View{ height: 2 width: Fill }
                                 }
-                                nav_intro := SidebarItem{ text: "Introduction" }
-                                nav_install := SidebarItem{ text: "Installation" }
+                                nav_intro := SidebarNavItem{ text: "Introduction" }
+                                nav_install := SidebarNavItem{ text: "Installation" }
 
                                 sidebar_sec_blocks := FlowView{
                                     width: Fill height: Fit flow: Down
-                                    View{ height: 14 width: Fill }
+                                    View{ height: 12 width: Fill }
                                     SidebarSectionLabel{ text: "Blocks" }
-                                    View{ height: 4 width: Fill }
+                                    View{ height: 2 width: Fill }
                                 }
-                                nav_settings := SidebarItem{ text: "Workspace Settings" }
-                                nav_create_project := SidebarItem{ text: "Create Project" }
-                                nav_data_workbench := SidebarItem{ text: "Data Workbench" }
-                                nav_graph_studio := SidebarItem{ text: "Graph Studio" }
-                                nav_adaptive_workspace := SidebarItem{ text: "Adaptive Workspace" }
+                                nav_settings := SidebarNavItem{ text: "Workspace Settings" }
+                                nav_create_project := SidebarNavItem{ text: "Create Project" }
+                                nav_data_workbench := SidebarNavItem{ text: "Data Workbench" }
+                                nav_graph_studio := SidebarNavItem{ text: "Graph Studio" }
+                                nav_adaptive_workspace := SidebarNavItem{ text: "Adaptive Workspace" }
 
                                 sidebar_sec_components := FlowView{
                                     width: Fill height: Fit flow: Down
-                                    View{ height: 18 width: Fill }
+                                    View{ height: 14 width: Fill }
                                     SidebarSectionLabel{ text: "Components" }
-                                    View{ height: 4 width: Fill }
+                                    View{ height: 2 width: Fill }
                                 }
-                                nav_alert := SidebarItem{ text: "Alert" }
-                                nav_badge := SidebarItem{ text: "Badge" }
-                                nav_breadcrumb := SidebarItem{ text: "Breadcrumb" }
-                                nav_button := SidebarItem{ text: "Button" active: true }
-                                nav_canvas_viewport := SidebarItem{ text: "Canvas Viewport" }
-                                nav_checkbox := SidebarItem{ text: "Checkbox" }
-                                nav_color_picker := SidebarItem{ text: "Color Picker" }
-                                nav_combobox := SidebarItem{ text: "Combobox" }
-                                nav_command_palette := SidebarItem{ text: "Command Palette" }
-                                nav_context_menu := SidebarItem{ text: "Context Menu" }
-                                nav_data_grid := SidebarItem{ text: "Data Grid" }
-                                nav_date_picker := SidebarItem{ text: "Date Picker" }
-                                nav_dialog := SidebarItem{ text: "Dialog" }
-                                nav_divider := SidebarItem{ text: "Divider" }
-                                nav_dock_layout := SidebarItem{ text: "Dock Layout" }
-                                nav_drawer := SidebarItem{ text: "Drawer" }
-                                nav_empty_state := SidebarItem{ text: "Empty State" }
-                                nav_field := SidebarItem{ text: "Field" }
-                                nav_file_drop := SidebarItem{ text: "File Drop" }
-                                nav_form := SidebarItem{ text: "Form" }
-                                nav_graph_controls := SidebarItem{ text: "Graph Controls" }
-                                nav_icon := SidebarItem{ text: "Icon" }
-                                nav_icon_button := SidebarItem{ text: "Icon Button" }
-                                nav_inline_rename := SidebarItem{ text: "Inline Rename" }
-                                nav_input := SidebarItem{ text: "Input" }
-                                nav_inspector_panel := SidebarItem{ text: "Inspector Panel" }
-                                nav_markdown_view := SidebarItem{ text: "Markdown View" }
-                                nav_mini_map := SidebarItem{ text: "Mini Map" }
-                                nav_navigation_stack := SidebarItem{ text: "Navigation Stack" }
-                                nav_node_graph := SidebarItem{ text: "Node Graph" }
-                                nav_number_input := SidebarItem{ text: "Number Input" }
-                                nav_pagination := SidebarItem{ text: "Pagination" }
-                                nav_password_input := SidebarItem{ text: "Password Input" }
-                                nav_radio_group := SidebarItem{ text: "Radio Group" }
-                                nav_search_input := SidebarItem{ text: "Search Input" }
-                                nav_shortcut_recorder := SidebarItem{ text: "Shortcut Recorder" }
-                                nav_sidebar := SidebarItem{ text: "Sidebar" }
-                                nav_skeleton := SidebarItem{ text: "Skeleton" }
-                                nav_slider := SidebarItem{ text: "Slider" }
-                                nav_split_pane := SidebarItem{ text: "Split Pane" }
-                                nav_textarea := SidebarItem{ text: "Textarea" }
-                                nav_label := SidebarItem{ text: "Label" }
-                                nav_popover := SidebarItem{ text: "Popover" }
-                                nav_progress := SidebarItem{ text: "Progress" }
-                                nav_property_grid := SidebarItem{ text: "Property Grid" }
-                                nav_select := SidebarItem{ text: "Select" }
-                                nav_switch := SidebarItem{ text: "Switch" }
-                                nav_table := SidebarItem{ text: "Table" }
-                                nav_tabs := SidebarItem{ text: "Tabs" }
-                                nav_tag_input := SidebarItem{ text: "Tag Input" }
-                                nav_time_picker := SidebarItem{ text: "Time Picker" }
-                                nav_toast := SidebarItem{ text: "Toast" }
-                                nav_toolbar := SidebarItem{ text: "Toolbar" }
-                                nav_tooltip := SidebarItem{ text: "Tooltip" }
-                                nav_tree_view := SidebarItem{ text: "Tree View" }
-                                nav_virtual_list := SidebarItem{ text: "Virtual List" }
+                                nav_alert := SidebarNavItem{ text: "Alert" }
+                                nav_badge := SidebarNavItem{ text: "Badge" }
+                                nav_breadcrumb := SidebarNavItem{ text: "Breadcrumb" }
+                                nav_button := SidebarNavItem{ text: "Button" active: true }
+                                nav_canvas_viewport := SidebarNavItem{ text: "Canvas Viewport" }
+                                nav_checkbox := SidebarNavItem{ text: "Checkbox" }
+                                nav_color_picker := SidebarNavItem{ text: "Color Picker" }
+                                nav_combobox := SidebarNavItem{ text: "Combobox" }
+                                nav_command_palette := SidebarNavItem{ text: "Command Palette" }
+                                nav_context_menu := SidebarNavItem{ text: "Context Menu" }
+                                nav_data_grid := SidebarNavItem{ text: "Data Grid" }
+                                nav_date_picker := SidebarNavItem{ text: "Date Picker" }
+                                nav_dialog := SidebarNavItem{ text: "Dialog" }
+                                nav_divider := SidebarNavItem{ text: "Divider" }
+                                nav_dock_layout := SidebarNavItem{ text: "Dock Layout" }
+                                nav_drawer := SidebarNavItem{ text: "Drawer" }
+                                nav_empty_state := SidebarNavItem{ text: "Empty State" }
+                                nav_field := SidebarNavItem{ text: "Field" }
+                                nav_file_drop := SidebarNavItem{ text: "File Drop" }
+                                nav_form := SidebarNavItem{ text: "Form" }
+                                nav_graph_controls := SidebarNavItem{ text: "Graph Controls" }
+                                nav_icon := SidebarNavItem{ text: "Icon" }
+                                nav_icon_button := SidebarNavItem{ text: "Icon Button" }
+                                nav_inline_rename := SidebarNavItem{ text: "Inline Rename" }
+                                nav_input := SidebarNavItem{ text: "Input" }
+                                nav_inspector_panel := SidebarNavItem{ text: "Inspector Panel" }
+                                nav_markdown_view := SidebarNavItem{ text: "Markdown View" }
+                                nav_mini_map := SidebarNavItem{ text: "Mini Map" }
+                                nav_navigation_stack := SidebarNavItem{ text: "Navigation Stack" }
+                                nav_node_graph := SidebarNavItem{ text: "Node Graph" }
+                                nav_number_input := SidebarNavItem{ text: "Number Input" }
+                                nav_pagination := SidebarNavItem{ text: "Pagination" }
+                                nav_password_input := SidebarNavItem{ text: "Password Input" }
+                                nav_radio_group := SidebarNavItem{ text: "Radio Group" }
+                                nav_search_input := SidebarNavItem{ text: "Search Input" }
+                                nav_shortcut_recorder := SidebarNavItem{ text: "Shortcut Recorder" }
+                                nav_sidebar := SidebarNavItem{ text: "Sidebar" }
+                                nav_skeleton := SidebarNavItem{ text: "Skeleton" }
+                                nav_slider := SidebarNavItem{ text: "Slider" }
+                                nav_split_pane := SidebarNavItem{ text: "Split Pane" }
+                                nav_textarea := SidebarNavItem{ text: "Textarea" }
+                                nav_label := SidebarNavItem{ text: "Label" }
+                                nav_popover := SidebarNavItem{ text: "Popover" }
+                                nav_progress := SidebarNavItem{ text: "Progress" }
+                                nav_property_grid := SidebarNavItem{ text: "Property Grid" }
+                                nav_select := SidebarNavItem{ text: "Select" }
+                                nav_switch := SidebarNavItem{ text: "Switch" }
+                                nav_table := SidebarNavItem{ text: "Table" }
+                                nav_tabs := SidebarNavItem{ text: "Tabs" }
+                                nav_tag_input := SidebarNavItem{ text: "Tag Input" }
+                                nav_time_picker := SidebarNavItem{ text: "Time Picker" }
+                                nav_toast := SidebarNavItem{ text: "Toast" }
+                                nav_toolbar := SidebarNavItem{ text: "Toolbar" }
+                                nav_tooltip := SidebarNavItem{ text: "Tooltip" }
+                                nav_tree_view := SidebarNavItem{ text: "Tree View" }
+                                nav_virtual_list := SidebarNavItem{ text: "Virtual List" }
                             }
                         }
-                        SolidView{ width: 1 height: Fill draw_bg.color: wp.subtle_border }
+                        SolidView{
+                            width: 1 height: Fill
+                            margin: Inset{top: 12 bottom: 20}
+                            draw_bg.color: wp.subtle_border
+                        }
                     }
 
                     // Column 2: Center Main Documentation Scroll (GPU-isolated DrawList batch)
@@ -316,37 +325,41 @@ script_mod! {
                         new_batch: true
                         width: Fill height: Fill flow: Down
                         align: Align{x: 0.5}
-                        padding: Inset{top: 36 bottom: 56 left: 28 right: 28}
+                        padding: Inset{top: 36 bottom: 64 left: 32 right: 32}
 
                         center_column := FlowView{
-                            width: 704 height: Fit flow: Down
+                            width: 672 height: Fit flow: Down
 
-                            // H1 + Copy DSL + Previous / Next Arrows (wraps cleanly on 320px/390px)
+                            // H1 + Copy Page + Previous / Next Icon Buttons (same row, matching ui.shadcn.com)
                             center_title_bar := FlowView{
-                                width: Fill height: Fit flow: Right{ wrap: true } align: Align{y: 0.5}
+                                width: Fill height: Fit flow: Right align: Align{y: 0.5}
                                 spacing: 6
-                                page_h1 := H1{ text: "Button" }
-                                View{ width: Fill height: 1 }
+                                page_h1 := H1{ width: Fill text: "Button" }
                                 copy_page_btn := KitButtonSecondary{
                                     height: 28
+                                    padding: Inset{left: 10 right: 10}
                                     draw_bg.border_radius: 8.0
-                                    text: "Copy DSL"
+                                    icon_walk: Walk{ width: 14 height: 14 }
+                                    draw_icon.svg: mod.kit.icons.copy
+                                    draw_text +: { text_style: mod.kit.medium{ font_size: 9.6 } }
+                                    a11y_name: "Copy Page"
+                                    text: "Copy Page"
                                 }
-                                prev_page_btn := KitButtonSecondary{
+                                prev_page_btn := KitIconButtonSecondary{
                                     width: 28
                                     height: 28
-                                    padding: 0
                                     draw_bg.border_radius: 8.0
+                                    icon_walk: Walk{ width: 15 height: 15 }
                                     a11y_name: "Previous page"
-                                    text: "←"
+                                    draw_icon.svg: mod.kit.icons.chevron_left
                                 }
-                                next_page_btn := KitButtonSecondary{
+                                next_page_btn := KitIconButtonSecondary{
                                     width: 28
                                     height: 28
-                                    padding: 0
                                     draw_bg.border_radius: 8.0
+                                    icon_walk: Walk{ width: 15 height: 15 }
                                     a11y_name: "Next page"
-                                    text: "→"
+                                    draw_icon.svg: mod.kit.icons.chevron_right
                                 }
                             }
 
@@ -354,7 +367,7 @@ script_mod! {
                             page_lead := Lead{
                                 text: "Displays a button or a component that looks like a button."
                             }
-                            View{ height: 18 width: Fill }
+                            View{ height: 20 width: Fill }
 
                             // Underline Spec Tabs (`Makepad Base` · `Rust API` · `Tokens & A11y`)
                             center_subtab_bar := FlowView{
@@ -366,13 +379,12 @@ script_mod! {
                                 View{ width: Fill height: 1 }
                                 live_event_pill := KitLabelCaption{ text: "Interactive · WebGL2" }
                             }
-                            SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
                             View{ height: 22 width: Fill }
 
                             // Optional Rust API / Tokens Inspector Card when subtab != Preview
                             subtab_callout := CodeBox{
                                 visible: false
-                                CodeNums{ text: " 1\n 2\n 3" }
+                                subtab_callout_nums := CodeNums{ text: " 1" }
                                 subtab_callout_text := CodeBody{ text: "" }
                             }
                             subtab_spacer := View{ visible: false height: 18 width: Fill }
@@ -445,9 +457,9 @@ script_mod! {
                             // Shared Component Installation & Usage Section
                             component_footer_docs := FlowView{
                                 width: Fill height: Fit flow: Down
-                                View{ height: 32 width: Fill }
+                                View{ height: 36 width: Fill }
                                 H2{ text: "Installation" }
-                                View{ height: 8 width: Fill }
+                                View{ height: 10 width: Fill }
                                 FlowView{
                                     width: Fill height: 34 flow: Right align: Align{y: 0.5}
                                     spacing: 18
@@ -457,17 +469,18 @@ script_mod! {
                                     copy_install_btn := KitButtonGhost{
                                         height: 26
                                         draw_bg.border_radius: 6.0
+                                        icon_walk: Walk{ width: 13 height: 13 }
+                                        draw_icon.svg: mod.kit.icons.copy
                                         text: "Copy"
                                     }
                                 }
-                                SolidView{ width: Fill height: 1 draw_bg.color: wp.subtle_border }
                                 View{ height: 12 width: Fill }
                                 CodeBox{
                                     inst_code_nums := CodeNums{ text: " 1\n 2" }
                                     inst_code_body := CodeBody{ text: "" }
                                 }
 
-                                View{ height: 28 width: Fill }
+                                View{ height: 32 width: Fill }
                                 FlowView{
                                     width: Fill height: 28 flow: Right align: Align{y: 0.5}
                                     H2{ text: "Usage" }
@@ -475,10 +488,12 @@ script_mod! {
                                     copy_usage_btn := KitButtonGhost{
                                         height: 26
                                         draw_bg.border_radius: 6.0
+                                        icon_walk: Walk{ width: 13 height: 13 }
+                                        draw_icon.svg: mod.kit.icons.copy
                                         text: "Copy"
                                     }
                                 }
-                                View{ height: 10 width: Fill }
+                                View{ height: 12 width: Fill }
                                 CodeBox{
                                     usage_code_nums := CodeNums{ text: " 1" }
                                     usage_code_body := CodeBody{ text: "" }
@@ -1134,10 +1149,20 @@ impl PortalState {
         ui.widget(cx, ids!(live_event_pill))
             .set_visible(cx, show_full_header);
 
-        let pad = if width < 520.0 { 12.0 } else { 28.0 };
-        let side_w = if show_sidebar { 236.0 } else { 0.0 };
+        let copy_label = if width < 480.0 { "Copy" } else { "Copy Page" };
+        ui.widget(cx, ids!(center_title_bar))
+            .button(cx, ids!(copy_page_btn))
+            .set_text(cx, copy_label);
+
+        let pad = if width < 520.0 { 12.0 } else { 32.0 };
+        let side_w = if show_sidebar { 240.0 } else { 0.0 };
         let toc_w = if show_toc { 248.0 } else { 0.0 };
-        let col_w = (width - side_w - toc_w - pad * 2.0).clamp(272.0, 704.0);
+        let max_col_w = if self.active_page().meta().section == TopSection::Blocks {
+            720.0
+        } else {
+            672.0
+        };
+        let col_w = (width - side_w - toc_w - pad * 2.0).clamp(272.0, max_col_w);
         if let Some(mut sc) = ui.widget(cx, ids!(center_scroll)).borrow_mut::<View>() {
             sc.layout.padding.left = pad;
             sc.layout.padding.right = pad;
@@ -1172,12 +1197,37 @@ impl PortalState {
 
         let title_bar = center_col.widget(cx, ids!(center_title_bar));
         title_bar.label(cx, ids!(page_h1)).set_text(cx, meta.title);
+        let copy_label = if self.last_viewport_width > 0.0 && self.last_viewport_width < 480.0 {
+            "Copy"
+        } else {
+            "Copy Page"
+        };
         title_bar
             .button(cx, ids!(copy_page_btn))
-            .set_text(cx, "Copy DSL");
+            .set_text(cx, copy_label);
         center_col
             .label(cx, ids!(page_lead))
             .set_text(cx, meta.lead);
+
+        if self.last_viewport_width > 0.0 {
+            self.apply_responsive_chrome(cx, ui, self.last_viewport_width);
+        } else {
+            let max_col_w = if meta.section == TopSection::Blocks {
+                720.0
+            } else {
+                672.0
+            };
+            if let Some(mut col) = center_col.borrow_mut::<View>() {
+                col.walk.width = Size::Fixed(max_col_w);
+            }
+        }
+
+        #[cfg(feature = "overlays")]
+        if self.lazy_init.overlays {
+            ui.widget(cx, ids!(page_popover))
+                .view(cx, ids!(pop_unmount_wrap))
+                .set_visible(cx, self.pop_trigger_mounted);
+        }
 
         let show_component_docs = meta.section == TopSection::Components;
         let footer_docs = center_col.widget(cx, ids!(component_footer_docs));
@@ -1244,14 +1294,22 @@ impl PortalState {
             .view(cx, ids!(subtab_spacer))
             .set_visible(cx, show_callout);
         if self.subtab_index == 1 {
+            let (nums, body) = with_line_numbers(meta.usage_code);
+            center_col
+                .label(cx, ids!(subtab_callout_nums))
+                .set_text(cx, &nums);
             center_col
                 .label(cx, ids!(subtab_callout_text))
-                .set_text(cx, meta.usage_code);
+                .set_text(cx, &body);
         } else if self.subtab_index == 2 {
-            let spec_text = "// Theme palette : mod.kit.palette (shadcn/ui Base Light & Dark)\n// Focus ring    : 3px outer halo, disabled controls skipped by Tab/Shift+Tab\n// Overlay host  : Mount single `host := KitHost{}` at end of Window.body";
+            let spec_text = "// Theme palette : mod.kit.palette (shadcn/ui Base Light & Dark)\n// Focus ring    : 3px outer halo; disabled stops skipped by Tab\n// Overlay host  : Single `host := KitHost{}` at end of Window.body";
+            let (nums, body) = with_line_numbers(spec_text);
+            center_col
+                .label(cx, ids!(subtab_callout_nums))
+                .set_text(cx, &nums);
             center_col
                 .label(cx, ids!(subtab_callout_text))
-                .set_text(cx, spec_text);
+                .set_text(cx, &body);
         }
 
         // Right-rail `On This Page` links
@@ -1515,7 +1573,7 @@ impl PortalState {
                         false
                     } else {
                         let scroll_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
-                        (se.abs.x < 236.0 && se.abs.y >= 59.0)
+                        (se.abs.x < 240.0 && se.abs.y >= 64.0)
                             || (scroll_area.is_valid(cx)
                                 && scroll_area.clipped_rect(cx).contains(se.abs))
                     }
@@ -1637,10 +1695,11 @@ impl PortalState {
             if !self.handle_search_key_event(cx, ui, ke, blocked)
                 && !blocked
                 && cx.sweep_lock_area().is_none()
-                && cx.key_focus().is_empty()
+                && !Self::any_text_editor_focused(cx)
                 && !ke.modifiers.alt
                 && !ke.modifiers.control
             {
+                let key_focus_empty = cx.key_focus().is_empty();
                 let center = ui.view(cx, ids!(center_scroll));
                 if let Some(ext) = center.scroll_extent() {
                     let max_y = ext.max().y;
@@ -1657,13 +1716,19 @@ impl PortalState {
                             KeyCode::Home if !ke.modifiers.logo => Some(0.0),
                             KeyCode::PageDown if !ke.modifiers.logo => Some(base_y + page_step),
                             KeyCode::PageUp if !ke.modifiers.logo => Some(base_y - page_step),
-                            KeyCode::Space if !ke.modifiers.logo => Some(if ke.modifiers.shift {
-                                base_y - page_step
-                            } else {
-                                base_y + page_step
-                            }),
-                            KeyCode::ArrowDown if !ke.modifiers.logo => Some(base_y + 72.0),
-                            KeyCode::ArrowUp if !ke.modifiers.logo => Some(base_y - 72.0),
+                            KeyCode::Space if key_focus_empty && !ke.modifiers.logo => {
+                                Some(if ke.modifiers.shift {
+                                    base_y - page_step
+                                } else {
+                                    base_y + page_step
+                                })
+                            }
+                            KeyCode::ArrowDown if key_focus_empty && !ke.modifiers.logo => {
+                                Some(base_y + 72.0)
+                            }
+                            KeyCode::ArrowUp if key_focus_empty && !ke.modifiers.logo => {
+                                Some(base_y - 72.0)
+                            }
                             _ => None,
                         };
                         if let Some(raw_target) = target_opt {
@@ -1750,7 +1815,25 @@ impl PortalState {
                 BaseTheme::Light
             };
             set_base_theme(cx, next);
-            cx.request_style_reload();
+            self.record_event(
+                cx,
+                ui,
+                if next == BaseTheme::Dark {
+                    "Theme: Dark"
+                } else {
+                    "Theme: Light"
+                },
+            );
+            cx.request_live_edit();
+            return;
+        }
+        if hdr
+            .web_nav_button(cx, ids!(brand_home_btn))
+            .clicked(actions)
+        {
+            if self.active_page() != PageId::Introduction {
+                self.navigate_to(cx, ui, PageId::Introduction);
+            }
             return;
         }
         if hdr.web_nav_button(cx, ids!(top_nav_docs)).clicked(actions) {
@@ -2418,6 +2501,25 @@ mod tests {
                 state.scroll_goal_y
             );
 
+            // Verify subtab clicks (`Makepad Base`, `Rust API`, `Tokens & A11y`) synchronize line numbers
+            // and never trap `key_focus` away from page/Vimium keyboard scrolling:
+            state.subtab_index = 1;
+            state.sync_page(&mut cx, &ui, false);
+            assert!(ui.view(&cx, ids!(subtab_callout)).visible());
+            let rust_nums = ui.label(&cx, ids!(subtab_callout_nums)).text();
+            let rust_body = ui.label(&cx, ids!(subtab_callout_text)).text();
+            assert_eq!(rust_nums.lines().count(), rust_body.lines().count());
+
+            state.subtab_index = 2;
+            state.sync_page(&mut cx, &ui, false);
+            let spec_nums = ui.label(&cx, ids!(subtab_callout_nums)).text();
+            let spec_body = ui.label(&cx, ids!(subtab_callout_text)).text();
+            assert_eq!(spec_nums.lines().count(), spec_body.lines().count());
+
+            state.subtab_index = 0;
+            state.sync_page(&mut cx, &ui, false);
+            assert!(!ui.view(&cx, ids!(subtab_callout)).visible());
+
             // Verify top-left sidebar filter hides non-matching items & sections and shows empty state on 0 matches:
             state.sidebar_filter_query = "zzzz_nonexistent_xyz".to_owned();
             state.apply_sidebar_filter(&mut cx, &ui);
@@ -2439,6 +2541,146 @@ mod tests {
                 .widget(&cx, ids!(top_header))
                 .widget(&cx, ids!(mobile_search_btn))
                 .visible());
+        });
+    }
+
+    #[test]
+    fn portal_theme_toggle_rebakes_dark_and_light_palettes() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_all);
+            let build_portal = |vm: &mut ScriptVm| {
+                script_eval!(vm, {
+                    use mod.web_root.*
+                    PortalUi{}
+                })
+            };
+            let mut ui = cx.with_vm(|vm| {
+                let val = build_portal(vm);
+                WidgetRef::script_from_value(vm, val)
+            });
+            let mut state = PortalState::default();
+            state.ensure_init(&mut cx, &ui, PageId::Button);
+            cx.widget_tree().set_root_widget(ui.clone());
+
+            // Draw once so `theme_toggle_btn`'s `Area` has real screen bounds, then send real MouseDown + MouseUp!
+            {
+                let pass = DrawPass::new(&mut cx);
+                cx.passes[pass.draw_pass_id()].dpi_factor = Some(2.0);
+                let mut list = DrawList2d::new(&mut cx);
+                let event = DrawEvent::default();
+                let mut draw = CxDraw::new(&mut cx, &event);
+                let mut cx2d = Cx2d::new(&mut draw);
+                cx2d.begin_pass(&pass, Some(2.0));
+                list.begin_always(&mut cx2d);
+                cx2d.begin_root_turtle(dvec2(1380.0, 880.0), Layout::flow_down());
+                let walk = ui.walk(cx2d.cx.cx);
+                let _ = ui.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
+                cx2d.end_pass_sized_turtle();
+                list.end(&mut cx2d);
+                cx2d.end_pass(&pass);
+            }
+            let btn_uid = ui
+                .widget(&cx, ids!(top_header))
+                .widget(&cx, ids!(theme_toggle_btn))
+                .widget_uid();
+            let actions = cx.capture_actions(|cx| {
+                cx.widget_action(btn_uid, widgets::WebNavAction::Clicked);
+            });
+            state.handle_actions(&mut cx, &ui, &actions);
+            assert_eq!(base_theme(&mut cx), BaseTheme::Dark);
+            assert!(cx.pending_live_edit_request);
+
+            // Execute the exact LiveEdit Rebake pass that `app_main!` runs AFTER Frame 1 was drawn:
+            cx.pending_live_edit_request = false;
+            cx.with_vm(|vm| {
+                let val = vm.with_reload(|vm| {
+                    register_all(vm);
+                    makepad_widgets::makepad_platform::script::reload::ScriptVmReload::run_kept_for_reload(vm);
+                    build_portal(vm)
+                });
+                ui.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), val);
+            });
+            state.sync_page(&mut cx, &ui, false);
+
+            let h1_dark = ui
+                .label(&cx, ids!(page_h1))
+                .borrow()
+                .expect("page_h1")
+                .draw_text
+                .color;
+            assert!(
+                h1_dark.x > 0.9,
+                "expected light ink (>0.9) on dark theme after Rebake, got {h1_dark:?}"
+            );
+
+            // Responsive mobile chrome (`390px`) must also survive `Apply::Rebake` + `sync_page`:
+            state.last_viewport_width = 390.0;
+            cx.with_vm(|vm| {
+                let val = vm.with_reload(|vm| {
+                    register_all(vm);
+                    makepad_widgets::makepad_platform::script::reload::ScriptVmReload::run_kept_for_reload(vm);
+                    build_portal(vm)
+                });
+                ui.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), val);
+            });
+            state.sync_page(&mut cx, &ui, false);
+            assert!(!ui.view(&cx, ids!(left_sidebar)).visible());
+            assert!(!ui.view(&cx, ids!(right_toc_rail)).visible());
+            assert_eq!(ui.button(&cx, ids!(copy_page_btn)).text(), "Copy");
+
+            // Also test the exact `App { ui: PortalUi{} }` `script_mod!` wrapper from `makepad-kit-web.rs`!
+            mod test_app_dsl {
+                use super::*;
+                #[derive(Script, ScriptHook)]
+                pub struct TestPortalApp {
+                    #[live]
+                    pub ui: WidgetRef,
+                }
+                script_mod! {
+                    use mod.prelude.widgets.*
+                    use mod.web_root.*
+                    startup() do #(TestPortalApp::script_component(vm)){
+                        ui: PortalUi{}
+                    }
+                }
+            }
+            set_base_theme(&mut cx, BaseTheme::Light);
+            let mut app = cx.with_vm(|vm| {
+                register_all(vm);
+                let v = test_app_dsl::script_mod(vm);
+                test_app_dsl::TestPortalApp::script_from_value(vm, v)
+            });
+            let h1_light = app
+                .ui
+                .label(&cx, ids!(page_h1))
+                .borrow()
+                .expect("app page_h1 light")
+                .draw_text
+                .color;
+            assert!(
+                h1_light.x < 0.2,
+                "expected dark ink on light theme, got {h1_light:?}"
+            );
+
+            set_base_theme(&mut cx, BaseTheme::Dark);
+            cx.with_vm(|vm| {
+                let v = vm.with_reload(|vm| {
+                    register_all(vm);
+                    test_app_dsl::script_mod(vm)
+                });
+                ScriptApply::script_apply(&mut app, vm, &Apply::Rebake, &mut Scope::empty(), v);
+            });
+            let h1_app_dark = app
+                .ui
+                .label(&cx, ids!(page_h1))
+                .borrow()
+                .expect("app page_h1 dark")
+                .draw_text
+                .color;
+            assert!(
+                h1_app_dark.x > 0.9,
+                "expected light ink (>0.9) on TestPortalApp after Rebake, got {h1_app_dark:?}"
+            );
         });
     }
 
