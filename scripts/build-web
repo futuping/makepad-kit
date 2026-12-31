@@ -896,9 +896,21 @@ def main() -> None:
     )
     web_js = replace_exact(
         web_js,
-        "this.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
-        "this.flush_pending_inputs();\nthis.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
-        "web.js rAF input flush",
+        "this.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});\n"
+        "this.in_animation_frame=true;\n"
+        "this.do_wasm_pump();\n"
+        "this.in_animation_frame=false;\n"
+        "this.gpu_timer_end(gpu_query);\n"
+        "this.gpu_watchdog_submit();",
+        "this.flush_pending_inputs(time);\n"
+        "this.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});\n"
+        "this.in_animation_frame=true;\n"
+        "this.do_wasm_pump();\n"
+        "this.in_animation_frame=false;\n"
+        "this.gpu_timer_end(gpu_query);\n"
+        "this.gpu_watchdog_submit();\n"
+        "if(this.wheel_glide)this.FromWasmRequestAnimationFrame();",
+        "web.js rAF input flush and smooth wheel glide continuation",
     )
     web_js = replace_exact(
         web_js,
@@ -921,19 +933,53 @@ def main() -> None:
         "this.to_wasm.ToWasmMouseMove(m);\n"
         "}\n"
         "}\n"
-        "flush_pending_wheel(){\n"
+        "flush_pending_wheel(frame_ms=null){\n"
         "if(this.pending_wheel){\n"
         "const w=this.pending_wheel;\n"
         "this.pending_wheel=null;\n"
         "this.to_wasm.ToWasmScroll(w);\n"
         "}\n"
+        "if(this.wheel_glide){\n"
+        "if(frame_ms===null){\n"
+        "this.wheel_glide=null;\n"
+        "}else{\n"
+        "const g=this.wheel_glide;\n"
+        "const dt=Math.min(48,Math.max(4,frame_ms-(g.last_ms||frame_ms)||8.33));\n"
+        "g.last_ms=frame_ms;\n"
+        "this._scrollingUntil=performance.now()+120;\n"
+        "const alpha=1.0-Math.exp(-dt/24.0);\n"
+        "const sx=Math.abs(g.rem_x)<=0.6?g.rem_x:g.rem_x*alpha;\n"
+        "const sy=Math.abs(g.rem_y)<=0.6?g.rem_y:g.rem_y*alpha;\n"
+        "g.rem_x-=sx;g.rem_y-=sy;\n"
+        "if(sx!==0||sy!==0){\n"
+        "this.to_wasm.ToWasmScroll({x:g.x,y:g.y,modifiers:g.modifiers,is_touch:true,scroll_x:sx,scroll_y:sy,time:frame_ms/1000.0});\n"
         "}\n"
-        "flush_pending_inputs(){\n"
+        "if(Math.abs(g.rem_x)<=0.05&&Math.abs(g.rem_y)<=0.05)this.wheel_glide=null;\n"
+        "}\n"
+        "}\n"
+        "}\n"
+        "flush_pending_inputs(frame_ms=null){\n"
         "this.flush_pending_mouse_move();\n"
-        "this.flush_pending_wheel();\n"
+        "this.flush_pending_wheel(frame_ms);\n"
         "}\n"
         "FromWasmRequestAnimationFrameAt(args){",
         "web.js browser shortcut & coalesced input helpers",
+    )
+    # Disable `gl.fenceSync` IPC frame-holding on shipped WebGL2 builds: Chromium/ANGLE signals
+    # fences 3-5 frames asynchronously across the GPU process boundary, causing `MAX_FRAMES_IN_FLIGHT=3`
+    # to drop >55% of 120Hz `requestAnimationFrame` scroll frames even when GPU render time is <0.3ms.
+    # Browser `requestAnimationFrame` is already hardware back-pressured by the display compositor.
+    web_js = replace_exact(
+        web_js,
+        "gpu_watchdog_hold(){\nconst gl=this.gl;\nif(!gl||this.webgl_context_lost||typeof gl.fenceSync!==\"function\"){\nreturn false;\n}",
+        "gpu_watchdog_hold(){\nif(!this.gl_checks)return false;\nconst gl=this.gl;\nif(!gl||this.webgl_context_lost||typeof gl.fenceSync!==\"function\"){\nreturn false;\n}",
+        "web.js bypass IPC-stalling gpu_watchdog_hold when gl_checks is false",
+    )
+    web_js = replace_exact(
+        web_js,
+        "gpu_watchdog_submit(){\nconst gl=this.gl;\nconst watchdog=this.gpu_watchdog;\nif(!gl||this.webgl_context_lost){\nreturn;\n}",
+        "gpu_watchdog_submit(){\nif(!this.gl_checks)return;\nconst gl=this.gl;\nconst watchdog=this.gpu_watchdog;\nif(!gl||this.webgl_context_lost){\nreturn;\n}",
+        "web.js skip per-frame fenceSync + gl.flush stall when gl_checks is false",
     )
     web_js = replace_exact(
         web_js,
@@ -964,6 +1010,7 @@ def main() -> None:
         "this.resume_audio_from_gesture();\n"
         "e.preventDefault();\n"
         "this.flush_pending_inputs();\n"
+        "this.a11y?.finishCompositionsBeforePointer?.();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)|(1<<e.button);\n"
         "this.focus_keyboard_input();\n"
         "this.to_wasm.ToWasmMouseDown({mouse:mouse_to_wasm_wmouse(e)});\n"
@@ -1000,6 +1047,7 @@ def main() -> None:
     )
     web_js = replace_exact(
         web_js,
+        "else if(e.deltaMode===2)fac=window.offsetHeight\n"
         "this.to_wasm.ToWasmScroll({\n"
         "x:e.pageX,\n"
         "y:e.pageY,\n"
@@ -1012,29 +1060,97 @@ def main() -> None:
         "this.do_wasm_pump();\n"
         "};\n"
         "canvas.addEventListener('wheel',e=>this.handlers.on_mouse_wheel(e))",
-        "const wmod=pack_key_modifier(e),wtouch=!last_was_wheel,sx=e.deltaX*fac,sy=e.deltaY*fac,wt=e.timeStamp/1000.0;\n"
+        "else if(e.deltaMode===2)fac=window.innerHeight||800;\n"
+        "this._scrollingUntil=performance.now()+120;\n"
+        "const wmod=pack_key_modifier(e),sx=e.deltaX*fac,sy=e.deltaY*fac,wt=e.timeStamp/1000.0;\n"
+        "const hasTpRatio=Boolean(e.wheelDeltaY&&e.deltaY&&Math.abs(Math.abs(e.deltaY/e.wheelDeltaY)-(1/3))<0.001);\n"
+        "if(hasTpRatio||(e.deltaMode===0&&Math.abs(sx)<48&&Math.abs(sy)<48&&(!e.wheelDeltaY||Math.abs(e.wheelDeltaY)<120))){\n"
+        "this._lastTrackpadAt=e.timeStamp;\n"
+        "}\n"
+        "const inTp=hasTpRatio||(this._lastTrackpadAt!==undefined&&(e.timeStamp-this._lastTrackpadAt)<180&&e.deltaMode===0);\n"
+        "const stepped=!inTp&&!wmod&&(e.deltaMode===1||e.deltaMode===2||Math.abs(sy)>=48||Math.abs(sx)>=48);\n"
+        "if(stepped){\n"
+        "if(this.wheel_glide){\n"
+        "if(sx!==0&&this.wheel_glide.rem_x*sx<0)this.wheel_glide.rem_x=0;\n"
+        "if(sy!==0&&this.wheel_glide.rem_y*sy<0)this.wheel_glide.rem_y=0;\n"
+        "this.wheel_glide.x=e.clientX;\n"
+        "this.wheel_glide.y=e.clientY;\n"
+        "this.wheel_glide.modifiers=wmod;\n"
+        "this.wheel_glide.rem_x+=sx;\n"
+        "this.wheel_glide.rem_y+=sy;\n"
+        "this.wheel_glide.time=wt;\n"
+        "}else{\n"
+        "this.wheel_glide={x:e.clientX,y:e.clientY,modifiers:wmod,rem_x:sx,rem_y:sy,last_ms:performance.now(),time:wt};\n"
+        "}\n"
+        "}else{\n"
+        "this.wheel_glide=null;\n"
+        "const wtouch=!last_was_wheel||inTp;\n"
         "if(this.pending_wheel&&(this.pending_wheel.modifiers!==wmod||this.pending_wheel.is_touch!==wtouch)){\n"
         "this.flush_pending_inputs();\n"
         "this.do_wasm_pump();\n"
         "}\n"
         "if(this.pending_wheel){\n"
-        "this.pending_wheel.x=e.pageX;\n"
-        "this.pending_wheel.y=e.pageY;\n"
+        "this.pending_wheel.x=e.clientX;\n"
+        "this.pending_wheel.y=e.clientY;\n"
         "this.pending_wheel.scroll_x+=sx;\n"
         "this.pending_wheel.scroll_y+=sy;\n"
         "this.pending_wheel.time=wt;\n"
         "}else{\n"
-        "this.pending_wheel={x:e.pageX,y:e.pageY,modifiers:wmod,is_touch:wtouch,scroll_x:sx,scroll_y:sy,time:wt};\n"
+        "this.pending_wheel={x:e.clientX,y:e.clientY,modifiers:wmod,is_touch:wtouch,scroll_x:sx,scroll_y:sy,time:wt};\n"
+        "}\n"
         "}\n"
         "this.FromWasmRequestAnimationFrame();\n"
         "};\n"
         "canvas.addEventListener('wheel',e=>this.handlers.on_mouse_wheel(e),{passive:false})",
-        "web.js per-rAF wheel coalescing",
+        "web.js per-rAF wheel coalescing & discrete wheel smooth glide",
+    )
+    web_js = replace_exact(
+        web_js,
+        "ta.addEventListener('compositionupdate',e=>{\n"
+        "composition_data=e.data||\"\";\n"
+        "});\n"
+        "ta.addEventListener('compositionend',e=>{\n"
+        "is_composing=false;\n"
+        "if(e.data&&e.data!=='\\n'){\n"
+        "this.to_wasm.ToWasmTextInput({\n"
+        "was_paste:false,\n"
+        "input:e.data,\n"
+        "replace_last:composition_data.length>0,\n"
+        "});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "composition_data=\"\";\n"
+        "ta.value=\"\";\n"
+        "last_len=0;\n"
+        "});",
+        "ta.addEventListener('compositionupdate',e=>{\n"
+        "const next=e.data||\"\";\n"
+        "if(next!==composition_data){\n"
+        "composition_data=next;\n"
+        "this.to_wasm.ToWasmTextInput({was_paste:false,input:composition_data,replace_last:true});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "});\n"
+        "ta.addEventListener('compositionend',e=>{\n"
+        "is_composing=false;\n"
+        "const committed=e.data||\"\";\n"
+        "if(committed&&committed!=='\\n'){\n"
+        "this.to_wasm.ToWasmTextInput({was_paste:false,input:committed,replace_last:false});\n"
+        "this.do_wasm_pump();\n"
+        "}else if(composition_data.length>0){\n"
+        "this.to_wasm.ToWasmTextInput({was_paste:false,input:\"\",replace_last:true});\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "composition_data=\"\";\n"
+        "ta.value=\"\";\n"
+        "last_len=0;\n"
+        "});",
+        "web.js fallback textarea live IME preedit and commit",
     )
     web_js = replace_exact(
         web_js,
         "this.handlers.on_keydown=e=>{",
-        "this.handlers.on_keydown=e=>{\nif(this.is_browser_shortcut(e))return;",
+        "this.handlers.on_keydown=e=>{\nif(this.is_browser_shortcut(e))return;\nthis.flush_pending_inputs();",
         "web.js legacy keydown browser shortcut bypass",
     )
     web_js = replace_exact(
@@ -1081,29 +1197,42 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "[\"text_field\",\"text_area\",\"search_field\",\"password_field\"].includes(this.codec.roleNames[node.role])||this.has(node,\"editable\")",
-        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\",\"spin_button\"].includes(this.codec.roleNames[node.role])||this.has(node,\"editable\")||Boolean(node.text)",
-        "a11y.js spin_button and combobox text input recognition",
+        "[\"text_field\",\"text_area\",\"search_field\",\"password_field\",\"spin_button\"].includes(this.codec.roleNames[node.role])||this.has(node,\"editable\")||this.supports(node,\"set_text_selection\")",
+        "a11y.js spin_button and combobox text input recognition without turning static Labels into inputs",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "this.composing=new Set();\nthis.inputState=new WeakMap();",
+        "this.composing=new Set();\nthis.compState=new WeakMap();\nthis.inputState=new WeakMap();\nthis.deferredPos=new Set();\nthis.deferredPosTimer=0;",
+        "a11y.js composition and deferred position state",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "this.composing.clear();\nthis.focus=0n;",
+        "this.composing.clear();\nthis.deferredPos.clear();\nif(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\nthis.focus=0n;",
+        "a11y.js clear deferred positions on full tree reset",
     )
     a11y_js = replace_exact(
         a11y_js,
         "if(this.enabled&&event.key!==\"Tab\")this.rawKey(event,down);",
-        "if(this.enabled&&event.key!==\"Tab\"&&!this.app.is_browser_shortcut?.(event))this.rawKey(event,down);",
-        "a11y.js canvas browser shortcut bypass",
+        "if(this.enabled&&event.key!==\"Tab\"&&!event.isComposing&&event.keyCode!==229&&!this.composing.size&&!this.app.is_browser_shortcut?.(event))this.rawKey(event,down);",
+        "a11y.js canvas browser shortcut & IME bypass",
     )
     a11y_js = replace_exact(
         a11y_js,
         "window.addEventListener(\"focus\",()=>this.syncFocus());",
         "for(const[type,down]of[[\"keydown\",true],[\"keyup\",false]]){\n"
         "window.addEventListener(type,event=>{\n"
-        "if(this.enabled&&event.key!==\"Tab\"&&!this.app.is_browser_shortcut?.(event)&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
+        "if(this.enabled&&event.key!==\"Tab\"&&!event.isComposing&&event.keyCode!==229&&!this.composing.size&&!this.app.is_browser_shortcut?.(event)&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
         "});\n"
         "}\n"
         "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
         "window.addEventListener(\"resize\",()=>this.syncGeometry());\n"
         "document.addEventListener(\"selectionchange\",()=>{\n"
         "if(!this.enabled||this.syncing)return;\n"
-        "const el=this.elements.get(this.focus);\n"
-        "if(el&&document.activeElement===el&&this.isText(this.nodes.get(this.focus)))this.select(this.focus);\n"
+        "const fid=(this.gestureFocus!==null&&this.gestureFocus!==undefined)?this.gestureFocus:this.focus;\n"
+        "const el=this.elements.get(fid);\n"
+        "if(el&&document.activeElement===el&&this.isText(this.nodes.get(fid)))this.select(fid);\n"
         "});",
         "a11y.js body fallback rawKey and selectionchange caret sync",
     )
@@ -1144,15 +1273,34 @@ def main() -> None:
         "}",
         "el.autocomplete=\"off\";\n"
         "el.spellcheck=false;\n"
-        "Object.assign(el.style,{resize:\"none\",padding:this.multiline(node)?\"9px 11px\":\"0 11px\",lineHeight:\"20px\",font:'400 14px -apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif'});\n"
-        "el.addEventListener(\"input\",()=>this.edit(node.id));\n"
-        "el.addEventListener(\"compositionstart\",()=>this.composing.add(node.id));\n"
-        "el.addEventListener(\"compositionend\",()=>{\n"
-        "this.composing.delete(node.id);\n"
-        "this.edit(node.id);\n"
+        "Object.assign(el.style,{resize:\"none\",padding:this.multiline(node)?\"9px 11px\":\"0 11px\",lineHeight:\"20px\",font:'400 14px Geist,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif'});\n"
+        "el.addEventListener(\"input\",event=>{\n"
+        "if(this.composing.has(node.id)||event.isComposing)this.updateComposition(node.id,el,event.data);\n"
+        "else this.edit(node.id);\n"
         "});\n"
+        "el.addEventListener(\"compositionstart\",()=>this.beginComposition(node.id,el));\n"
+        "el.addEventListener(\"compositionupdate\",event=>this.updateComposition(node.id,el,event.data));\n"
+        "el.addEventListener(\"compositionend\",event=>this.endComposition(node.id,el,event.data));\n"
         "el.addEventListener(\"select\",()=>this.select(node.id));",
-        "a11y.js text input creation",
+        "a11y.js text input creation and live IME composition streaming",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "if(!this.syncing)this.act(node.id,\"focus\");",
+        "if(!this.syncing&&!this.focusingDom)this.act(node.id,\"focus\");",
+        "a11y.js suppress echo focus action during programmatic DOM focus",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "this.composing.delete(id);\n}",
+        "this.composing.delete(id);\nthis.deferredPos.delete(id);\n}",
+        "a11y.js clear deferred position when semantic node is removed",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "const req=++this.request;",
+        "this.app.flush_pending_inputs?.();\nconst req=++this.request;",
+        "a11y.js flush pending pointer/wheel glide before dispatching semantic action",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -1164,7 +1312,7 @@ def main() -> None:
         a11y_js,
         "if(event.key===\"Tab\"||event.isComposing)return;\n"
         "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey;",
-        "if(event.key===\"Tab\"||event.isComposing)return;\n"
+        "if(event.key===\"Tab\"||event.isComposing||event.keyCode===229||this.composing.has(id))return;\n"
         "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey,roleName=node?this.codec.roleNames[node.role]:\"\";\n"
         "let hasMenu=false,hasListbox=false;\n"
         "for(const[,n]of this.nodes){\n"
@@ -1290,14 +1438,15 @@ def main() -> None:
         "if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)hitId=id;\n"
         "}\n"
         "if(hitId!==null){\n"
+        "this.flushDeferredPositions();\n"
         "const el=this.elements.get(hitId);\n"
         "if(el){\n"
+        "if(this.composing.has(hitId)&&document.activeElement===el)this.finishCompositionsBeforePointer();\n"
         "this.gestureFocus=hitId;\n"
         "if(document.activeElement!==el){\n"
-        "const prev=this.syncing;\n"
-        "this.syncing=true;\n"
-        "el.focus({preventScroll:true});\n"
-        "this.syncing=prev;\n"
+        "const prev=this.focusingDom;\n"
+        "this.focusingDom=true;\n"
+        "try{el.focus({preventScroll:true});}finally{this.focusingDom=prev;}\n"
         "}\n"
         "this.app.text_area=el;\n"
         "}\n"
@@ -1319,7 +1468,7 @@ def main() -> None:
         "rawKey(event,down){\n"
         "if(down)event.preventDefault();",
         "rawKey(event,down){\n"
-        "if(this.app.is_browser_shortcut?.(event))return;\n"
+        "if(event.isComposing||event.keyCode===229||this.composing.size||this.app.is_browser_shortcut?.(event))return;\n"
         "this.app.flush_pending_inputs?.();\n"
         "const k=(event.key||\"\").toLowerCase(),cmd=Boolean(event.ctrlKey||event.metaKey);\n"
         "if(down&&![\"Shift\",\"Control\",\"Alt\",\"Meta\",\"CapsLock\"].includes(event.key)&&("
@@ -1327,6 +1476,197 @@ def main() -> None:
         "||(cmd&&[\"k\",\"s\",\"z\",\"y\",\"p\",\"e\"].includes(k))"
         "))event.preventDefault();",
         "a11y.js rawKey selective preventDefault and input flush",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "if(!previous||previous.value!==node.value||previous.text?.content!==node.text?.content\n"
+        "||previous.text?.selection[0]!==node.text?.selection[0]\n"
+        "||previous.text?.selection[1]!==node.text?.selection[1])this.syncText(node,el);",
+        "if(!previous||previous.value!==node.value||previous.text?.content!==node.text?.content\n"
+        "||previous.text?.selection[0]!==node.text?.selection[0]\n"
+        "||previous.text?.selection[1]!==node.text?.selection[1]\n"
+        "||(!this.composing.has(node.id)&&el.value!==(node.text?.content??node.value)))this.syncText(node,el);",
+        "a11y.js resync DOM value after Wasm input filter rejection post-composition",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "this.attributes(node,el,previousNodes.get(node.id));",
+        "const prevNode=previousNodes.get(node.id);\n"
+        "if(!this.sameAttrs(prevNode,node,el))this.attributes(node,el,prevNode);",
+        "a11y.js skip redundant DOM attribute writes on pure bounds/scroll updates",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "for(const id of position)if(this.nodes.has(id))this.position(this.nodes.get(id));",
+        "const scrolling=performance.now()<(this.app._scrollingUntil||0);\n"
+        "if(scrolling&&!update.full){\n"
+        "const hot=new Set();\n"
+        "for(let cur=this.focus;cur!==undefined&&cur!==0n;cur=this.parents.get(cur))hot.add(cur);\n"
+        "for(const id of position){\n"
+        "if(!this.nodes.has(id))continue;\n"
+        "if(hot.has(id))this.position(this.nodes.get(id));\n"
+        "else this.deferredPos.add(id);\n"
+        "}\n"
+        "if(this.deferredPos.size){\n"
+        "if(this.deferredPosTimer)clearTimeout(this.deferredPosTimer);\n"
+        "this.deferredPosTimer=setTimeout(()=>this.flushDeferredPositions(),110);\n"
+        "}\n"
+        "}else{\n"
+        "if(this.deferredPos.size){\n"
+        "for(const id of this.deferredPos)position.add(id);\n"
+        "this.deferredPos.clear();\n"
+        "}\n"
+        "if(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\n"
+        "for(const id of position)if(this.nodes.has(id))this.position(this.nodes.get(id));\n"
+        "}",
+        "a11y.js defer unfocused invisible DOM style mutations during active scroll",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "sameChildren(a,b){\n"
+        "return a&&a.length===b.length&&a.every((id,i)=>id===b[i]);\n"
+        "}",
+        "sameChildren(a,b){\n"
+        "return a&&a.length===b.length&&a.every((id,i)=>id===b[i]);\n"
+        "}\n"
+        "sameAttrs(a,b,el){\n"
+        "if(!a||a.role!==b.role||a.states!==b.states||a.actions!==b.actions||a.toggle!==b.toggle\n"
+        "||a.level!==b.level||a.pos_in_set!==b.pos_in_set||a.set_size!==b.set_size||a.live!==b.live\n"
+        "||a.name!==b.name||a.value!==b.value||a.placeholder!==b.placeholder\n"
+        "||a.description!==b.description||a.role_description!==b.role_description||a.key_shortcut!==b.key_shortcut\n"
+        "||Boolean(a.range)!==Boolean(b.range)||(b.range&&(a.range.now!==b.range.now||a.range.min!==b.range.min||a.range.max!==b.range.max))\n"
+        "||Boolean(a.table)!==Boolean(b.table)||(b.table&&(a.table.rows!==b.table.rows||a.table.cols!==b.table.cols||a.table.row!==b.table.row||a.table.col!==b.table.col||a.table.row_span!==b.table.row_span||a.table.col_span!==b.table.col_span))\n"
+        "||Boolean(a.text)!==Boolean(b.text)||(b.text&&(a.text.content!==b.text.content||a.text.selection[0]!==b.text.selection[0]||a.text.selection[1]!==b.text.selection[1])))return false;\n"
+        "for(let i=0;i<6;i++){\n"
+        "const ra=a.relations[i]||[],rb=b.relations[i]||[];\n"
+        "if(ra.length!==rb.length)return false;\n"
+        "for(let j=0;j<ra.length;j++)if(ra[j]!==rb[j])return false;\n"
+        "}\n"
+        "if(this.isText(b)&&!this.composing.has(b.id)&&el.value!==(b.text?.content??b.value))return false;\n"
+        "return true;\n"
+        "}\n"
+        "flushDeferredPositions(){\n"
+        "if(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\n"
+        "if(!this.deferredPos.size)return;\n"
+        "for(const id of this.deferredPos)if(this.nodes.has(id))this.position(this.nodes.get(id));\n"
+        "this.deferredPos.clear();\n"
+        "}\n"
+        "finishCompositionsBeforePointer(){\n"
+        "if(!this.enabled||!this.composing.size)return;\n"
+        "const ae=document.activeElement;\n"
+        "if(!ae||!this.layer.contains(ae))return;\n"
+        "const rawId=ae.dataset?.a11yId;\n"
+        "if(!rawId)return;\n"
+        "const id=BigInt(rawId);\n"
+        "if(!this.composing.has(id))return;\n"
+        "const prevDom=this.focusingDom,prevFin=this.finishingPointerId;\n"
+        "this.focusingDom=true;\n"
+        "const activeId=(this.gestureFocus!==null&&this.gestureFocus!==undefined)?this.gestureFocus:this.focus;\n"
+        "if(activeId===id)this.finishingPointerId=id;\n"
+        "try{ae.blur();}finally{this.focusingDom=prevDom;this.finishingPointerId=prevFin;}\n"
+        "}\n"
+        "beginComposition(id,el){\n"
+        "const node=this.nodes.get(id);\n"
+        "if(!node||this.has(node,\"read_only\")||this.has(node,\"disabled\"))return;\n"
+        "this.composing.add(id);\n"
+        "const s0=el.selectionStart??el.value.length,s1=el.selectionEnd??s0;\n"
+        "this.compState.set(el,{\n"
+        "prefix:el.value.slice(0,s0),\n"
+        "suffix:el.value.slice(s1),\n"
+        "prefixLen:s0,\n"
+        "suffixLen:Math.max(0,el.value.length-s1),\n"
+        "lastPreedit:\"\",\n"
+        "sentWasmPreedit:false,\n"
+        "});\n"
+        "}\n"
+        "extractCompositionSpan(el,cs,fallbackData){\n"
+        "if(cs&&el.value.length>=cs.prefixLen+cs.suffixLen&&el.value.startsWith(cs.prefix)&&(cs.suffixLen===0||el.value.endsWith(cs.suffix))){\n"
+        "return el.value.slice(cs.prefixLen,el.value.length-cs.suffixLen);\n"
+        "}\n"
+        "return typeof fallbackData===\"string\"?fallbackData:null;\n"
+        "}\n"
+        "updateComposition(id,el,fallbackData){\n"
+        "if(this.syncing)return;\n"
+        "const node=this.nodes.get(id);\n"
+        "if(!node||this.has(node,\"read_only\")||this.has(node,\"disabled\"))return;\n"
+        "if(!this.composing.has(id))this.beginComposition(id,el);\n"
+        "const cs=this.compState.get(el);\n"
+        "if(!cs)return;\n"
+        "const preedit=this.extractCompositionSpan(el,cs,fallbackData);\n"
+        "if(preedit===null||preedit===cs.lastPreedit)return;\n"
+        "const activeId=(this.gestureFocus!==null&&this.gestureFocus!==undefined)?this.gestureFocus:this.focus;\n"
+        "if(activeId!==id||document.activeElement!==el)return;\n"
+        "if(preedit.length===0&&!cs.sentWasmPreedit)return;\n"
+        "cs.lastPreedit=preedit;\n"
+        "cs.sentWasmPreedit=preedit.length>0;\n"
+        "this.app.to_wasm.ToWasmTextInput({was_paste:false,replace_last:true,input:preedit});\n"
+        "this.app.do_wasm_pump();\n"
+        "}\n"
+        "endComposition(id,el,eventData){\n"
+        "this.composing.delete(id);\n"
+        "const cs=this.compState.get(el);\n"
+        "this.compState.delete(el);\n"
+        "if(!this.enabled||!el.isConnected)return;\n"
+        "const node=this.nodes.get(id);\n"
+        "if(!node||this.has(node,\"read_only\")||this.has(node,\"disabled\"))return;\n"
+        "const activeId=(this.gestureFocus!==null&&this.gestureFocus!==undefined)?this.gestureFocus:this.focus;\n"
+        "const wasmFocused=!this.syncing&&cs&&((activeId===id&&document.activeElement===el)||this.finishingPointerId===id);\n"
+        "if(wasmFocused){\n"
+        "const committed=this.extractCompositionSpan(el,cs,eventData)??\"\";\n"
+        "if(committed.length>0){\n"
+        "this.app.to_wasm.ToWasmTextInput({was_paste:false,replace_last:false,input:committed});\n"
+        "const wasmNow=cs.prefix+committed+cs.suffix;\n"
+        "const caret=this.byteOffset(wasmNow,cs.prefixLen+committed.length);\n"
+        "this.inputState.set(el,{value:wasmNow,selection:[caret,caret]});\n"
+        "this.app.do_wasm_pump();\n"
+        "}else if(cs.sentWasmPreedit){\n"
+        "this.app.to_wasm.ToWasmTextInput({was_paste:false,replace_last:true,input:\"\"});\n"
+        "const wasmNow=cs.prefix+cs.suffix;\n"
+        "const caret=this.byteOffset(wasmNow,cs.prefixLen);\n"
+        "this.inputState.set(el,{value:wasmNow,selection:[caret,caret]});\n"
+        "this.app.do_wasm_pump();\n"
+        "}\n"
+        "this.edit(id);\n"
+        "this.select(id);\n"
+        "this.app.FromWasmRequestAnimationFrame();\n"
+        "const settledVal=el.value;\n"
+        "requestAnimationFrame(()=>{\n"
+        "if(!this.enabled||this.composing.has(id))return;\n"
+        "const cur=this.nodes.get(id),curEl=this.elements.get(id);\n"
+        "if(cur&&curEl&&curEl.value===settledVal&&curEl.value!==(cur.text?.content??cur.value))this.syncText(cur,curEl);\n"
+        "});\n"
+        "}else{\n"
+        "if(cs&&cs.sentWasmPreedit){\n"
+        "const wasmHeld=cs.prefix+cs.lastPreedit+cs.suffix;\n"
+        "const caret=this.byteOffset(wasmHeld,cs.prefixLen+cs.lastPreedit.length);\n"
+        "this.inputState.set(el,{value:wasmHeld,selection:[caret,caret]});\n"
+        "}\n"
+        "if(this.syncing){\n"
+        "queueMicrotask(()=>{if(this.enabled&&el.isConnected&&!this.composing.has(id))this.edit(id);});\n"
+        "}else{\n"
+        "this.edit(id);\n"
+        "}\n"
+        "}\n"
+        "}",
+        "a11y.js sameAttrs, deferred positions, and live IME composition engine",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "syncFocus(){\nif(!this.enabled||!document.hasFocus())return;",
+        "syncFocus(){\nif(!this.enabled||!document.hasFocus())return;\nthis.flushDeferredPositions();\nif(this.gestureFocus!==null&&this.gestureFocus!==undefined&&this.elements.get(this.gestureFocus)===document.activeElement)return;",
+        "a11y.js flush deferred positions and protect gestureFocus in syncFocus",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "const syncing=this.syncing;\nthis.syncing=true;\nel.focus({preventScroll:true});\nthis.syncing=syncing;",
+        "const prev=this.focusingDom;\nthis.focusingDom=true;\ntry{el.focus({preventScroll:true});}finally{this.focusingDom=prev;}",
+        "a11y.js use focusingDom around syncFocus DOM focus so blur compositionend still commits cleanly",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "selfCheck(){\nif(!this.enabled)return\"makepad a11y self-check: disabled\";",
+        "selfCheck(){\nif(!this.enabled)return\"makepad a11y self-check: disabled\";\nthis.flushDeferredPositions();",
+        "a11y.js flush deferred positions before selfCheck",
     )
     a11y_js_path.write_text(a11y_js, encoding="utf-8")
 

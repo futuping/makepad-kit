@@ -107,6 +107,21 @@ script_mod! {
         }
         draw_composition_underline +: {
             color: p.foreground
+            pixel: fn() {
+                let dpi = max(self.draw_pass.dpi_factor, 1.0)
+                let world_x = self.rect_pos.x + self.draw_list.view_shift.x
+                let world_y = self.rect_pos.y + self.draw_list.view_shift.y
+                let x0_dpx = floor(world_x * dpi + 0.5)
+                let x1_dpx = max(x0_dpx + 1.0, floor((world_x + self.rect_size.x) * dpi + 0.5) - 1.0)
+                let bot_dpx = floor((world_y + self.rect_size.y) * dpi + 0.5)
+                let h_dpx = max(floor(1.0 * dpi + 0.5), 1.0)
+                let top_dpx = bot_dpx - h_dpx
+                let frag_x_dpx = (world_x + self.pos.x * self.rect_size.x) * dpi
+                let frag_y_dpx = (world_y + self.pos.y * self.rect_size.y) * dpi
+                let cov_x = clamp(min(frag_x_dpx - x0_dpx + 0.5, x1_dpx - frag_x_dpx + 0.5), 0.0, 1.0)
+                let cov_y = clamp(min(frag_y_dpx - top_dpx + 0.5, bot_dpx - frag_y_dpx + 0.5), 0.0, 1.0)
+                return Pal.premul(vec4(self.color.rgb, self.color.a * cov_x * cov_y))
+            }
         }
     }
 

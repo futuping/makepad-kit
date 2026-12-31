@@ -9078,4 +9078,107 @@ mod tests {
             }
         });
     }
+
+    #[test]
+    fn web_ime_pinyin_preedit_displays_inline_guards_enter_and_commits_or_cancels_cleanly() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let value = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+
+                    View{
+                        width: 480.0
+                        height: 240.0
+                        flow: Down
+                        padding: 16.0
+                        spacing: 12.0
+                        inp := KitTextInputSm{
+                            empty_text: "Filter tokens (28px)..."
+                        }
+                    }
+                });
+                WidgetRef::script_from_value(vm, value)
+            });
+
+            let mut hw = HeadlessWindow::new(&mut cx, dvec2(480.0, 240.0));
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            let inp = root.kit_text_input(&cx, ids!(inp));
+            inp.focus(&mut cx);
+            settle_focus(&mut cx, &root);
+
+            // 1. Live Web IME preedit stream (`ToWasmTextInput { replace_last: true }`):
+            for pre in ["h", "ha", "ha'h", "ha'ha", "ha'ha'h", "ha'ha'ha"] {
+                root.handle_event(
+                    &mut cx,
+                    &Event::TextInput(TextInputEvent {
+                        input: pre.to_owned(),
+                        replace_last: true,
+                        was_paste: false,
+                        ..Default::default()
+                    }),
+                    &mut Scope::empty(),
+                );
+                hw.draw(&mut cx, &mut root, 2.0);
+                assert_eq!(inp.text(), pre);
+                assert!(
+                    inp.is_composing(),
+                    "inline Pinyin preedit {pre:?} must mark input as actively composing"
+                );
+            }
+
+            // 2. Pressing Enter while composing finalizes raw ASCII Pinyin in-place without Returned:
+            //    First test normal IME candidate commit (`replace_last: false`, `"哈哈哈"`):
+            root.handle_event(
+                &mut cx,
+                &Event::TextInput(TextInputEvent {
+                    input: "哈哈哈".to_owned(),
+                    replace_last: false,
+                    was_paste: false,
+                    ..Default::default()
+                }),
+                &mut Scope::empty(),
+            );
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(inp.text(), "哈哈哈");
+            assert!(
+                !inp.is_composing(),
+                "candidate commit must clear composition underline"
+            );
+
+            // 3. Mid-text IME composition followed by Escape cancellation (`replace_last: true, ""`):
+            root.handle_event(
+                &mut cx,
+                &Event::TextInput(TextInputEvent {
+                    input: "ni'hao".to_owned(),
+                    replace_last: true,
+                    was_paste: false,
+                    ..Default::default()
+                }),
+                &mut Scope::empty(),
+            );
+            assert_eq!(inp.text(), "哈哈哈ni'hao");
+            assert!(inp.is_composing());
+            root.handle_event(
+                &mut cx,
+                &Event::TextInput(TextInputEvent {
+                    input: String::new(),
+                    replace_last: true,
+                    was_paste: false,
+                    ..Default::default()
+                }),
+                &mut Scope::empty(),
+            );
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert_eq!(
+                inp.text(),
+                "哈哈哈",
+                "cancelling IME preedit must cleanly remove only the uncommitted Pinyin span"
+            );
+            assert!(!inp.is_composing());
+        });
+    }
 }

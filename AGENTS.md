@@ -87,14 +87,18 @@
 2. **原生与画布选区精准度及边界**
    - `KitTextInputInner` 固定 `selection_pad: 0.0`、`draw_selection.border_radius: 0.0`，并在范围多选（`anchor != cursor`）或 `is_read_only` 时通过 `show_caret = 0.0` 隐藏光标，折叠态绘制设备像素对齐的 `1px` 光标；`KitTextInputSm` 直接设 `font_size: #(SM.font_px * 0.75)` + `font_scale: 1.0`。
    - 预折叠非 `Shift` 的 `MouseDown` 消除上游 `touching_selection` 旧锚点残留（同时避免 `Shift+Click` 选区内收缩在 `MouseUp` 时被 `preserved_selection_cursor` 清空）；单击按字形中点舍入，双击按字符盒 `[x0, x1)` 包含判定并用 `word_bounds_for_char_start` 兼容单字汉字与词首边界，保持左右双向按词拖选锚点对称；密码框通过 `SET_TEXT_SELECTION` 按字素簇单次原子映射，双击全选遮罩防止泄露口令内部空格分词；超长单行越界拖拽由 `NextFrame` 驱动双向平滑滚动；`set_text_reset` 与失捕时立即清理拖拽状态并对 `word_drag_origin` 做长度夹紧。
-3. **IME 回车保护、无损回写与 Web 异步字体缓存刷新**
+3. **IME 内联拼音预编辑、回车保护、无损回写与 Web 异步字体缓存刷新**
+   - 上游 `a11y.js` 的透明 `<input>` 层为 `opacity: 0` 且在 `composing` 期间早退不向 Wasm 发送预编辑文本，导致浏览器虽弹出系统候选框但输入框内看不见拼音（如 `ha'ha'ha`）与下划线；必须在 `a11y.js` 监听 `compositionstart`/`compositionupdate`/`compositionend`，将预编辑片段通过 `ToWasmTextInput({ was_paste: false, replace_last: true, input: preedit })` 实时流式送入 Wasm（配合 `KitTextInputInner`/`KitTextAreaInner` 设备像素对齐 `1px` `draw_composition_underline`），并在跨控件点击前（`finishCompositionsBeforePointer`）有序结算进行中的组词。
    - `is_composing()`（或同 `redraw_id` 刚提交合成帧）拦截 `ReturnKey`/`NumpadEnter` 原地落词；`sync_external_text` 计算最小 UTF-8 字符差量经 `capture_actions` + `replace_range` 无回声更新以保留选区和撤销栈；`draw_walk` 监听 `(font_family_generation, script_resource_generation)` 变化刷新 `laidout_text`，杜绝 Web 异步 `.ttf` 加载完成前首帧缓存导致初始文本空白。
 
-### 3.5 WebAssembly 构建与静态托管陷阱 (`scripts/build-web`)
+### 3.5 WebAssembly 构建、120fps 轻量滚动与静态托管陷阱 (`scripts/build-web`)
 
-1. **Wasm 平台缺失文件系统/系统时钟与 `32 KiB` 栈误判**
+1. **Web 端 120Hz 滚动掉帧沉重（`gpu_watchdog_hold` `gl.fenceSync` 阻塞 + `a11y.js` 冗余 DOM 写入）**
+   - **根因**：① 上游 `web.js` 每帧调用 `gl.fenceSync` + `gl.flush()` 限制 `MAX_FRAMES_IN_FLIGHT = 3`，在 Chromium/ANGLE 跨进程 GPU 管线下同步围栏延迟 3～5 帧才返回，导致 55%～80% 的 `requestAnimationFrame` 滚动帧被 `gpu_watchdog_hold()` 丢弃（`held_frames > 180`）；② 上游 `a11y.js` `isText` 误用 `Boolean(node.text)` 把静态 `Label` 全建为 `<input>`，且每帧对全树无变化属性和不可见未聚焦节点写入 `style.left/top`；③ 物理鼠标刻度滚轮直接跳变 `100~120px` 缺乏缓动（且 `deltaMode === 2` 误读 `window.offsetHeight` 为 `undefined`）。
+   - **标准解法**：非 `gl_checks` 生产构建直接旁路 `gpu_watchdog_hold`/`gpu_watchdog_submit`（依赖浏览器合成器原生 `rAF` 背压实现 `held_frames === 0`）；`isText` 改用 `this.supports(node, "set_text_selection")`；增加 `sameAttrs` 跳过未变属性并在滚动窗口期通过 `deferredPos` 延后未聚焦隐藏 DOM 坐标更新；触控板保持每帧 `rAF` 1:1 零延迟合并，物理刻度滚轮采用帧率无关指数缓动 `wheel_glide`（`1 - exp(-dt / 24ms)`，按键/按下/反向时立即刹停）。
+2. **Wasm 平台缺失文件系统/系统时钟与 `32 KiB` 栈误判**
    - `scripts/build-web` 中的 `stub_desktop_only_wasm_hooks` 在 `wasm-opt` 前精确替换 5 处符号：将 `LiveAnnotate::ensure_app_watcher` 与 `<ScreenCap as Widget>::handle_event` 置为空操作（规避 `std::env::temp_dir()` panic），将 `SystemTime::now` / `Instant::now` / `inspect_registry::now_ms` 置零（注意 `-Zlocation-detail=none` 下 LLVM ICF 会合并 `SystemTime::now` 与 `Instant::now`，匹配规则须保持 `optional=True`），并将 `makepad_stack_budget::remaining_stack_bytes` 适配至 `--stack-first` 的 `1 MiB` 影子栈 `[1, 1048576]`。
-2. **Binaryen 实验特性不兼容与构建机路径脱敏**
+3. **Binaryen 实验特性不兼容与构建机路径脱敏**
    - 严禁使用 `cargo-makepad --wasm-opt`（Binaryen 133+ 的 `--all-features` 会输出 `0x7f` 紧凑导入段导致浏览器报 `Invalid import kind 127`）；统一由 `scripts/build-web` 显式启用标准 Wasm 特性执行 `wasm-opt -Oz`。
    - **严禁**通过 `CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix` 重映射路径（会破坏 `cargo-makepad` 按源码路径查找磁盘 `.ttf` 字体资产）；改在 Wasm Data 段将 `$HOME/` 等长替换为 `~////...` 并做构建后零 `$HOME` 字节断言；同时屏蔽静态站点不支持的 `/api/crash` 与 `/$report_error` 请求。
    - 多二进制复用同一源文件（如 `makepad-kit-settings`）时，直接在 `Cargo.toml` 的 `[[bin]] path = ...` 指向目标文件，不要用 `include!(...)` 包装带 `//!` 顶部文档注释的源码（会报 `E0753`）。
