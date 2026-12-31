@@ -12,10 +12,15 @@
 use crate::{
     components::{
         code_block::DrawKitEuclideanBox,
-        host::resolved_area_rect,
+        host::{place_anchored_overlay, resolved_area_rect},
         text_input::{DrawKitInputChrome, KitTextInputWidgetExt},
     },
-    makepad_widgets::{makepad_draw::DrawSvg, makepad_platform::a11y as platform_a11y, *},
+    makepad_widgets::{
+        makepad_draw::{DrawQuad, DrawSvg},
+        makepad_platform::a11y as platform_a11y,
+        overlay_place::{PlaceAlign, Placement, Side},
+        *,
+    },
     navigation,
 };
 pub use makepad_kit_model::{
@@ -23,6 +28,40 @@ pub use makepad_kit_model::{
     QuestionnaireKind, QuestionnaireState, QuestionnaireStepSpec, ToggleGroupItemSpec,
     ToggleGroupMode, ToggleGroupState,
 };
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawKitOtpSlot {
+    #[deref]
+    pub draw_super: DrawQuad,
+    #[live]
+    pub fill_color: Vec4,
+    #[live]
+    pub stroke_color: Vec4,
+    #[live]
+    pub active_stroke: Vec4,
+    #[live]
+    pub halo_color: Vec4,
+    #[live(8.0)]
+    pub radius_left: f32,
+    #[live(8.0)]
+    pub radius_right: f32,
+    #[live(0.0)]
+    pub active: f32,
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawKitNativeSelectPopup {
+    #[deref]
+    pub draw_super: DrawQuad,
+    #[live]
+    pub bg_color: Vec4,
+    #[live]
+    pub border_color: Vec4,
+    #[live]
+    pub shadow_color: Vec4,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum KitCollapsibleAction {
@@ -325,14 +364,15 @@ script_mod! {
         enabled: true
         invalid: false
         draw_chrome +: {
+            border_radius: 8.0
             fill_color: uniform(p.input_bg)
-            disabled_fill: uniform(p.input_disabled_bg)
+            fill_disabled: uniform(p.input_disabled_bg)
             stroke_color: uniform(p.input_stroke)
-            focus_stroke: uniform(p.ring)
+            stroke_focus: uniform(p.ring)
             halo_color: uniform(p.halo)
             invalid_stroke: uniform(p.invalid_stroke)
+            invalid_focus: uniform(p.destructive_ink)
             invalid_halo: uniform(p.destructive_ring)
-            radius: uniform(8.0)
         }
         ig_prefix := Label{
             visible: false
@@ -346,11 +386,18 @@ script_mod! {
         ig_input := mod.kit.KitTextInput{
             width: Fill
             height: 34.0
+            inner +: {
+                padding: Inset{ left: 4.0, right: 4.0, top: 0.0, bottom: 0.0 }
+            }
             draw_chrome +: {
                 fill_color: uniform(#0000)
+                fill_disabled: uniform(#0000)
                 stroke_color: uniform(#0000)
-                focus_stroke: uniform(#0000)
+                stroke_focus: uniform(#0000)
                 halo_color: uniform(#0000)
+                invalid_stroke: uniform(#0000)
+                invalid_focus: uniform(#0000)
+                invalid_halo: uniform(#0000)
             }
         }
         ig_suffix := Label{
@@ -374,10 +421,48 @@ script_mod! {
     // ========================================================================
     // 6. InputOTP (`KitInputOtp`)
     // ========================================================================
+    mod.kit.DrawKitOtpSlotBase = #(DrawKitOtpSlot::script_component(vm))
+    set_type_default() do #(DrawKitOtpSlot::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        vertex: fn() {
+            self.vertex_pos = self.clip_and_transform_vertex(
+                self.rect_pos - vec2(3.0, 3.0),
+                self.rect_size + vec2(6.0, 6.0)
+            )
+        }
+        pixel: fn() {
+            let q = self.pos * (self.rect_size + vec2(6.0, 6.0)) - vec2(3.0, 3.0)
+            let dpi = max(self.draw_pass.dpi_factor, 1.0)
+            let origin = self.rect_pos + self.draw_list.view_shift
+            let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+            let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+            let half = max((hi - lo) * 0.5, vec2(1.0, 1.0))
+            let center = (lo + hi) * 0.5
+            let rel = q - center
+            let max_r = min(half.x, half.y)
+            let r = clamp(
+                if rel.x < 0.0 { self.radius_left } else { self.radius_right },
+                0.0,
+                max_r
+            )
+            let d = abs(rel) - half + vec2(r, r)
+            let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
+
+            let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
+            let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
+            let halo = (clamp(0.5 - (dist - 3.0) * dpi, 0.0, 1.0) - outside) * self.active
+            let border_c = mix(self.stroke_color, self.active_stroke, self.active)
+
+            return Pal.premul(self.fill_color) * inside
+                + Pal.premul(border_c) * max(0.0, outside - inside)
+                + Pal.premul(self.halo_color) * max(0.0, halo)
+        }
+    }
+
     mod.kit.KitInputOtpBase = #(KitInputOtp::register_widget(vm))
     mod.kit.KitInputOtp = set_type_default() do mod.kit.KitInputOtpBase{
         width: Fit
-        height: 40.0
+        height: 36.0
         clip_x: false
         clip_y: false
         slot_count: 6
@@ -392,28 +477,64 @@ script_mod! {
         fg_color: p.foreground
         muted_color: p.muted
         draw_slot +: {
-            color: p.input_bg
-            border_color: p.input_stroke
-            border_size: 1.0
-            border_radius: 8.0
-            top_stage_mode: 0.0
+            fill_color: p.input_bg
+            stroke_color: p.input_stroke
+            active_stroke: p.ring
+            halo_color: p.halo
+            radius_left: 8.0
+            radius_right: 8.0
+            active: 0.0
         }
-        draw_halo +: {
-            color: #0000
-            border_color: p.halo
-            border_size: 3.0
-            border_radius: 11.0
-            top_stage_mode: 0.0
+        draw_sep +: {
+            color: p.foreground
+        }
+        draw_caret +: {
+            color: p.foreground
         }
         draw_text +: {
             color: p.foreground
-            text_style: mod.kit.semibold{ font_size: 11.5, line_spacing: 1.0 }
+            text_style: mod.kit.medium{ font_size: 10.5, line_spacing: 1.0 }
         }
     }
 
     // ========================================================================
-    // 7. NativeSelect (`KitNativeSelect`)
+    // 7. NativeSelect (`KitNativeSelect`, `KitNativeSelectSm`)
     // ========================================================================
+    mod.kit.DrawKitNativeSelectPopupBase = #(DrawKitNativeSelectPopup::script_component(vm))
+    set_type_default() do #(DrawKitNativeSelectPopup::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        vertex: fn() {
+            self.vertex_pos = self.clip_and_transform_vertex(
+                self.rect_pos - vec2(12.0, 10.0),
+                self.rect_size + vec2(24.0, 24.0)
+            )
+        }
+        pixel: fn() {
+            let q = self.pos * (self.rect_size + vec2(24.0, 24.0)) - vec2(12.0, 10.0)
+            let dpi = max(self.draw_pass.dpi_factor, 1.0)
+            let origin = self.rect_pos + self.draw_list.view_shift
+            let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+            let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+            let half = max((hi - lo) * 0.5, vec2(1.0, 1.0))
+            let center = (lo + hi) * 0.5
+            let r = min(10.0, min(half.x, half.y))
+
+            let sh_d = abs(q - (center + vec2(0.0, 3.0))) - half + vec2(r, r)
+            let sh_dist = length(max(sh_d, vec2(0.0))) + min(max(sh_d.x, sh_d.y), 0.0) - r
+            let sh_alpha = (1.0 - smoothstep(-1.0, 10.0, sh_dist)) * self.shadow_color.a
+
+            let d = abs(q - center) - half + vec2(r, r)
+            let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
+            let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
+            let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
+
+            let shadow = vec4(self.shadow_color.rgb * sh_alpha, sh_alpha) * (1.0 - outside)
+            let card = Pal.premul(self.bg_color) * inside
+                + Pal.premul(self.border_color) * max(0.0, outside - inside)
+            return shadow + card
+        }
+    }
+
     mod.kit.KitNativeSelectBase = #(KitNativeSelect::register_widget(vm))
     mod.kit.KitNativeSelect = set_type_default() do mod.kit.KitNativeSelectBase{
         width: 240.0
@@ -424,23 +545,58 @@ script_mod! {
         invalid: false
         fg_color: p.foreground
         muted_color: p.muted
+        row_hover_bg: p.ghost_hover
         draw_chrome +: {
+            border_radius: 8.0
             fill_color: uniform(p.input_bg)
-            disabled_fill: uniform(p.input_disabled_bg)
+            fill_disabled: uniform(p.input_disabled_bg)
             stroke_color: uniform(p.input_stroke)
-            focus_stroke: uniform(p.ring)
+            stroke_focus: uniform(p.ring)
             halo_color: uniform(p.halo)
             invalid_stroke: uniform(p.invalid_stroke)
+            invalid_focus: uniform(p.destructive_ink)
             invalid_halo: uniform(p.destructive_ring)
-            radius: uniform(8.0)
+        }
+        draw_backdrop +: {
+            pixel: fn() { return vec4(0.0, 0.0, 0.0, 0.0) }
+        }
+        draw_popup +: {
+            bg_color: p.card
+            border_color: p.border
+            shadow_color: vec4(0.0, 0.0, 0.0, 0.11)
+        }
+        draw_row +: {
+            color: #0000
+            border_color: #0000
+            border_size: 0.0
+            border_radius: 6.0
+            top_stage_mode: 0.0
         }
         draw_chevron +: {
             svg: mod.kit.icons.chevron_down
             color: p.muted
         }
+        draw_check +: {
+            svg: mod.kit.icons.check
+            color: p.foreground
+        }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.regular{ font_size: 10.5, line_spacing: 1.0 }
+        }
+        draw_group_text +: {
+            color: p.muted
+            text_style: mod.kit.medium{ font_size: 9.0, line_spacing: 1.0 }
+        }
+    }
+
+    mod.kit.KitNativeSelectSm = mod.kit.KitNativeSelect{
+        height: 32.0
+        draw_chrome +: {
+            border_radius: 7.0
+        }
+        draw_text +: {
+            text_style: mod.kit.regular{ font_size: 9.75, line_spacing: 1.0 }
         }
     }
 
@@ -1069,7 +1225,7 @@ impl Widget for KitAccordion {
                 Walk::fixed(avail_w, 42.0),
                 Layout {
                     flow: Flow::right(),
-                    align: Align { x: 0.0, y: 0.5 },
+                    align: Align::default(),
                     padding: Inset {
                         left: 6.0,
                         right: 6.0,
@@ -2110,9 +2266,11 @@ pub struct KitInputOtp {
     #[live]
     muted_color: Vec4,
     #[live]
-    draw_slot: DrawKitEuclideanBox,
+    draw_slot: DrawKitOtpSlot,
     #[live]
-    draw_halo: DrawKitEuclideanBox,
+    draw_sep: DrawColor,
+    #[live]
+    draw_caret: DrawColor,
     #[live]
     draw_text: DrawText,
 
@@ -2121,6 +2279,8 @@ pub struct KitInputOtp {
     area: Area,
     #[rust]
     seeded: bool,
+    #[rust]
+    user_interacted: bool,
     #[rust]
     runtime_visible: bool,
     #[rust]
@@ -2149,20 +2309,20 @@ impl ScriptHook for KitInputOtp {
         } else {
             OtpPattern::DigitsOnly
         };
-        if !self.seeded && !apply.is_reload() {
-            self.seeded = true;
-            self.runtime_visible = self.visible;
-            self.runtime_enabled = self.enabled;
-            self.state = OtpState::new(self.slot_count.max(2), pat);
-            if !self.value.is_empty() {
-                self.state.set_value(&self.value);
-            }
-        } else if apply.is_reload() {
+        let target_len = self.slot_count.clamp(2, 12);
+        if apply.is_reload() {
             self.visible = self.runtime_visible;
             self.enabled = self.runtime_enabled;
         } else {
+            self.seeded = true;
             self.runtime_visible = self.visible;
             self.runtime_enabled = self.enabled;
+            if self.state.len != target_len || self.state.pattern != pat || !self.user_interacted {
+                self.state = OtpState::new(target_len, pat);
+                if !self.value.is_empty() {
+                    self.state.set_value(&self.value);
+                }
+            }
         }
     }
 }
@@ -2170,12 +2330,49 @@ impl ScriptHook for KitInputOtp {
 impl KitInputOtp {
     /// Zero-echo programmatic value setter.
     pub fn set_value(&mut self, cx: &mut Cx, value: &str) {
+        self.user_interacted = true;
         self.state.set_value(value);
         self.area.redraw(cx);
     }
 
     pub fn value(&self) -> String {
         self.state.value()
+    }
+
+    fn slot_geometry(index: usize, total: usize) -> (f64, f32, f32) {
+        const SLOT_W: f64 = 36.0;
+        const STEP_X: f64 = 35.0; // `-1px` shared inner border (`-ml-px`)
+        const SEP_W: f64 = 24.0;
+        if total >= 4 {
+            let mid = total / 2;
+            let (g_start, g_end, base_x) = if index < mid {
+                (0, mid, 0.0)
+            } else {
+                (mid, total, ((mid - 1) as f64) * STEP_X + SLOT_W + SEP_W)
+            };
+            let in_grp = index - g_start;
+            let grp_len = g_end - g_start;
+            let rl = if in_grp == 0 { 8.0 } else { 0.0 };
+            let rr = if in_grp + 1 == grp_len { 8.0 } else { 0.0 };
+            (base_x + (in_grp as f64) * STEP_X, rl, rr)
+        } else {
+            let rl = if index == 0 { 8.0 } else { 0.0 };
+            let rr = if index + 1 == total { 8.0 } else { 0.0 };
+            ((index as f64) * STEP_X, rl, rr)
+        }
+    }
+
+    fn total_width(total: usize) -> f64 {
+        const SLOT_W: f64 = 36.0;
+        const STEP_X: f64 = 35.0;
+        const SEP_W: f64 = 24.0;
+        if total >= 4 {
+            let mid = total / 2;
+            let rem = total - mid;
+            ((mid - 1) as f64) * STEP_X + SLOT_W + SEP_W + ((rem - 1) as f64) * STEP_X + SLOT_W
+        } else {
+            ((total.saturating_sub(1)) as f64) * STEP_X + SLOT_W
+        }
     }
 }
 
@@ -2189,11 +2386,21 @@ impl Widget for KitInputOtp {
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states.set(a11y_tree::States::HIDDEN, !self.visible);
         if self.enabled {
-            node.actions = a11y_tree::Actions::FOCUS | a11y_tree::Actions::SET_VALUE;
+            node.actions = a11y_tree::Actions::FOCUS
+                | a11y_tree::Actions::SET_VALUE
+                | a11y_tree::Actions::REPLACE_TEXT
+                | a11y_tree::Actions::SET_TEXT_SELECTION;
         }
         platform_a11y::set_string(&mut node.name, "One-time verification code");
         let val = self.state.value();
         platform_a11y::set_string(&mut node.value, &val);
+        let caret = self.state.active_slot.min(val.len()) as u32;
+        let mut txt = a11y_tree::TextInfo {
+            selection: (caret, caret),
+            ..Default::default()
+        };
+        platform_a11y::set_string(&mut txt.content, &val);
+        node.text = Some(txt);
     }
 
     fn handle_action(
@@ -2205,17 +2412,54 @@ impl Widget for KitInputOtp {
         if !self.enabled {
             return a11y_tree::ActionResult::Disabled;
         }
-        if request.action == a11y_tree::Actions::SET_VALUE {
-            if let a11y_tree::ActionArg::Text(s) = &request.arg {
-                self.state.set_value(s);
-                let v = self.state.value();
-                cx.widget_action(self.uid, KitInputOtpAction::Changed(v.clone()));
-                if self.state.is_complete() {
-                    cx.widget_action(self.uid, KitInputOtpAction::Completed(v));
-                }
+        match request.action {
+            a11y_tree::Actions::FOCUS => {
+                cx.set_key_focus(self.area);
                 self.area.redraw(cx);
                 return a11y_tree::ActionResult::Handled;
             }
+            a11y_tree::Actions::SET_TEXT_SELECTION => {
+                if let a11y_tree::ActionArg::Range(start, _) = &request.arg {
+                    self.user_interacted = true;
+                    self.state.set_active_slot(*start as usize);
+                    self.area.redraw(cx);
+                    return a11y_tree::ActionResult::Handled;
+                }
+            }
+            a11y_tree::Actions::REPLACE_TEXT => {
+                if let a11y_tree::ActionArg::Replace(start, end, text) = &request.arg {
+                    self.user_interacted = true;
+                    let (changed, completed) =
+                        self.state
+                            .replace_range(*start as usize, *end as usize, text);
+                    if changed {
+                        let v = self.state.value();
+                        cx.widget_action(self.uid, KitInputOtpAction::Changed(v.clone()));
+                        if completed {
+                            cx.widget_action(self.uid, KitInputOtpAction::Completed(v));
+                        }
+                    }
+                    self.area.redraw(cx);
+                    return a11y_tree::ActionResult::Handled;
+                }
+            }
+            a11y_tree::Actions::SET_VALUE => {
+                if let a11y_tree::ActionArg::Text(s) = &request.arg {
+                    self.user_interacted = true;
+                    let prev = self.state.value();
+                    self.state.set_value(s);
+                    let v = self.state.value();
+                    if v != prev {
+                        cx.widget_action(self.uid, KitInputOtpAction::Changed(v.clone()));
+                        if self.state.is_complete() {
+                            cx.widget_action(self.uid, KitInputOtpAction::Completed(v));
+                        }
+                    }
+                    self.area.redraw(cx);
+                    return a11y_tree::ActionResult::Handled;
+                }
+            }
+            _ => {}
         }
         a11y_tree::ActionResult::Unhandled
     }
@@ -2243,22 +2487,20 @@ impl Widget for KitInputOtp {
         match event.hits(cx, self.area) {
             Hit::FingerHoverIn(_) => cx.set_cursor(MouseCursor::Text),
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                self.user_interacted = true;
                 cx.set_key_focus(self.area);
                 let shift = resolved_area_rect(cx, self.area)
                     .map_or(DVec2::default(), |r| r.pos - self.drawn_at);
                 let pt = fe.abs - shift;
                 if let Some(idx) = self.slot_rects.iter().position(|r| r.contains(pt)) {
-                    let first_empty = self
-                        .state
-                        .slots()
-                        .iter()
-                        .position(Option::is_none)
-                        .unwrap_or(self.state.len - 1);
-                    self.state.active_slot = idx.min(first_empty);
+                    self.state.set_active_slot(idx);
+                } else {
+                    self.state.set_active_slot(self.state.len);
                 }
                 self.area.redraw(cx);
             }
             Hit::TextInput(te) => {
+                self.user_interacted = true;
                 let (changed, completed) = self.state.insert_text(&te.input, te.replace_last);
                 if changed {
                     let v = self.state.value();
@@ -2271,16 +2513,19 @@ impl Widget for KitInputOtp {
             }
             Hit::KeyDown(ke) => match ke.key_code {
                 KeyCode::Backspace => {
+                    self.user_interacted = true;
                     if self.state.backspace(false) {
                         cx.widget_action(self.uid, KitInputOtpAction::Changed(self.state.value()));
                         self.area.redraw(cx);
                     }
                 }
                 KeyCode::ArrowLeft => {
+                    self.user_interacted = true;
                     self.state.move_left();
                     self.area.redraw(cx);
                 }
                 KeyCode::ArrowRight => {
+                    self.user_interacted = true;
                     self.state.move_right();
                     self.area.redraw(cx);
                 }
@@ -2290,80 +2535,133 @@ impl Widget for KitInputOtp {
         }
     }
 
-    fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
+    fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, mut walk: Walk) -> DrawStep {
         if !self.visible {
             return DrawStep::done();
         }
         self.slot_rects.clear();
+        let total = self.state.len.max(2);
+        let slot_w = 36.0;
+        let slot_h = 36.0;
+        let tot_w = Self::total_width(total);
+        walk.width = Size::Fixed(tot_w);
+        walk.height = Size::Fixed(slot_h);
+
         let focused = self.enabled && !self.area.is_empty() && cx.cx.cx.has_key_focus(self.area);
+        let active_idx = self.state.active_slot.min(total - 1);
+
         cx.begin_turtle(
             walk,
             Layout {
-                flow: Flow::right(),
-                align: Align { x: 0.0, y: 0.5 },
-                spacing: 6.0,
                 clip_x: false,
                 clip_y: false,
                 ..Layout::default()
             },
         );
-        let mid = self.state.len / 2;
-        let mut active_rect = None;
-        for i in 0..self.state.len {
-            if i == mid && self.state.len >= 4 {
-                self.draw_text.color = self.muted_color;
-                self.draw_text
-                    .draw_walk(cx, Walk::fit(), Align { x: 0.5, y: 0.5 }, "–");
+        let origin = cx.turtle().pos();
+        let fill_c = if self.enabled {
+            self.slot_bg
+        } else {
+            self.slot_disabled_bg
+        };
+
+        // Pass 1: Draw all inactive connected slots so `-1px` shared inner borders render cleanly.
+        for i in 0..total {
+            let (rx, rl, rr) = Self::slot_geometry(i, total);
+            let rect = Rect {
+                pos: dvec2(origin.x + rx, origin.y),
+                size: dvec2(slot_w, slot_h),
+            };
+            self.slot_rects.push(rect);
+            if !(focused && i == active_idx) {
+                self.draw_slot.fill_color = fill_c;
+                self.draw_slot.stroke_color = self.slot_border;
+                self.draw_slot.active_stroke = self.slot_active_border;
+                self.draw_slot.halo_color = self.slot_halo;
+                self.draw_slot.radius_left = rl;
+                self.draw_slot.radius_right = rr;
+                self.draw_slot.active = 0.0;
+                self.draw_slot.draw_abs(cx, rect);
             }
-            let is_active = focused && self.state.active_slot == i;
-            self.draw_slot.color = if self.enabled {
-                self.slot_bg
-            } else {
-                self.slot_disabled_bg
+        }
+
+        // Pass 2 (`z-10`): Draw the active focused slot on top so its `1px` ring border & `3px` halo
+        // cleanly overlay adjacent shared edges.
+        if focused {
+            let (rx, rl, rr) = Self::slot_geometry(active_idx, total);
+            let rect = Rect {
+                pos: dvec2(origin.x + rx, origin.y),
+                size: dvec2(slot_w, slot_h),
             };
-            self.draw_slot.border_color = if is_active {
-                self.slot_active_border
+            self.draw_slot.fill_color = fill_c;
+            self.draw_slot.stroke_color = self.slot_border;
+            self.draw_slot.active_stroke = self.slot_active_border;
+            self.draw_slot.halo_color = self.slot_halo;
+            self.draw_slot.radius_left = rl;
+            self.draw_slot.radius_right = rr;
+            self.draw_slot.active = 1.0;
+            self.draw_slot.draw_abs(cx, rect);
+        }
+
+        // Pass 3: Group separator dash (`–`) + centered digits / active caret.
+        if total >= 4 {
+            let mid = total / 2;
+            let sep_x0 = ((mid - 1) as f64) * 35.0 + slot_w;
+            self.draw_sep.color = if self.enabled {
+                self.fg_color
             } else {
-                self.slot_border
+                self.muted_color
             };
-            self.draw_slot.begin(
+            self.draw_sep.draw_abs(
                 cx,
-                Walk::fixed(36.0, 38.0),
-                Layout {
-                    align: Align { x: 0.5, y: 0.5 },
-                    ..Layout::default()
+                Rect {
+                    pos: dvec2(origin.x + sep_x0 + 8.0, origin.y + (slot_h - 1.5) * 0.5),
+                    size: dvec2(8.0, 1.5),
                 },
             );
+        }
+
+        for i in 0..total {
+            let rect = self.slot_rects[i];
             if let Some(ch) = self.state.slots().get(i).copied().flatten() {
-                let s = ch.to_string();
+                let mut buf = [0u8; 4];
+                let s = ch.encode_utf8(&mut buf);
                 self.draw_text.color = if self.enabled {
                     self.fg_color
                 } else {
                     self.muted_color
                 };
-                self.draw_text
-                    .draw_walk(cx, Walk::fit(), Align { x: 0.5, y: 0.5 }, &s);
-            } else if is_active {
-                self.draw_text.color = self.muted_color;
-                self.draw_text
-                    .draw_walk(cx, Walk::fit(), Align { x: 0.5, y: 0.5 }, "|");
+                let laid = self
+                    .draw_text
+                    .layout(cx, 0.0, 0.0, None, false, Align::default(), s);
+                let tw = (laid.size_in_lpxs.width * self.draw_text.font_scale) as f64;
+                let th = (laid.size_in_lpxs.height * self.draw_text.font_scale) as f64;
+                self.draw_text.draw_walk_laidout(
+                    cx,
+                    Walk {
+                        abs_pos: Some(dvec2(
+                            rect.pos.x + (slot_w - tw) * 0.5,
+                            rect.pos.y + (slot_h - th) * 0.5,
+                        )),
+                        ..Walk::fit()
+                    },
+                    &laid,
+                );
+            } else if focused && i == active_idx {
+                self.draw_caret.color = self.fg_color;
+                self.draw_caret.draw_abs(
+                    cx,
+                    Rect {
+                        pos: dvec2(
+                            rect.pos.x + (slot_w - 1.25) * 0.5,
+                            rect.pos.y + (slot_h - 16.0) * 0.5,
+                        ),
+                        size: dvec2(1.25, 16.0),
+                    },
+                );
             }
-            self.draw_slot.end(cx);
-            let sr = self.draw_slot.area().rect(cx);
-            if is_active {
-                active_rect = Some(sr);
-            }
-            self.slot_rects.push(sr);
         }
-        if let Some(r) = active_rect {
-            self.draw_halo.draw_abs(
-                cx,
-                Rect {
-                    pos: dvec2(r.pos.x - 3.0, r.pos.y - 3.0),
-                    size: dvec2(r.size.x + 6.0, r.size.y + 6.0),
-                },
-            );
-        }
+
         cx.end_turtle_with_area(&mut self.area);
         self.drawn_at = self.area.rect(cx).pos;
         if self.enabled {
@@ -2439,13 +2737,27 @@ pub struct KitNativeSelect {
     #[live]
     muted_color: Vec4,
     #[live]
+    row_hover_bg: Vec4,
+    #[live]
     #[redraw]
     draw_chrome: DrawKitInputChrome,
     #[live]
+    draw_backdrop: DrawQuad,
+    #[live]
+    draw_popup: DrawKitNativeSelectPopup,
+    #[live]
+    draw_row: DrawKitEuclideanBox,
+    #[live]
     draw_chevron: DrawSvg,
     #[live]
+    draw_check: DrawSvg,
+    #[live]
     draw_text: DrawText,
+    #[live]
+    draw_group_text: DrawText,
 
+    #[rust]
+    popup_list: Option<DrawList2d>,
     #[rust]
     seeded: bool,
     #[rust]
@@ -2460,9 +2772,27 @@ pub struct KitNativeSelect {
     selected_id: String,
     #[rust]
     focus_visible: bool,
+    #[rust]
+    is_open: bool,
+    #[rust]
+    locked: bool,
+    #[rust]
+    highlighted_idx: Option<usize>,
+    #[rust]
+    anchor_rect: Rect,
+    #[rust]
+    popup_rect: Rect,
+    #[rust]
+    option_rects: Vec<(usize, Rect)>,
+    #[rust]
+    track_next_frame: NextFrame,
 }
 
 impl ScriptHook for KitNativeSelect {
+    fn on_after_new(&mut self, vm: &mut ScriptVm) {
+        self.popup_list = Some(DrawList2d::script_new(vm));
+    }
+
     fn on_after_apply(
         &mut self,
         _vm: &mut ScriptVm,
@@ -2492,16 +2822,16 @@ impl ScriptHook for KitNativeSelect {
                     enabled: true,
                 },
                 NativeSelectOption {
-                    id: "archived".into(),
-                    label: "Legacy · Archived (Locked)".into(),
-                    group: "Archive".into(),
-                    enabled: false,
-                },
-                NativeSelectOption {
                     id: "done".into(),
                     label: "Shipped · Done".into(),
                     group: "Status".into(),
                     enabled: true,
+                },
+                NativeSelectOption {
+                    id: "archived".into(),
+                    label: "Legacy · Archived (Locked)".into(),
+                    group: "Archive".into(),
+                    enabled: false,
                 },
             ];
             self.selected_id = "in-progress".into();
@@ -2528,6 +2858,9 @@ impl KitNativeSelect {
                 .map_or_else(String::new, |o| o.id.clone());
         }
         self.draw_chrome.redraw(cx);
+        if let Some(dl) = &self.popup_list {
+            dl.redraw(cx);
+        }
     }
 
     /// Zero-echo programmatic selection setter (rejects disabled IDs).
@@ -2535,6 +2868,9 @@ impl KitNativeSelect {
         if self.options.iter().any(|o| o.id == id && o.enabled) {
             self.selected_id = id.to_owned();
             self.draw_chrome.redraw(cx);
+            if let Some(dl) = &self.popup_list {
+                dl.redraw(cx);
+            }
             true
         } else {
             false
@@ -2543,6 +2879,113 @@ impl KitNativeSelect {
 
     pub fn selected_id(&self) -> &str {
         &self.selected_id
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    fn ordered_groups(&self) -> Vec<(String, Vec<usize>)> {
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for (idx, opt) in self.options.iter().enumerate() {
+            if let Some(slot) = groups.iter_mut().find(|(g, _)| *g == opt.group) {
+                slot.1.push(idx);
+            } else {
+                groups.push((opt.group.clone(), vec![idx]));
+            }
+        }
+        groups
+    }
+
+    fn estimate_popup_height(&self) -> f64 {
+        let groups = self.ordered_groups();
+        let mut h = 8.0;
+        for (g, idxs) in &groups {
+            if !g.trim().is_empty() {
+                h += 22.0;
+            }
+            h += (idxs.len() as f64) * 28.0;
+        }
+        h.max(36.0)
+    }
+
+    pub fn open_popup(&mut self, cx: &mut Cx, from_keyboard: bool) {
+        if !self.enabled || !self.visible || self.options.is_empty() {
+            return;
+        }
+        if self.is_open {
+            return;
+        }
+        self.is_open = true;
+        self.focus_visible = from_keyboard;
+        self.highlighted_idx = self
+            .options
+            .iter()
+            .position(|o| o.id == self.selected_id && o.enabled)
+            .or_else(|| self.options.iter().position(|o| o.enabled));
+        self.anchor_rect = resolved_area_rect(cx, self.draw_chrome.area())
+            .unwrap_or_else(|| self.draw_chrome.area().rect(cx));
+        self.track_next_frame = cx.new_next_frame();
+        self.draw_chrome.redraw(cx);
+        if let Some(dl) = &self.popup_list {
+            dl.redraw(cx);
+        }
+    }
+
+    pub fn close_popup(&mut self, cx: &mut Cx) {
+        if !self.is_open {
+            if std::mem::take(&mut self.locked) {
+                cx.sweep_unlock(self.draw_backdrop.area());
+            }
+            return;
+        }
+        self.is_open = false;
+        self.highlighted_idx = None;
+        self.option_rects.clear();
+        if std::mem::take(&mut self.locked) {
+            cx.sweep_unlock(self.draw_backdrop.area());
+        }
+        self.draw_chrome.redraw(cx);
+        if let Some(dl) = &self.popup_list {
+            dl.redraw(cx);
+        }
+    }
+
+    fn commit_option(&mut self, cx: &mut Cx, idx: usize) {
+        let Some(opt) = self.options.get(idx) else {
+            return;
+        };
+        if !opt.enabled {
+            return;
+        }
+        let next_id = opt.id.clone();
+        let changed = next_id != self.selected_id;
+        self.selected_id = next_id.clone();
+        self.close_popup(cx);
+        if changed {
+            cx.widget_action(self.uid, KitNativeSelectAction::Changed(next_id));
+        }
+    }
+
+    fn move_highlight(&mut self, cx: &mut Cx, delta: isize) {
+        let enabled: Vec<usize> = self
+            .options
+            .iter()
+            .enumerate()
+            .filter_map(|(i, o)| o.enabled.then_some(i))
+            .collect();
+        if enabled.is_empty() {
+            return;
+        }
+        let cur = self
+            .highlighted_idx
+            .and_then(|idx| enabled.iter().position(|&e| e == idx))
+            .unwrap_or(0);
+        let next = enabled[(cur as isize + delta).rem_euclid(enabled.len() as isize) as usize];
+        self.highlighted_idx = Some(next);
+        if let Some(dl) = &self.popup_list {
+            dl.redraw(cx);
+        }
     }
 
     fn cycle(&mut self, cx: &mut Cx, delta: isize) {
@@ -2579,8 +3022,12 @@ impl Widget for KitNativeSelect {
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states.set(a11y_tree::States::INVALID, self.invalid);
         node.states.set(a11y_tree::States::HIDDEN, !self.visible);
+        node.states.insert(a11y_tree::States::HAS_POPUP);
+        node.states.set(a11y_tree::States::EXPANDED, self.is_open);
+        node.states.set(a11y_tree::States::COLLAPSED, !self.is_open);
         if self.enabled {
-            node.actions = a11y_tree::Actions::PRESS | a11y_tree::Actions::FOCUS;
+            node.actions =
+                a11y_tree::Actions::PRESS | a11y_tree::Actions::EXPAND | a11y_tree::Actions::FOCUS;
         }
         let lbl = self
             .options
@@ -2600,15 +3047,30 @@ impl Widget for KitNativeSelect {
         if !self.enabled {
             return a11y_tree::ActionResult::Disabled;
         }
-        if request.action == a11y_tree::Actions::PRESS {
-            self.cycle(cx, 1);
-            return a11y_tree::ActionResult::Handled;
+        match request.action {
+            a11y_tree::Actions::FOCUS => {
+                cx.set_key_focus(self.draw_chrome.area());
+                self.draw_chrome.redraw(cx);
+                return a11y_tree::ActionResult::Handled;
+            }
+            a11y_tree::Actions::PRESS | a11y_tree::Actions::EXPAND => {
+                if self.is_open {
+                    self.close_popup(cx);
+                } else {
+                    self.open_popup(cx, true);
+                }
+                return a11y_tree::ActionResult::Handled;
+            }
+            _ => {}
         }
         a11y_tree::ActionResult::Unhandled
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
-        if !self.visible {
+        if !self.visible || !self.enabled {
+            if self.is_open || self.locked {
+                self.close_popup(cx);
+            }
             return;
         }
         if let Event::KeyFocus(kf) = event {
@@ -2618,9 +3080,88 @@ impl Widget for KitNativeSelect {
                 self.draw_chrome.redraw(cx);
             }
         }
-        if !self.enabled {
+        if self.track_next_frame.is_event(event).is_some() && self.is_open {
+            if let Some(real_anchor) = resolved_area_rect(cx, self.draw_chrome.area()) {
+                if (real_anchor.pos - self.anchor_rect.pos).length() > 0.5
+                    || (real_anchor.size - self.anchor_rect.size).length() > 0.5
+                {
+                    self.anchor_rect = real_anchor;
+                    if let Some(dl) = &self.popup_list {
+                        dl.redraw(cx);
+                    }
+                }
+            }
+        }
+
+        if self.is_open {
+            let bd = self.draw_backdrop.area();
+            if !self.locked && !bd.is_empty() {
+                cx.sweep_lock(bd);
+                self.locked = true;
+            }
+            if matches!(event, Event::WindowLostFocus(_)) {
+                self.close_popup(cx);
+                return;
+            }
+            if let Event::KeyDown(ke) = event {
+                match ke.key_code {
+                    KeyCode::Escape | KeyCode::Tab => {
+                        self.close_popup(cx);
+                        return;
+                    }
+                    KeyCode::ArrowDown => {
+                        self.move_highlight(cx, 1);
+                        return;
+                    }
+                    KeyCode::ArrowUp => {
+                        self.move_highlight(cx, -1);
+                        return;
+                    }
+                    KeyCode::ReturnKey | KeyCode::Space if !ke.is_repeat => {
+                        if let Some(idx) = self.highlighted_idx {
+                            self.commit_option(cx, idx);
+                        } else {
+                            self.close_popup(cx);
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            match event.hits_with_sweep_area(cx, bd, bd) {
+                Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
+                    let next = self.option_rects.iter().find_map(|&(opt_idx, rr)| {
+                        (rr.contains(fh.abs)
+                            && self.options.get(opt_idx).is_some_and(|o| o.enabled))
+                        .then_some(opt_idx)
+                    });
+                    if next.is_some() {
+                        cx.set_cursor(MouseCursor::Hand);
+                    }
+                    if self.highlighted_idx != next {
+                        self.highlighted_idx = next;
+                        if let Some(dl) = &self.popup_list {
+                            dl.redraw(cx);
+                        }
+                    }
+                }
+                Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                    if !self.popup_rect.contains(fe.abs) {
+                        self.close_popup(cx);
+                    }
+                }
+                Hit::FingerUp(fe) if fe.is_primary_hit() && !fe.cancelled => {
+                    if let Some(&(opt_idx, _)) = self.option_rects.iter().find(|&&(i, rr)| {
+                        rr.contains(fe.abs) && self.options.get(i).is_some_and(|o| o.enabled)
+                    }) {
+                        self.commit_option(cx, opt_idx);
+                    }
+                }
+                _ => {}
+            }
             return;
         }
+
         match event.hits(cx, self.draw_chrome.area()) {
             Hit::FingerHoverIn(_) => cx.set_cursor(MouseCursor::Hand),
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
@@ -2628,10 +3169,13 @@ impl Widget for KitNativeSelect {
                 cx.set_key_focus(self.draw_chrome.area());
             }
             Hit::FingerUp(fe) if fe.is_primary_hit() && fe.is_over => {
-                self.cycle(cx, 1);
+                self.open_popup(cx, false);
             }
             Hit::KeyDown(ke) => match ke.key_code {
-                KeyCode::ArrowDown | KeyCode::Space | KeyCode::ReturnKey if !ke.is_repeat => {
+                KeyCode::Space | KeyCode::ReturnKey if !ke.is_repeat => {
+                    self.open_popup(cx, true);
+                }
+                KeyCode::ArrowDown if !ke.is_repeat => {
                     self.cycle(cx, 1);
                 }
                 KeyCode::ArrowUp if !ke.is_repeat => {
@@ -2649,6 +3193,7 @@ impl Widget for KitNativeSelect {
         }
         let focused = self.focus_visible
             && self.enabled
+            && !self.is_open
             && !self.draw_chrome.area().is_empty()
             && cx.cx.cx.has_key_focus(self.draw_chrome.area());
         self.draw_chrome.focus = if focused { 1.0 } else { 0.0 };
@@ -2659,9 +3204,9 @@ impl Widget for KitNativeSelect {
             walk,
             Layout {
                 flow: Flow::right(),
-                align: Align { x: 0.0, y: 0.5 },
+                align: Align::default(),
                 padding: Inset {
-                    left: 11.0,
+                    left: 12.0,
                     right: 10.0,
                     top: 0.0,
                     bottom: 0.0,
@@ -2711,11 +3256,141 @@ impl Widget for KitNativeSelect {
         );
         self.draw_chrome.end(cx);
         if self.enabled {
-            cx.add_nav_stop(
-                self.draw_chrome.area(),
-                NavRole::TextInput,
-                Inset::default(),
-            );
+            cx.add_nav_stop(self.draw_chrome.area(), NavRole::DropDown, Inset::default());
+        }
+
+        if let Some(mut popup_list) = self.popup_list.take() {
+            let pass_size = {
+                let s = cx.current_pass_size();
+                if s.x > 0.0 && s.y > 0.0 {
+                    s
+                } else {
+                    dvec2(800.0, 600.0)
+                }
+            };
+            if cx.has_overlay() {
+                popup_list.begin_popup_overlay(cx);
+            } else {
+                popup_list.begin_always(cx);
+            }
+            cx.begin_root_turtle(pass_size, Layout::default());
+
+            if self.is_open {
+                self.draw_backdrop.draw_abs(
+                    cx,
+                    Rect {
+                        pos: dvec2(0.0, 0.0),
+                        size: pass_size,
+                    },
+                );
+                let anchor = self.anchor_rect;
+                let pop_w = anchor.size.x.max(210.0);
+                let pop_h = self.estimate_popup_height();
+                let placed = place_anchored_overlay(
+                    anchor,
+                    dvec2(pop_w, pop_h),
+                    pass_size,
+                    8.0,
+                    4.0,
+                    Placement::new(Side::Bottom, PlaceAlign::Start),
+                    false,
+                );
+                self.popup_rect = placed.rect;
+                self.draw_popup.draw_abs(cx, self.popup_rect);
+
+                self.option_rects.clear();
+                let groups = self.ordered_groups();
+                let mut y = self.popup_rect.pos.y + 4.0;
+                let rx = self.popup_rect.pos.x + 4.0;
+                let rw = pop_w - 8.0;
+
+                for (group_name, idxs) in groups {
+                    if !group_name.trim().is_empty() {
+                        let gl = self.draw_group_text.layout(
+                            cx,
+                            0.0,
+                            0.0,
+                            None,
+                            false,
+                            Align::default(),
+                            &group_name,
+                        );
+                        let gth = (gl.size_in_lpxs.height * self.draw_group_text.font_scale) as f64;
+                        self.draw_group_text.draw_walk_laidout(
+                            cx,
+                            Walk {
+                                abs_pos: Some(dvec2(rx + 8.0, y + (22.0 - gth) * 0.5)),
+                                ..Walk::fit()
+                            },
+                            &gl,
+                        );
+                        y += 22.0;
+                    }
+                    for opt_idx in idxs {
+                        let opt = &self.options[opt_idx];
+                        let rr = Rect {
+                            pos: dvec2(rx, y),
+                            size: dvec2(rw, 28.0),
+                        };
+                        let is_hl = self.highlighted_idx == Some(opt_idx) && opt.enabled;
+                        self.draw_row.color = if is_hl {
+                            self.row_hover_bg
+                        } else {
+                            vec4(0.0, 0.0, 0.0, 0.0)
+                        };
+                        self.draw_row.draw_abs(cx, rr);
+
+                        self.draw_text.color = if opt.enabled {
+                            self.fg_color
+                        } else {
+                            Vec4f {
+                                w: self.muted_color.w * 0.55,
+                                ..self.muted_color
+                            }
+                        };
+                        let ol = self.draw_text.layout(
+                            cx,
+                            0.0,
+                            0.0,
+                            Some((rw - 36.0).max(32.0) as f32),
+                            false,
+                            Align::default(),
+                            &opt.label,
+                        );
+                        let oth = (ol.size_in_lpxs.height * self.draw_text.font_scale) as f64;
+                        self.draw_text.draw_walk_laidout(
+                            cx,
+                            Walk {
+                                abs_pos: Some(dvec2(rx + 8.0, y + (28.0 - oth) * 0.5)),
+                                ..Walk::fit()
+                            },
+                            &ol,
+                        );
+
+                        if opt.id == self.selected_id {
+                            self.draw_check.draw_abs(
+                                cx,
+                                Rect {
+                                    pos: dvec2(rx + rw - 21.0, y + 7.0),
+                                    size: dvec2(14.0, 14.0),
+                                },
+                            );
+                        }
+                        self.option_rects.push((opt_idx, rr));
+                        y += 28.0;
+                    }
+                }
+                if !self.locked && !self.draw_backdrop.area().is_empty() {
+                    cx.cx.cx.sweep_lock(self.draw_backdrop.area());
+                    self.locked = true;
+                }
+            } else if std::mem::take(&mut self.locked) {
+                cx.cx.cx.sweep_unlock(self.draw_backdrop.area());
+            }
+
+            cx.end_pass_sized_turtle();
+            popup_list.end(cx);
+            self.popup_list = Some(popup_list);
         }
         DrawStep::done()
     }
@@ -2725,6 +3400,12 @@ impl KitNativeSelectRef {
     pub fn set_selected_id(&self, cx: &mut Cx, id: &str) -> bool {
         self.borrow_mut()
             .is_some_and(|mut inner| inner.set_selected_id(cx, id))
+    }
+
+    pub fn close_popup(&self, cx: &mut Cx) {
+        if let Some(mut inner) = self.borrow_mut() {
+            inner.close_popup(cx);
+        }
     }
 
     pub fn changed(&self, actions: &Actions) -> Option<String> {

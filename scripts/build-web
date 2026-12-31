@@ -1516,7 +1516,7 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "if(!this.syncing)this.act(node.id,\"focus\");",
-        "if(!this.syncing&&!this.focusingDom&&(performance.now()-(this.app._lastPointerDownAt||0)>90))this.act(node.id,\"focus\");",
+        "if(!this.syncing&&!this.focusingDom&&this.focus!==node.id&&((this.app.mouse_buttons_down||0)===0)&&(performance.now()-Math.max(this.app._lastPointerDownAt||0,this.app._lastPointerUpAt||0)>250))this.act(node.id,\"focus\");",
         "a11y.js suppress echo focus action during programmatic DOM focus and pointer press",
     )
     a11y_js = replace_exact(

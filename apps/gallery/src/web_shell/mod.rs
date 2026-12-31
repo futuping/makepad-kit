@@ -783,7 +783,15 @@ struct LazyPageInitFlags {
     #[cfg(feature = "workbench")]
     workbench: bool,
     #[cfg(feature = "data")]
-    data: bool,
+    data_virtual_list: bool,
+    #[cfg(feature = "data")]
+    data_tree_view: bool,
+    #[cfg(feature = "data")]
+    data_table: bool,
+    #[cfg(feature = "data")]
+    data_data_grid: bool,
+    #[cfg(feature = "data")]
+    data_pagination: bool,
     #[cfg(feature = "dock")]
     dock: bool,
     #[cfg(feature = "graph")]
@@ -1100,15 +1108,29 @@ impl PortalState {
                 self.workbench_pages.init(cx, ui);
             }
             #[cfg(feature = "data")]
-            PageId::DataGrid
-            | PageId::Pagination
-            | PageId::Table
-            | PageId::TreeView
-            | PageId::VirtualList
-                if !self.lazy_init.data =>
-            {
-                self.lazy_init.data = true;
-                self.data_pages.init(cx, ui);
+            PageId::VirtualList if !self.lazy_init.data_virtual_list => {
+                self.lazy_init.data_virtual_list = true;
+                self.data_pages.init_virtual_list(cx, ui);
+            }
+            #[cfg(feature = "data")]
+            PageId::TreeView if !self.lazy_init.data_tree_view => {
+                self.lazy_init.data_tree_view = true;
+                self.data_pages.init_tree_view(cx, ui);
+            }
+            #[cfg(feature = "data")]
+            PageId::Table if !self.lazy_init.data_table => {
+                self.lazy_init.data_table = true;
+                self.data_pages.init_table(cx, ui);
+            }
+            #[cfg(feature = "data")]
+            PageId::DataGrid if !self.lazy_init.data_data_grid => {
+                self.lazy_init.data_data_grid = true;
+                self.data_pages.init_data_grid(cx, ui);
+            }
+            #[cfg(feature = "data")]
+            PageId::Pagination if !self.lazy_init.data_pagination => {
+                self.lazy_init.data_pagination = true;
+                self.data_pages.init_pagination(cx, ui);
             }
             #[cfg(feature = "dock")]
             PageId::DockLayout if !self.lazy_init.dock => {
@@ -1256,6 +1278,13 @@ impl PortalState {
         let _ = active;
         self.ensure_page_group_initialized(cx, ui, active);
         let meta = active.meta();
+
+        #[cfg(feature = "forms")]
+        if active != PageId::NativeSelect {
+            ui.kit_native_select(cx, ids!(shx_nsel_hero))
+                .close_popup(cx);
+            ui.kit_native_select(cx, ids!(shx_nsel_sm)).close_popup(cx);
+        }
 
         let center_col = ui.widget(cx, ids!(center_column));
         for page in PAGES {

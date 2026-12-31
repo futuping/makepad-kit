@@ -30,6 +30,56 @@ script_mod! {
     mod.kit.DrawKitInputChromeBase = #(DrawKitInputChrome::script_component(vm))
     set_type_default() do #(DrawKitInputChrome::script_shader(vm)){
         ..mod.draw.DrawQuad
+        border_radius: #(MD.radius as f64)
+        fill_color: uniform(p.input_bg)
+        fill_disabled: uniform(p.input_disabled_bg)
+        stroke_color: uniform(p.input_stroke)
+        stroke_focus: uniform(p.ring)
+        halo_color: uniform(p.halo)
+        invalid_stroke: uniform(p.invalid_stroke)
+        invalid_focus: uniform(p.destructive_ink)
+        invalid_halo: uniform(p.destructive_ring)
+
+        vertex: fn() {
+            self.vertex_pos = self.clip_and_transform_vertex(
+                self.rect_pos - vec2(3.0, 3.0),
+                self.rect_size + vec2(6.0, 6.0)
+            )
+        }
+
+        pixel: fn() {
+            let q = self.pos * (self.rect_size + vec2(6.0, 6.0)) - vec2(3.0, 3.0)
+            let dpi = max(self.draw_pass.dpi_factor, 0.001)
+            let origin = self.rect_pos + self.draw_list.view_shift
+            let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+            let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+            let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(self.border_radius)
+
+            let arc = max(d, vec2(0.0))
+            let dist = length(arc) + min(max(d.x, d.y), 0.0) - self.border_radius
+            let inv = 0.5 / max(length(arc), 0.0001)
+            let round_part = step(0.0001, min(d.x, d.y))
+            let out_dist = dist - dist * dist * inv * round_part
+            let in_dist = dist + 1.0 - (dist + 1.0) * (dist + 1.0) * inv * round_part
+            let derivative = 1.0 / max(length(dFdx(q)), 0.001)
+            let aa = if abs(derivative - dpi) < 0.001 { dpi } else { derivative }
+
+            let outside = clamp(0.5 - out_dist * aa, 0.0, 1.0)
+            let inside = clamp(0.5 - in_dist * aa, 0.0, 1.0)
+            let halo = clamp(0.5 - (dist - 3.0) * aa, 0.0, 1.0) - outside
+
+            let base_fill = mix(self.fill_color, self.fill_disabled, self.disabled)
+            let normal_border = mix(self.stroke_color, self.stroke_focus, self.focus)
+            let err_border = mix(self.invalid_stroke, self.invalid_focus, self.focus)
+            let border = mix(normal_border, err_border, self.invalid)
+            let ring = mix(self.halo_color, self.invalid_halo, self.invalid)
+            let show_ring = max(self.focus, self.invalid * (1.0 - self.disabled))
+
+            let layers = Pal.premul(base_fill) * inside
+                + Pal.premul(border) * (outside - inside)
+                + Pal.premul(ring) * halo * show_ring
+            return layers * (1.0 - 0.5 * self.disabled)
+        }
     }
 
     mod.kit.KitTextInputInner = TextInputFlat{

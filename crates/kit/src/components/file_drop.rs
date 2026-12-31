@@ -9,7 +9,10 @@
 //! the drop event / sequence token); preserves already-accepted items when the file picker is
 //! cancelled; and keeps the full workflow 100% keyboard-completable when drag-and-drop is unavailable.
 
-use crate::makepad_widgets::*;
+use crate::makepad_widgets::{
+    makepad_platform::file_dialogs::{FileDialog, FileDialogAction},
+    *,
+};
 pub use makepad_kit_model::{
     DropEventClaimToken, FileBatchIntakeReport, FileDescriptor, FileDropState, FileIntakeIntent,
     FileIntakePolicy, FileIntakeSource, FileRejectReason, RejectedFileEntry,
@@ -93,6 +96,8 @@ script_mod! {
         clip_y: false
         enabled: true
         drag_enabled: true
+        open_system_dialog: true
+        multiple: true
         zone_id: "primary-dropzone"
         title: "Drop files here, or use Choose files"
         hint: "CSV, JSON, Parquet, PNG · max 10.00 MiB per file"
@@ -110,8 +115,12 @@ script_mod! {
                 let origin = self.rect_pos + self.draw_list.view_shift
                 let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
                 let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
-                let r = min(12.0, min(hi.x - lo.x, hi.y - lo.y) * 0.5)
-                let d = abs(q - (lo + hi) * 0.5) - (hi - lo) * 0.5 + vec2(r)
+                let box_sz = max(hi - lo, vec2(2.0, 2.0))
+                let half = box_sz * 0.5
+                let center = (lo + hi) * 0.5
+                let r = min(12.0, min(half.x, half.y))
+                let rel = q - center
+                let d = abs(rel) - half + vec2(r)
                 let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
 
                 let stroke_w = mix(1.0, 1.75, clamp(self.drag_hover, 0.0, 1.0))
@@ -121,9 +130,45 @@ script_mod! {
                 let base_bg = mix(self.bg_color, self.disabled_bg, clamp(self.disabled, 0.0, 1.0))
                 let fill_c = mix(base_bg, self.hover_bg, clamp(self.drag_hover, 0.0, 1.0))
 
-                let perim = q.x + q.y
-                let dash_phase = fract(perim / 10.0)
-                let dash_mask = mix(step(dash_phase, 0.62), 1.0, clamp(self.drag_hover, 0.0, 1.0))
+                // True arc-length perimeter parametrization so rounded corners never stretch dashes.
+                let straight_x = max(box_sz.x - 2.0 * r, 0.0)
+                let straight_y = max(box_sz.y - 2.0 * r, 0.0)
+                let corner_arc = 1.5707963 * r
+                let mut arc_s = 0.0
+                if rel.y <= -half.y + r {
+                    if rel.x < -half.x + r {
+                        let c = vec2(-half.x + r, -half.y + r)
+                        let ang = atan2(c.x - rel.x, c.y - rel.y)
+                        arc_s = straight_x + straight_y * 2.0 + corner_arc * 3.0 + (1.5707963 - clamp(ang, 0.0, 1.5707963)) * r
+                    } else if rel.x > half.x - r {
+                        let c = vec2(half.x - r, -half.y + r)
+                        let ang = atan2(rel.x - c.x, c.y - rel.y)
+                        arc_s = straight_x + clamp(ang, 0.0, 1.5707963) * r
+                    } else {
+                        arc_s = rel.x - (-half.x + r)
+                    }
+                } else if rel.y >= half.y - r {
+                    if rel.x > half.x - r {
+                        let c = vec2(half.x - r, half.y - r)
+                        let ang = atan2(rel.y - c.y, rel.x - c.x)
+                        arc_s = straight_x + corner_arc + straight_y + clamp(ang, 0.0, 1.5707963) * r
+                    } else if rel.x < -half.x + r {
+                        let c = vec2(-half.x + r, half.y - r)
+                        let ang = atan2(c.x - rel.x, rel.y - c.y)
+                        arc_s = straight_x * 2.0 + corner_arc * 2.0 + straight_y + clamp(ang, 0.0, 1.5707963) * r
+                    } else {
+                        arc_s = straight_x + corner_arc * 2.0 + straight_y + (half.x - r - rel.x)
+                    }
+                } else if rel.x >= 0.0 {
+                    arc_s = straight_x + corner_arc + (rel.y - (-half.y + r))
+                } else {
+                    arc_s = straight_x * 2.0 + corner_arc * 3.0 + straight_y + (half.y - r - rel.y)
+                }
+                let total_perim = max(2.0 * (straight_x + straight_y) + 4.0 * corner_arc, 12.0)
+                let dash_count = max(floor(total_perim / 10.0 + 0.5), 4.0)
+                let dash_phase = fract((arc_s / total_perim) * dash_count)
+                let dash_aa = clamp((0.58 - abs(dash_phase - 0.29) * 2.0) * 10.0 * dpi * 0.5 + 0.5, 0.0, 1.0)
+                let dash_mask = mix(dash_aa, 1.0, clamp(self.drag_hover, 0.0, 1.0))
                 let stroke_c = mix(self.stroke_color, self.ring_color, clamp(self.drag_hover, 0.0, 1.0))
                 let stroke_alpha = mix(1.0, 0.55, clamp(self.disabled, 0.0, 1.0)) * dash_mask
 
@@ -141,10 +186,24 @@ script_mod! {
             clip_x: false
             clip_y: false
 
-            mod.kit.KitIconLg{
-                draw_icon +: {
-                    svg: mod.kit.icons.upload
-                    color: p.muted
+            RoundedView{
+                width: 36.0
+                height: 36.0
+                align: Center
+                clip_x: false
+                clip_y: false
+                draw_bg +: {
+                    color_dither: 0.0
+                    color: p.secondary
+                    border_color: p.separator
+                    border_size: 1.0
+                    border_radius: 10.0
+                }
+                mod.kit.KitIcon{
+                    draw_icon +: {
+                        svg: mod.kit.icons.upload
+                        color: p.foreground
+                    }
                 }
             }
             title_lbl := mod.kit.KitLabel{
@@ -220,6 +279,10 @@ pub struct KitFileDrop {
     pub enabled: bool,
     #[live(true)]
     pub drag_enabled: bool,
+    #[live(true)]
+    pub open_system_dialog: bool,
+    #[live(true)]
+    pub multiple: bool,
     #[live]
     pub zone_id: String,
     #[live]
@@ -237,6 +300,10 @@ pub struct KitFileDrop {
     runtime_enabled: bool,
     #[rust]
     runtime_drag_enabled: bool,
+    #[rust]
+    runtime_open_system_dialog: bool,
+    #[rust]
+    runtime_multiple: bool,
     #[rust]
     root_area: Area,
     #[rust]
@@ -259,6 +326,8 @@ impl ScriptHook for KitFileDrop {
             self.seeded = true;
             self.runtime_enabled = self.enabled;
             self.runtime_drag_enabled = self.drag_enabled;
+            self.runtime_open_system_dialog = self.open_system_dialog;
+            self.runtime_multiple = self.multiple;
             let zid = if self.zone_id.is_empty() {
                 "primary-dropzone".to_owned()
             } else {
@@ -269,9 +338,13 @@ impl ScriptHook for KitFileDrop {
         } else if apply.is_reload() {
             self.enabled = self.runtime_enabled;
             self.drag_enabled = self.runtime_drag_enabled;
+            self.open_system_dialog = self.runtime_open_system_dialog;
+            self.multiple = self.runtime_multiple;
         } else {
             self.runtime_enabled = self.enabled;
             self.runtime_drag_enabled = self.drag_enabled;
+            self.runtime_open_system_dialog = self.open_system_dialog;
+            self.runtime_multiple = self.multiple;
             if !self.zone_id.is_empty() {
                 self.state.set_zone_id(self.zone_id.clone());
             }
@@ -376,7 +449,13 @@ impl KitFileDrop {
                         .rsplit(['/', '\\'])
                         .find(|seg| !seg.is_empty())
                         .unwrap_or(path.as_str());
-                    out.push(FileDescriptor::new(format!("path:{path}"), basename, "", 0));
+                    let size = Self::probe_local_file_size(std::path::Path::new(path));
+                    out.push(FileDescriptor::new(
+                        format!("path:{path}:{size}"),
+                        basename,
+                        "",
+                        size,
+                    ));
                 }
                 DragItem::String { value, .. } if !value.trim().is_empty() => {
                     out.push(FileDescriptor::new(
@@ -390,6 +469,57 @@ impl KitFileDrop {
             }
         }
         out
+    }
+
+    fn probe_local_file_size(path: &std::path::Path) -> u64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::fs::metadata(path).map_or(0, |m| m.len())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            0
+        }
+    }
+
+    fn descriptors_from_paths(paths: &[std::path::PathBuf]) -> Vec<FileDescriptor> {
+        paths
+            .iter()
+            .map(|p| {
+                let name = p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| p.to_string_lossy().into_owned());
+                let size = Self::probe_local_file_size(p);
+                let full = p.to_string_lossy();
+                FileDescriptor::new(format!("dlg:{full}:{size}"), name, "", size)
+            })
+            .collect()
+    }
+
+    fn dialog_id(&self) -> LiveId {
+        LiveId::from_num(live_id!(kit_file_drop_dlg).0, self.widget_uid().0)
+    }
+
+    /// Opens the real OS / browser file chooser dialog (`<input type="file">` on Web,
+    /// `NSOpenPanel` / `IFileOpenDialog` / desktop portal on Native) tagged with this
+    /// drop zone's unique `LiveId`.
+    pub fn launch_system_file_dialog(&self, cx: &mut Cx) {
+        if !self.enabled {
+            return;
+        }
+        let mut dlg = FileDialog::new()
+            .set_id(self.dialog_id())
+            .set_multiple(self.multiple);
+        if !self.title.trim().is_empty() {
+            dlg = dlg.set_title(self.title.clone());
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            dlg = dlg.want_bytes(true);
+        }
+        cx.open_select_file_dialog(dlg);
     }
 
     pub fn enabled(&self) -> bool {
@@ -610,6 +740,49 @@ impl Widget for KitFileDrop {
             return;
         }
 
+        if let Event::Actions(actions) = event {
+            let my_dlg_id = self.dialog_id();
+            for action in actions {
+                if let Some(fda) = action.downcast_ref::<FileDialogAction>() {
+                    match fda {
+                        FileDialogAction::FileLoaded { id, files } if *id == my_dlg_id => {
+                            let candidates = files
+                                .iter()
+                                .enumerate()
+                                .map(|(idx, vf)| {
+                                    FileDescriptor::new(
+                                        format!("dlg:{}:{}:{}", vf.name, vf.size, idx),
+                                        vf.name.clone(),
+                                        vf.mime.clone(),
+                                        vf.size,
+                                    )
+                                })
+                                .collect();
+                            let _ = self.receive_intake(
+                                cx,
+                                FileIntakeSource::SystemFileChooser,
+                                candidates,
+                                None,
+                            );
+                        }
+                        FileDialogAction::FileSelected { id, paths } if *id == my_dlg_id => {
+                            let candidates = Self::descriptors_from_paths(paths);
+                            let _ = self.receive_intake(
+                                cx,
+                                FileIntakeSource::SystemFileChooser,
+                                candidates,
+                                None,
+                            );
+                        }
+                        FileDialogAction::FileCancelled { id } if *id == my_dlg_id => {
+                            self.cancel_file_picker(cx);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
         // Dispatch children (including any nested inner `KitFileDrop` inside `nested_slot`) FIRST,
         // so an innermost nested drop zone claims `Event::Drag` / `Event::Drop` before outer parents!
         let inner_actions = cx.capture_actions(|cx| {
@@ -677,6 +850,19 @@ impl Widget for KitFileDrop {
 
         if pick_clicked {
             cx.widget_action(self.widget_uid(), KitFileDropAction::PickerRequested);
+            let headless_test = {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    std::env::var_os("MAKEPAD_HIDE_WINDOWS").is_some()
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    false
+                }
+            };
+            if self.open_system_dialog && !headless_test {
+                self.launch_system_file_dialog(cx);
+            }
             return;
         }
 

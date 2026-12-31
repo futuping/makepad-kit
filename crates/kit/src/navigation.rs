@@ -307,9 +307,6 @@ pub(crate) fn is_kit(cx: &Cx, item: &WidgetRef) -> bool {
                         .borrow::<crate::components::tree_view::KitTreeView>()
                         .is_some()
                     || item
-                        .borrow::<crate::components::tree_view::KitTreeRowWidget>()
-                        .is_some()
-                    || item
                         .borrow::<crate::components::table::KitTable>()
                         .is_some()
                     || item

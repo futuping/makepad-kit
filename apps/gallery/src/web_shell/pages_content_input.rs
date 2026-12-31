@@ -189,9 +189,10 @@ mod fdrop_page_script {
                                     nested_slot +: {
                                         fdp_inner := KitFileDrop{
                                             width: Fill
+                                            multiple: false
                                             zone_id: "portal-inner-drop"
                                             title: "Nested schema attachment zone (Inner claims drop once)"
-                                            hint: "Inner nested drop zone claims shared drop seq before outer parent"
+                                            hint: "Single-file system chooser or nested drop · CSV, JSON, Parquet, PNG"
                                             button_text: "Choose nested file..."
                                         }
                                     }
@@ -469,9 +470,7 @@ impl ContentInputPagesState {
                 self.sync_file_drop_status(cx, ui, "Dropped mixed batch (+2 ok, 2 rejected)");
                 return Some("Processed mixed DragAndDrop batch".to_owned());
             }
-            if ui.button(cx, ids!(fdp_pick_batch_btn)).clicked(actions)
-                || outer.picker_requested(actions)
-            {
+            if ui.button(cx, ids!(fdp_pick_batch_btn)).clicked(actions) {
                 outer.clear_all(cx);
                 let btn_rep = outer.receive_intake(
                     cx,
@@ -493,9 +492,7 @@ impl ContentInputPagesState {
                 self.sync_file_drop_status(cx, ui, "Picked mixed batch (+2 ok, 2 rejected)");
                 return Some("Processed KeyboardOrButtonPicker batch".to_owned());
             }
-            if ui.button(cx, ids!(fdp_nested_drop_btn)).clicked(actions)
-                || inner.picker_requested(actions)
-            {
+            if ui.button(cx, ids!(fdp_nested_drop_btn)).clicked(actions) {
                 self.fdp_seq += 1;
                 let seq = self.fdp_seq;
                 let batch = vec![FileDescriptor::new(
@@ -524,6 +521,14 @@ impl ContentInputPagesState {
                 outer.cancel_file_picker(cx);
                 self.sync_file_drop_status(cx, ui, "Picker cancelled (accepted preserved)");
                 return Some("Cancelled file picker without losing accepted items".to_owned());
+            }
+            if outer.picker_cancelled(actions) || inner.picker_cancelled(actions) {
+                self.sync_file_drop_status(
+                    cx,
+                    ui,
+                    "System file dialog cancelled (accepted preserved)",
+                );
+                return Some("System file dialog cancelled (accepted items preserved)".to_owned());
             }
             if ui.button(cx, ids!(fdp_toggle_drag_btn)).clicked(actions) {
                 let next = !outer.is_drag_enabled();

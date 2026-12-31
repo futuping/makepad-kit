@@ -91,9 +91,9 @@ script_mod! {
         }
     }
 
-    // Tailored `ui.shadcn.com` left-sidebar navigation pill (`width: Fit`, `12.8px` medium).
+    // Full-row clickable left-sidebar navigation pill (`width: Fill`, `12.8px` medium).
     mod.web.SidebarNavItem = mod.web.SidebarItem{
-        width: Fit
+        width: Fill
     }
 
     mod.web.TopNavItem = mod.web.SidebarItem{

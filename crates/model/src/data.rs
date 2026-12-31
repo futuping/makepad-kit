@@ -1230,6 +1230,15 @@ impl TreeViewState {
         max_rel
     }
 
+    fn sync_selection_and_focus_flags(&mut self) {
+        let sel = self.selected_id.as_deref();
+        let foc = self.focused_id.as_deref();
+        for row in &mut self.flat_rows {
+            row.selected = sel == Some(row.id.as_str());
+            row.focused = row.enabled && foc == Some(row.id.as_str());
+        }
+    }
+
     fn reconcile_hidden_focus(&mut self) -> Option<String> {
         let foc = self.focused_id.clone()?;
         if self.flat_rows.iter().any(|r| r.id == foc && r.enabled) {
@@ -1241,7 +1250,7 @@ impl TreeViewState {
         while let Some(pid) = cur {
             if self.flat_rows.iter().any(|r| r.id == pid && r.enabled) {
                 self.focused_id = Some(pid.clone());
-                self.rebuild_flat_rows();
+                self.sync_selection_and_focus_flags();
                 return Some(pid);
             }
             guard += 1;
@@ -1255,7 +1264,7 @@ impl TreeViewState {
             .iter()
             .find(|r| r.enabled)
             .map(|r| r.id.clone());
-        self.rebuild_flat_rows();
+        self.sync_selection_and_focus_flags();
         self.focused_id.clone()
     }
 
@@ -1478,8 +1487,10 @@ impl TreeViewState {
         match id {
             None => {
                 let changed = self.selected_id.is_some();
-                self.selected_id = None;
-                self.rebuild_flat_rows();
+                if changed {
+                    self.selected_id = None;
+                    self.sync_selection_and_focus_flags();
+                }
                 changed
             }
             Some(target) => {
@@ -1493,7 +1504,7 @@ impl TreeViewState {
                 {
                     self.focused_id = Some(target.to_owned());
                 }
-                self.rebuild_flat_rows();
+                self.sync_selection_and_focus_flags();
                 changed
             }
         }
@@ -1509,7 +1520,7 @@ impl TreeViewState {
         if !controlled {
             self.selected_id = Some(id.to_owned());
         }
-        self.rebuild_flat_rows();
+        self.sync_selection_and_focus_flags();
         changed.then(|| id.to_owned())
     }
 
@@ -1517,8 +1528,10 @@ impl TreeViewState {
         match id {
             None => {
                 let changed = self.focused_id.is_some();
-                self.focused_id = None;
-                self.rebuild_flat_rows();
+                if changed {
+                    self.focused_id = None;
+                    self.sync_selection_and_focus_flags();
+                }
                 changed
             }
             Some(target) => {
@@ -1527,7 +1540,7 @@ impl TreeViewState {
                 }
                 let changed = self.focused_id.as_deref() != Some(target);
                 self.focused_id = Some(target.to_owned());
-                self.rebuild_flat_rows();
+                self.sync_selection_and_focus_flags();
                 changed
             }
         }
@@ -1684,36 +1697,38 @@ impl TreeViewState {
     // ---- WAI-ARIA TreeView Keyboard Navigation ----
 
     pub fn step_focus(&mut self, delta: isize) -> TreeKeyAction {
-        let enabled_ids: Vec<String> = self
+        let enabled_indices: Vec<usize> = self
             .flat_rows
             .iter()
-            .filter(|r| r.enabled)
-            .map(|r| r.id.clone())
+            .enumerate()
+            .filter_map(|(i, r)| r.enabled.then_some(i))
             .collect();
-        if enabled_ids.is_empty() {
+        if enabled_indices.is_empty() {
             return TreeKeyAction::None;
         }
-        let start = self
-            .focused_id
-            .as_deref()
-            .or(self.selected_id.as_deref())
-            .and_then(|id| enabled_ids.iter().position(|e| e == id));
-        let pick = match start {
+        let target_id_ref = self.focused_id.as_deref().or(self.selected_id.as_deref());
+        let start = target_id_ref.and_then(|id| {
+            enabled_indices
+                .iter()
+                .position(|&ri| self.flat_rows[ri].id == id)
+        });
+        let pick_row_idx = match start {
             None => {
                 if delta >= 0 {
-                    enabled_ids[0].clone()
+                    enabled_indices[0]
                 } else {
-                    enabled_ids[enabled_ids.len() - 1].clone()
+                    enabled_indices[enabled_indices.len() - 1]
                 }
             }
             Some(cur) => {
                 let target =
-                    (cur as isize + delta).clamp(0, enabled_ids.len() as isize - 1) as usize;
-                enabled_ids[target].clone()
+                    (cur as isize + delta).clamp(0, enabled_indices.len() as isize - 1) as usize;
+                enabled_indices[target]
             }
         };
+        let pick = self.flat_rows[pick_row_idx].id.clone();
         self.focused_id = Some(pick.clone());
-        self.rebuild_flat_rows();
+        self.sync_selection_and_focus_flags();
         TreeKeyAction::FocusMoved(pick)
     }
 
@@ -1755,7 +1770,7 @@ impl TreeViewState {
             });
             if let Some(cid) = child_opt {
                 self.focused_id = Some(cid.clone());
-                self.rebuild_flat_rows();
+                self.sync_selection_and_focus_flags();
                 TreeKeyAction::FocusMoved(cid)
             } else {
                 TreeKeyAction::None
@@ -1793,7 +1808,7 @@ impl TreeViewState {
         } else if let Some(pid) = parent_id {
             if self.flat_rows.iter().any(|r| r.id == pid && r.enabled) {
                 self.focused_id = Some(pid.clone());
-                self.rebuild_flat_rows();
+                self.sync_selection_and_focus_flags();
                 TreeKeyAction::FocusMoved(pid)
             } else {
                 TreeKeyAction::None

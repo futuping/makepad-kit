@@ -9567,4 +9567,312 @@ mod tests {
             );
         });
     }
+
+    #[cfg(all(
+        feature = "forms",
+        feature = "feedback",
+        feature = "dropzone",
+        feature = "data"
+    ))]
+    #[test]
+    fn v06_otp_native_select_file_drop_dialog_and_direct_tree_view_contracts() {
+        use makepad_widgets::makepad_platform::file_dialogs::{FileDialogAction, VirtualFile};
+        use std::sync::Arc;
+
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut hw = HeadlessWindow::new(&mut cx, dvec2(1280.0, 900.0));
+            let mut root = cx.with_vm(|vm| {
+                let v = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        align: Align{ x: 0.5, y: 0.0 }
+                        View{
+                            width: 560.0
+                            height: Fit
+                            flow: Down
+                            spacing: 12.0
+                            av := KitAvatar{ name: "陈晨", status: "online" }
+                            otp := KitInputOtp{ slot_count: 6, value: "482" }
+                            nsel := KitNativeSelect{ width: 260.0 }
+                            fdrop := KitFileDrop{
+                                zone_id: "outer-dlg"
+                                drop_box +: {
+                                    nested_slot +: {
+                                        fdrop_in := KitFileDrop{
+                                            zone_id: "inner-dlg"
+                                            multiple: false
+                                        }
+                                    }
+                                }
+                            }
+                            tv := KitTreeView{ width: Fill, height: 180.0 }
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, v)
+            });
+            cx.widget_tree().set_root_widget(root.clone());
+
+            // Populate 600-node tree to verify bounded zero-WidgetRef mounting & post-Align semantics:
+            let mut specs = Vec::with_capacity(610);
+            for g in 0..10 {
+                let gid = format!("grp-{g}");
+                specs.push(crate::components::tree_view::TreeNodeSpec::folder(
+                    &gid,
+                    None,
+                    format!("group-{g}"),
+                ));
+                for item in 0..59 {
+                    specs.push(crate::components::tree_view::TreeNodeSpec::leaf(
+                        format!("{gid}-leaf-{item}"),
+                        Some(&gid),
+                        format!("file_{item}.rs"),
+                    ));
+                }
+            }
+            let tv_ref = root.kit_tree_view(&cx, ids!(tv));
+            tv_ref.try_set_nodes(&mut cx, specs).expect("valid tree");
+            for g in 0..10 {
+                let _ = tv_ref.expand_node(&mut cx, &format!("grp-{g}"));
+            }
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            assert_eq!(tv_ref.visible_row_count(), 600);
+            assert!(
+                tv_ref.mounted_row_count() <= 16,
+                "600-row direct KitTreeView must mount <= 16 rows, got {}",
+                tv_ref.mounted_row_count()
+            );
+            let mut child_count = 0usize;
+            root.widget(&cx, ids!(tv))
+                .children(&mut |_, _| child_count += 1);
+            assert_eq!(
+                child_count, 0,
+                "Direct GPU KitTreeView must allocate zero child WidgetRefs"
+            );
+            let tv_row0_rect = root
+                .widget(&cx, ids!(tv))
+                .borrow::<crate::components::tree_view::KitTreeView>()
+                .expect("KitTreeView")
+                .semantics_part_area(1)
+                .rect_union(&cx);
+            assert!(
+                tv_row0_rect.pos.x >= 350.0,
+                "KitTreeView semantics_part_area must resolve post-Align x >= 350, got {:?}",
+                tv_row0_rect
+            );
+
+            // 1. KitInputOtp DSL `value: "482"` seeds slots 0..3 and handles a11y REPLACE_TEXT:
+            let otp_w = root.widget(&cx, ids!(otp));
+            assert_eq!(root.kit_input_otp(&cx, ids!(otp)).value(), "482");
+            let otp_uid = otp_w.widget_uid();
+            let otp_acts = cx.capture_actions(|cx| {
+                let mut inner = otp_w
+                    .borrow_mut::<crate::components::forms_ext::KitInputOtp>()
+                    .expect("KitInputOtp");
+                let res = inner.handle_action(
+                    cx,
+                    &a11y_tree::ActionRequest {
+                        req: 1,
+                        node: a11y_tree::NodeId(otp_uid.0),
+                        action: a11y_tree::Actions::REPLACE_TEXT,
+                        arg: a11y_tree::ActionArg::Replace(3, 3, "905".to_owned()),
+                    },
+                    &mut Scope::empty(),
+                );
+                assert_eq!(res, a11y_tree::ActionResult::Handled);
+            });
+            assert_eq!(
+                root.kit_input_otp(&cx, ids!(otp)).completed(&otp_acts),
+                Some("482905".to_owned())
+            );
+
+            // 2. KitNativeSelect opens grouped popup on click, blocks disabled option, and commits enabled option:
+            let nsel_rect = root.widget(&cx, ids!(nsel)).area().rect_union(&cx);
+            let nsel_pt = nsel_rect.pos + nsel_rect.size * 0.5;
+            root.handle_event(&mut cx, &mouse_down(nsel_pt, 0.2), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_up(nsel_pt, 0.22), &mut Scope::empty());
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                cx.sweep_lock_area().is_some(),
+                "KitNativeSelect grouped popup must engage sweep_lock"
+            );
+            let nsel_acts = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::KeyDown(KeyEvent {
+                        key_code: KeyCode::ArrowDown,
+                        is_repeat: false,
+                        modifiers: KeyModifiers::default(),
+                        time: 0.25,
+                    }),
+                    &mut Scope::empty(),
+                );
+                root.handle_event(
+                    cx,
+                    &Event::KeyDown(KeyEvent {
+                        key_code: KeyCode::ReturnKey,
+                        is_repeat: false,
+                        modifiers: KeyModifiers::default(),
+                        time: 0.28,
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            assert_eq!(
+                root.kit_native_select(&cx, ids!(nsel)).changed(&nsel_acts),
+                Some("done".to_owned())
+            );
+            assert!(
+                cx.sweep_lock_area().is_none(),
+                "KitNativeSelect commit must release sweep_lock"
+            );
+
+            // 3. KitFileDrop routes FileDialogAction strictly to matching dialog_id (outer vs nested inner):
+            let inner_uid = root.widget(&cx, ids!(fdrop_in)).widget_uid();
+            let inner_dlg_id = LiveId::from_num(live_id!(kit_file_drop_dlg).0, inner_uid.0);
+            let loaded = cx.capture_actions(|cx| {
+                cx.action(FileDialogAction::FileLoaded {
+                    id: inner_dlg_id,
+                    files: vec![VirtualFile {
+                        name: "schema.json".to_owned(),
+                        mime: "application/json".to_owned(),
+                        bytes: Arc::from(&b"{}"[..]),
+                        size: 2,
+                    }],
+                });
+            });
+            root.handle_event(&mut cx, &Event::Actions(loaded), &mut Scope::empty());
+            assert_eq!(
+                root.kit_file_drop(&cx, ids!(fdrop_in))
+                    .accepted_files()
+                    .len(),
+                1
+            );
+            assert_eq!(
+                root.kit_file_drop(&cx, ids!(fdrop)).accepted_files().len(),
+                0,
+                "Outer KitFileDrop must not consume nested inner FileDialogAction"
+            );
+
+            let cancelled = cx.capture_actions(|cx| {
+                cx.action(FileDialogAction::FileCancelled { id: inner_dlg_id });
+            });
+            root.handle_event(&mut cx, &Event::Actions(cancelled), &mut Scope::empty());
+            assert_eq!(
+                root.kit_file_drop(&cx, ids!(fdrop_in))
+                    .accepted_files()
+                    .len(),
+                1,
+                "FileCancelled must preserve already-accepted files"
+            );
+            assert_eq!(
+                root.kit_file_drop(&cx, ids!(fdrop_in))
+                    .picker_cancel_count(),
+                1
+            );
+
+            // 4. Compile-verify all custom GLSL shaders up front so zero `[E] draw shader` errors
+            //    can occur at runtime on WebGL2 or Metal:
+            cx.with_vm(|vm| {
+                for (label, compiled) in [
+                    (
+                        "DrawKitAvatarDisc",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitAvatar.draw_disc,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitSpinnerArc",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitSpinner.draw_arc,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitFileDropZone",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitFileDrop.draw_zone,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitOtpSlot",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitInputOtp.draw_slot,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitNativeSelectPopup",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitNativeSelect.draw_popup,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitInputChrome",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitNativeSelect.draw_chrome,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitTreeSurface",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitTreeView.draw_surface,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                    (
+                        "DrawKitTreeRow",
+                        script_eval!(vm, {
+                            mod.shader.test_compile_draw_source(
+                                mod.kit.KitTreeView.draw_row,
+                                "glsl",
+                                false
+                            )
+                        }),
+                    ),
+                ] {
+                    let src = vm
+                        .heap()
+                        .string_with(compiled, |_heap, text| text.to_owned())
+                        .expect("shader compiler returns string");
+                    assert!(
+                        !src.starts_with("ERRORS:") && !src.is_empty(),
+                        "{label} GLSL compile failed: {src}"
+                    );
+                }
+            });
+        });
+    }
 }

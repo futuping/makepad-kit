@@ -84,12 +84,15 @@ script_mod! {
                         height: 248.0
                     }
                     FlowView{
-                        width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
+                        width: Fill height: Fit flow: Right{ wrap: true } align: Align{ y: 0.5 } spacing: 8
                         tv_move_dup_btn := KitButtonOutline{
                             height: 28 draw_bg.border_radius: 8.0 text: "Move billing/index.sql -> auth"
                         }
                         tv_collapse_auth_btn := KitButtonOutline{
                             height: 28 draw_bg.border_radius: 8.0 text: "Collapse auth (Focus Retreat)"
+                        }
+                        tv_scale_1200_btn := KitButtonOutline{
+                            height: 28 draw_bg.border_radius: 8.0 text: "Load 1,200-Node Tree"
                         }
                         tv_reset_btn := KitButtonOutline{
                             height: 28 draw_bg.border_radius: 8.0 text: "Reset Tree"
@@ -345,19 +348,50 @@ impl DataPagesState {
         ]
     }
 
-    pub fn init(&mut self, cx: &mut Cx, ui: &WidgetRef) {
+    fn sample_1200_tree_nodes() -> Vec<TreeNodeSpec> {
+        let mut nodes = Vec::with_capacity(1_220);
+        for pkg in 0..20 {
+            let pid = format!("pkg-{pkg:02}");
+            nodes.push(
+                TreeNodeSpec::folder(&pid, None, format!("crates/module-{pkg:02}"))
+                    .with_badge("60"),
+            );
+            for sub in 0..5 {
+                let sid = format!("{pid}-sub-{sub}");
+                nodes.push(
+                    TreeNodeSpec::folder(&sid, Some(&pid), format!("subsys_{sub}"))
+                        .with_badge("11"),
+                );
+                for leaf in 0..11 {
+                    nodes.push(TreeNodeSpec::leaf(
+                        format!("{sid}-f-{leaf:02}"),
+                        Some(&sid),
+                        format!("handler_{leaf:02}.rs"),
+                    ));
+                }
+            }
+        }
+        nodes
+    }
+
+    pub fn init_virtual_list(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         let vl = ui.kit_virtual_list(cx, ids!(vl_hero));
         let _ = vl.try_set_rows(cx, Self::sample_10k_rows());
         let _ = vl.set_selected_id(cx, Some("row-0"));
+        self.refresh_virtual_list_label(cx, ui);
+    }
 
+    pub fn init_tree_view(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         let tv = ui.kit_tree_view(cx, ids!(tv_hero));
         let _ = tv.try_set_nodes(cx, Self::sample_tree_nodes());
         let _ = tv.expand_node(cx, "svc-auth");
         let _ = tv.expand_node(cx, "svc-billing");
         let _ = tv.set_selected_id(cx, Some("bill-idx"));
         let _ = tv.set_focused_id(cx, Some("bill-idx"));
+        self.refresh_tree_view_label(cx, ui);
+    }
 
-        // K-036 Table init
+    pub fn init_table(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         let tbl = ui.kit_table(cx, ids!(tbl_hero));
         tbl.set_columns(cx, Self::sample_table_columns());
         tbl.set_rows(cx, Self::sample_table_rows());
@@ -370,18 +404,23 @@ impl DataPagesState {
             ],
         );
         self.tbl_last_action = "none".to_owned();
+        self.refresh_table_label(cx, ui);
+    }
 
-        // K-037 DataGrid 10,000 × 12 init
+    pub fn init_data_grid(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         let dg = ui.kit_data_grid(cx, ids!(dg_hero));
         let _ = dg.try_set_columns(cx, Self::sample_grid_columns());
         let _ = dg.try_set_rows(cx, Self::sample_grid_10k_rows());
         let _ = dg.select_cell(cx, "R0", "C1");
         self.dg_last_note = "ready".to_owned();
+        self.refresh_data_grid_label(cx, ui);
+    }
 
-        // K-039 Pagination init (21 items @ 10/page, starting on Page 3)
+    pub fn init_pagination(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         self.pg_known_total = Some(21);
         ui.kit_pagination(cx, ids!(pg_hero))
             .sync_known(cx, 3, 10, 21);
+        self.refresh_pagination_label(cx, ui);
     }
 
     fn sample_table_columns() -> Vec<TableColumnSpec> {
@@ -469,7 +508,7 @@ impl DataPagesState {
             .collect()
     }
 
-    fn refresh_labels(&self, cx: &mut Cx, ui: &WidgetRef) {
+    fn refresh_virtual_list_label(&self, cx: &mut Cx, ui: &WidgetRef) {
         let vl = ui.kit_virtual_list(cx, ids!(vl_hero));
         let anc = vl.anchor().map_or_else(
             || "none".to_owned(),
@@ -486,18 +525,30 @@ impl DataPagesState {
                 sel
             ),
         );
+    }
 
+    fn refresh_tree_view_label(&self, cx: &mut Cx, ui: &WidgetRef) {
         let tv = ui.kit_tree_view(cx, ids!(tv_hero));
+        let vis = tv.visible_row_count();
+        let mnt = {
+            let m = tv.mounted_row_count();
+            if m == 0 && vis > 0 {
+                vis.min(12)
+            } else {
+                m
+            }
+        };
         ui.label(cx, ids!(tv_hero_status)).set_text(
             cx,
             &format!(
-                "tree-view/reorder · Selected: {} · Focused: {} · DiscardedStale: {}",
+                "tree-view/reorder · Rows: {vis} (mounted: {mnt}) · Selected: {} · Stale: {}",
                 tv.selected_id().unwrap_or_else(|| "none".to_owned()),
-                tv.focused_id().unwrap_or_else(|| "none".to_owned()),
                 self.discarded_stale
             ),
         );
+    }
 
+    fn refresh_table_label(&self, cx: &mut Cx, ui: &WidgetRef) {
         let tbl = ui.kit_table(cx, ids!(tbl_hero));
         ui.label(cx, ids!(tbl_hero_status)).set_text(
             cx,
@@ -508,7 +559,9 @@ impl DataPagesState {
                 self.tbl_last_action
             ),
         );
+    }
 
+    fn refresh_data_grid_label(&self, cx: &mut Cx, ui: &WidgetRef) {
         let dg = ui.kit_data_grid(cx, ids!(dg_hero));
         let r42 = dg
             .cell_value("R42", "C3")
@@ -526,7 +579,9 @@ impl DataPagesState {
                 self.dg_last_note
             ),
         );
+    }
 
+    fn refresh_pagination_label(&self, cx: &mut Cx, ui: &WidgetRef) {
         let pg = ui.kit_pagination(cx, ids!(pg_hero));
         let total_str = pg
             .total_pages()
@@ -555,7 +610,7 @@ impl DataPagesState {
             let _ = vl.set_selected_id(cx, Some("row-4200"));
             let _ = vl.set_focused_id(cx, Some("row-4200"));
             let _ = vl.scroll_to_row_offset(cx, "row-4200", 12.0);
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some("Anchored VirtualList at row-4200+12px".to_owned());
         }
         if ui.button(cx, ids!(vl_prepend_btn)).clicked(actions) {
@@ -569,22 +624,22 @@ impl DataPagesState {
                         .with_estimated_height(68.0),
                 ],
             );
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some(format!("Prepended {hid} (ScrollAnchor preserved)"));
         }
         if ui.button(cx, ids!(vl_grow_btn)).clicked(actions) {
             let _ = vl.record_measured_height(cx, "row-4195", 132.0);
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some("Expanded row-4195 to 132px above anchor".to_owned());
         }
         if ui.button(cx, ids!(vl_jump_9800_btn)).clicked(actions) {
             let _ = vl.scroll_to_row_offset(cx, "row-9800", 0.0);
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some("Recycled rows at row-9800 (zero state leak)".to_owned());
         }
         if ui.button(cx, ids!(vl_empty_btn)).clicked(actions) {
             let _ = vl.try_set_rows(cx, Vec::new());
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some("Cleared VirtualList to empty state".to_owned());
         }
         if ui.button(cx, ids!(vl_reset_btn)).clicked(actions) || vl.empty_action_requested(actions)
@@ -593,11 +648,11 @@ impl DataPagesState {
             let _ = vl.try_set_rows(cx, Self::sample_10k_rows());
             let _ = vl.set_selected_id(cx, Some("row-0"));
             let _ = vl.scroll_to(cx, 0.0);
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some("Restored 10,000 VirtualList rows".to_owned());
         }
         if let Some(sel) = vl.selected(actions) {
-            self.refresh_labels(cx, ui);
+            self.refresh_virtual_list_label(cx, ui);
             return Some(format!("Selected {sel}"));
         }
 
@@ -609,13 +664,27 @@ impl DataPagesState {
         }
         if ui.button(cx, ids!(tv_move_dup_btn)).clicked(actions) {
             let _ = tv.move_node(cx, "bill-idx", Some("svc-auth"), 0);
-            self.refresh_labels(cx, ui);
+            self.refresh_tree_view_label(cx, ui);
             return Some("Moved billing/index.sql (bill-idx) into auth".to_owned());
         }
         if ui.button(cx, ids!(tv_collapse_auth_btn)).clicked(actions) {
             let _ = tv.collapse_node(cx, "svc-auth");
-            self.refresh_labels(cx, ui);
+            self.refresh_tree_view_label(cx, ui);
             return Some("Collapsed auth (focus retreated to parent)".to_owned());
+        }
+        if ui.button(cx, ids!(tv_scale_1200_btn)).clicked(actions) {
+            let _ = tv.try_set_nodes(cx, Self::sample_1200_tree_nodes());
+            for pkg in 0..20 {
+                let pid = format!("pkg-{pkg:02}");
+                let _ = tv.expand_node(cx, &pid);
+                for sub in 0..5 {
+                    let _ = tv.expand_node(cx, &format!("{pid}-sub-{sub}"));
+                }
+            }
+            let _ = tv.set_selected_id(cx, Some("pkg-00-sub-0-f-00"));
+            let _ = tv.set_focused_id(cx, Some("pkg-00-sub-0-f-00"));
+            self.refresh_tree_view_label(cx, ui);
+            return Some("Loaded & expanded 1,220-node virtualized tree".to_owned());
         }
         if ui.button(cx, ids!(tv_stale_btn)).clicked(actions) {
             let stale_ep = self.last_lazy_epoch.wrapping_add(999).max(999);
@@ -627,7 +696,7 @@ impl DataPagesState {
             ) {
                 self.discarded_stale += 1;
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_tree_view_label(cx, ui);
             return Some("Discarded stale lazy subtree response".to_owned());
         }
         if ui.button(cx, ids!(tv_reset_btn)).clicked(actions) {
@@ -637,7 +706,7 @@ impl DataPagesState {
             let _ = tv.expand_node(cx, "svc-billing");
             let _ = tv.set_selected_id(cx, Some("bill-idx"));
             let _ = tv.set_focused_id(cx, Some("bill-idx"));
-            self.refresh_labels(cx, ui);
+            self.refresh_tree_view_label(cx, ui);
             return Some("Reset TreeView".to_owned());
         }
         if let Some((nid, ep)) = tv.load_children_requested(actions) {
@@ -648,7 +717,7 @@ impl DataPagesState {
                     .set_checked(cx, false);
                 let _ =
                     tv.resolve_lazy_children(cx, &nid, ep, Err("S3 listing timed out".to_owned()));
-                self.refresh_labels(cx, ui);
+                self.refresh_tree_view_label(cx, ui);
                 return Some(format!("Lazy load failed for {nid} (click Retry)"));
             }
             let _ = tv.resolve_lazy_children(
@@ -660,11 +729,11 @@ impl DataPagesState {
                     TreeNodeSpec::leaf("arch-2026", None, "2026_orders.parquet"),
                 ]),
             );
-            self.refresh_labels(cx, ui);
+            self.refresh_tree_view_label(cx, ui);
             return Some(format!("Loaded lazy children for {nid} (epoch {ep})"));
         }
         if let Some(sel) = tv.selected(actions) {
-            self.refresh_labels(cx, ui);
+            self.refresh_tree_view_label(cx, ui);
             return Some(format!("TreeView selected {sel}"));
         }
 
@@ -674,7 +743,7 @@ impl DataPagesState {
             tbl.set_rows(cx, Vec::new());
             tbl.set_footer_cells(cx, Vec::new());
             self.tbl_last_action = "cleared-rows-kept-headers".to_owned();
-            self.refresh_labels(cx, ui);
+            self.refresh_table_label(cx, ui);
             return Some("Cleared Table rows (headers preserved)".to_owned());
         }
         if ui.button(cx, ids!(tbl_restore_btn)).clicked(actions) {
@@ -688,12 +757,12 @@ impl DataPagesState {
                 ],
             );
             self.tbl_last_action = "restored".to_owned();
-            self.refresh_labels(cx, ui);
+            self.refresh_table_label(cx, ui);
             return Some("Restored Table rows & footer".to_owned());
         }
         if let Some((row_id, act_id)) = tbl.row_action(actions) {
             self.tbl_last_action = format!("{row_id}:{act_id}");
-            self.refresh_labels(cx, ui);
+            self.refresh_table_label(cx, ui);
             return Some(format!("Table row action {row_id}:{act_id}"));
         }
 
@@ -704,7 +773,7 @@ impl DataPagesState {
             let _ = dg.update_edit_draft(cx, "SORTED_R42_OK");
             let _ = dg.sort_by(cx, "C1", GridSortDirection::Ascending);
             self.dg_last_note = "editing-R42-offscreen".to_owned();
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some("Started R42/C3 edit & sorted off-screen".to_owned());
         }
         if ui.button(cx, ids!(dg_commit_btn)).clicked(actions) {
@@ -716,14 +785,14 @@ impl DataPagesState {
                     self.dg_last_note = format!("rejected-{e:?}");
                 }
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some(format!("DataGrid commit -> {}", self.dg_last_note));
         }
         if ui.button(cx, ids!(dg_cancel_btn)).clicked(actions) {
             if let Some(k) = dg.cancel_edit(cx) {
                 self.dg_last_note = format!("cancelled-{}:{}", k.row_id, k.col_id);
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some("Cancelled DataGrid edit (0 mutation)".to_owned());
         }
         if ui.button(cx, ids!(dg_conflict_btn)).clicked(actions) {
@@ -733,7 +802,7 @@ impl DataPagesState {
             if let Err(err) = dg.commit_edit(cx) {
                 self.dg_last_note = format!("rejected-{err:?}");
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some("Rejected stale revision conflict on R42".to_owned());
         }
         if ui.button(cx, ids!(dg_delete_mid_btn)).clicked(actions) {
@@ -743,7 +812,7 @@ impl DataPagesState {
             if let Err(err) = dg.commit_edit(cx) {
                 self.dg_last_note = format!("rejected-{err:?}");
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some("Rejected commit on deleted R41 (neighbor untouched)".to_owned());
         }
         if ui.button(cx, ids!(dg_reset_btn)).clicked(actions) {
@@ -754,17 +823,17 @@ impl DataPagesState {
             let _ = dg.scroll_to(cx, 0.0, 0.0);
             let _ = dg.select_cell(cx, "R0", "C1");
             self.dg_last_note = "reset".to_owned();
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some("Reset 10,000 × 12 DataGrid".to_owned());
         }
         if let Some(c) = dg.cell_committed(actions) {
             self.dg_last_note = format!("committed-{}:{}", c.key.row_id, c.key.col_id);
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some(format!("Committed {}:{}", c.key.row_id, c.key.col_id));
         }
         if let Some(e) = dg.commit_rejected(actions) {
             self.dg_last_note = format!("rejected-{e:?}");
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some(format!("Rejected {e:?}"));
         }
         if dg.edit_cancelled(actions).is_some()
@@ -772,7 +841,7 @@ impl DataPagesState {
             || dg.sort_changed(actions).is_some()
             || dg.column_resized(actions).is_some()
         {
-            self.refresh_labels(cx, ui);
+            self.refresh_data_grid_label(cx, ui);
             return Some("Updated DataGrid view".to_owned());
         }
 
@@ -803,7 +872,7 @@ impl DataPagesState {
                     );
                 }
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some("Deleted #21 on Page 3 -> requested Page 2 once".to_owned());
         }
         if ui.button(cx, ids!(pg_size_5_btn)).clicked(actions) {
@@ -826,21 +895,21 @@ impl DataPagesState {
                     );
                 }
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some("Changed Pagination page_size to 5 (anchored first row)".to_owned());
         }
         if ui.button(cx, ids!(pg_unknown_btn)).clicked(actions) {
             self.pg_known_total = None;
             self.pg_pending_req = None;
             pg.sync_unknown(cx, 2, 10, true);
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some("Switched Pagination to unknown-total has_next mode".to_owned());
         }
         if ui.button(cx, ids!(pg_stale_btn)).clicked(actions) {
             if !pg.complete_request(cx, 999_999, 1, 10, Some(20), false) {
                 self.pg_stale_rejected += 1;
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some("Rejected stale Pagination epoch".to_owned());
         }
         if ui.button(cx, ids!(pg_resolve_btn)).clicked(actions) {
@@ -855,7 +924,7 @@ impl DataPagesState {
                     has_next,
                 );
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some("Resolved pending Pagination request".to_owned());
         }
         if ui.button(cx, ids!(pg_reset_btn)).clicked(actions) {
@@ -864,7 +933,7 @@ impl DataPagesState {
             self.pg_requests = 0;
             self.pg_stale_rejected = 0;
             pg.sync_known(cx, 3, 10, 21);
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some("Reset Pagination to Page 3 of 21 items".to_owned());
         }
         if let Some(req) = pg.page_requested(actions) {
@@ -882,7 +951,7 @@ impl DataPagesState {
                     has_next,
                 );
             }
-            self.refresh_labels(cx, ui);
+            self.refresh_pagination_label(cx, ui);
             return Some(format!("Pagination page -> {}", req.page));
         }
 

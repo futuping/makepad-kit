@@ -1,13 +1,22 @@
 //! Hierarchical tree view (`K-035 KitTreeView`, `features = ["data"]`)
 //! aligned with `shadcn/ui` Base file-tree / sidebar-tree tokens.
 //!
-//! Separates `expanded_ids` from `selected_id`, flattens visible rows iteratively (cycle-safe
-//! up to `MAX_TREE_DEPTH`), mounts only the visible viewport + bounded overscan window, supports
-//! WAI-ARIA `ArrowRight`/`ArrowLeft`/`ArrowUp`/`ArrowDown`/`Home`/`End` parent-child navigation
-//! (retreating keyboard focus to a parent node whenever a branch containing focus collapses),
-//! guards lazy async child loading by monotonic `epoch` (discarding stale or deleted subtree
-//! responses), and preserves `NodeId` identity across duplicate-named child reordering.
-use crate::{makepad_widgets::*, navigation};
+//! High-performance direct GPU-rendered virtualized tree:
+//! - Separates `expanded_ids` from `selected_id`, flattens visible rows iteratively (cycle-safe
+//!   up to `MAX_TREE_DEPTH`), and renders only the visible viewport + bounded overscan window
+//!   directly via inline `DrawKitTreeRow` + `DrawSvg` + `DrawText` calls with zero child
+//!   `WidgetRef` allocations and zero `cx.widget_tree_mark_dirty` global `WidgetTree` rebuilds.
+//! - Uses O(1) mathematical row hit-testing with post-`Align` coordinate resolution and
+//!   exposes per-row `Role::TreeItem` nodes via `Widget::semantics_parts`.
+//! - Supports WAI-ARIA `ArrowRight`/`ArrowLeft`/`ArrowUp`/`ArrowDown`/`Home`/`End` navigation
+//!   (retreating keyboard focus to a parent node whenever a branch containing focus collapses),
+//!   monotonic `epoch` lazy async child loading, and `NodeId`-stable duplicate-name reordering.
+
+use crate::{
+    components::host::resolved_area_rect,
+    makepad_widgets::{makepad_draw::DrawSvg, *},
+    navigation,
+};
 pub use makepad_kit_model::{
     FlatTreeRow, TreeDataError, TreeExpandOutcome, TreeKeyAction, TreeLoadState, TreeMoveError,
     TreeNodeSpec, TreeViewMetrics, TreeViewState, MAX_TREE_DEPTH,
@@ -32,16 +41,13 @@ pub enum KitTreeViewAction {
     },
 }
 
-#[derive(Clone, Debug, Default)]
-enum KitTreeRowEvent {
-    #[default]
-    None,
-    ToggleChevron(String),
-    RetryLoad(String),
-    SelectRow {
-        node_id: String,
-        double_click: bool,
-    },
+#[derive(Clone, Copy, Debug)]
+struct MountedTreeRowHit {
+    row_idx: usize,
+    area: Area,
+    rect: Rect,
+    chevron_x_range: Option<(f64, f64)>,
+    retry_x_start: Option<f64>,
 }
 
 script_mod! {
@@ -64,32 +70,47 @@ script_mod! {
         ..mod.draw.DrawQuad
     }
 
-    mod.kit.KitTreeRowWidgetBase = #(KitTreeRowWidget::register_widget(vm))
-    mod.kit.KitTreeRowWidget = set_type_default() do mod.kit.KitTreeRowWidgetBase{
+    mod.kit.KitTreeViewBase = #(KitTreeView::register_widget(vm))
+    mod.kit.KitTreeView = set_type_default() do mod.kit.KitTreeViewBase{
         width: Fill
-        height: #(MD.row_height_px as f64)
+        height: 288.0
+        visible: true
+        enabled: true
+        controlled: false
+        a11y_name: "Tree view"
+        empty_title: "Empty tree"
+        empty_description: "No tree nodes configured."
 
         fg_color: p.foreground
         muted_color: p.muted
         danger_color: p.destructive_ink
 
-        icon_chev_right: mod.kit.KitIconSm{
-            draw_icon +: { svg: mod.kit.icons.chevron_right color: p.muted }
+        draw_guide +: {
+            color: p.separator
         }
-        icon_chev_down: mod.kit.KitIconSm{
-            draw_icon +: { svg: mod.kit.icons.chevron_down color: p.muted }
+        draw_chev_right +: {
+            svg: mod.kit.icons.chevron_right
+            color: p.muted
         }
-        icon_folder: mod.kit.KitIcon{
-            draw_icon +: { svg: mod.kit.icons.folder color: p.muted }
+        draw_chev_down +: {
+            svg: mod.kit.icons.chevron_down
+            color: p.muted
         }
-        icon_folder_open: mod.kit.KitIcon{
-            draw_icon +: { svg: mod.kit.icons.folder_open color: p.foreground }
+        draw_folder +: {
+            svg: mod.kit.icons.folder
+            color: p.muted
         }
-        icon_file: mod.kit.KitIcon{
-            draw_icon +: { svg: mod.kit.icons.file color: p.muted }
+        draw_folder_open +: {
+            svg: mod.kit.icons.folder_open
+            color: p.foreground
         }
-        icon_error: mod.kit.KitIcon{
-            draw_icon +: { svg: mod.kit.icons.triangle_alert color: p.destructive_ink }
+        draw_file +: {
+            svg: mod.kit.icons.file
+            color: p.muted
+        }
+        draw_error +: {
+            svg: mod.kit.icons.triangle_alert
+            color: p.destructive_ink
         }
 
         draw_label +: {
@@ -114,7 +135,7 @@ script_mod! {
             }
         }
 
-        draw_bg +: {
+        draw_row +: {
             border_radius: #(MD.row_radius_px as f64)
             selected_fill: uniform(p.secondary)
             hover_fill: uniform(p.ghost_hover)
@@ -140,20 +161,6 @@ script_mod! {
                 return (base + stroke) * (1.0 - 0.45 * self.disabled)
             }
         }
-    }
-
-    mod.kit.KitTreeViewBase = #(KitTreeView::register_widget(vm))
-    mod.kit.KitTreeView = set_type_default() do mod.kit.KitTreeViewBase{
-        width: Fill
-        height: 288.0
-        visible: true
-        enabled: true
-        controlled: false
-        a11y_name: "Tree view"
-        empty_title: "Empty tree"
-        empty_description: "No tree nodes configured."
-
-        row_template: mod.kit.KitTreeRowWidget{}
 
         draw_empty_title +: {
             color: p.foreground
@@ -255,408 +262,6 @@ pub struct DrawKitTreeScrollbar {
     draw_super: DrawQuad,
 }
 
-#[derive(Script, ScriptHook, WidgetRef, WidgetSet, WidgetRegister)]
-pub struct KitTreeRowWidget {
-    #[uid]
-    uid: WidgetUid,
-    #[source]
-    source: ScriptObjectRef,
-    #[walk]
-    walk: Walk,
-    #[live]
-    draw_bg: DrawKitTreeRow,
-    #[live]
-    draw_label: DrawText,
-    #[live]
-    draw_label_selected: DrawText,
-    #[live]
-    draw_badge: DrawText,
-    #[live]
-    fg_color: Vec4f,
-    #[live]
-    muted_color: Vec4f,
-    #[live]
-    danger_color: Vec4f,
-    #[live]
-    icon_chev_right: WidgetRef,
-    #[live]
-    icon_chev_down: WidgetRef,
-    #[live]
-    icon_folder: WidgetRef,
-    #[live]
-    icon_folder_open: WidgetRef,
-    #[live]
-    icon_file: WidgetRef,
-    #[live]
-    icon_error: WidgetRef,
-
-    #[rust]
-    node_id: String,
-    #[rust]
-    label: String,
-    #[rust]
-    badge: Option<String>,
-    #[rust]
-    accessible_path: String,
-    #[rust]
-    depth: usize,
-    #[rust]
-    is_folder: bool,
-    #[rust]
-    has_expand_affordance: bool,
-    #[rust]
-    expanded: bool,
-    #[rust]
-    selected: bool,
-    #[rust]
-    focused: bool,
-    #[rust]
-    enabled: bool,
-    #[rust]
-    load_state: TreeLoadState,
-    #[rust]
-    hovered: bool,
-    #[rust]
-    last_chevron_x_range: Option<(f64, f64)>,
-    #[rust]
-    last_retry_x_start: Option<f64>,
-}
-
-impl KitTreeRowWidget {
-    fn bind_flat_row(&mut self, row: &FlatTreeRow, parent_enabled: bool, show_focus: bool) {
-        if self.node_id != row.id {
-            self.hovered = false;
-        }
-        self.node_id = row.id.clone();
-        self.label = row.label.clone();
-        self.badge = row.badge.clone();
-        self.accessible_path = row.accessible_path.clone();
-        self.depth = row.depth;
-        self.is_folder = row.is_folder;
-        self.has_expand_affordance = row.has_expand_affordance;
-        self.expanded = row.expanded;
-        self.selected = row.selected;
-        self.enabled = parent_enabled && row.enabled;
-        self.focused = self.enabled && show_focus && row.focused;
-        self.load_state = row.load_state.clone();
-    }
-
-    fn accessible_name(&self) -> String {
-        let mut s = self.accessible_path.clone();
-        if let Some(b) = &self.badge {
-            if !b.is_empty() {
-                s.push_str(" (");
-                s.push_str(b);
-                s.push(')');
-            }
-        }
-        match &self.load_state {
-            TreeLoadState::Ready => {}
-            TreeLoadState::Loading { .. } => s.push_str(" · Loading…"),
-            TreeLoadState::Error { message } => {
-                s.push_str(" · Error: ");
-                s.push_str(message);
-                s.push_str(" (Retry)");
-            }
-        }
-        s
-    }
-}
-
-impl WidgetNode for KitTreeRowWidget {
-    fn widget_uid(&self) -> WidgetUid {
-        self.uid
-    }
-
-    fn walk(&mut self, _cx: &mut Cx) -> Walk {
-        self.walk
-    }
-
-    fn area(&self) -> Area {
-        self.draw_bg.area()
-    }
-
-    fn redraw(&mut self, cx: &mut Cx) {
-        self.draw_bg.redraw(cx);
-    }
-}
-
-impl Widget for KitTreeRowWidget {
-    fn semantics(&self, _cx: &Cx, node: &mut a11y_tree::Node) {
-        node.role = a11y_tree::Role::TreeItem;
-        node.states.set(a11y_tree::States::DISABLED, !self.enabled);
-        node.states.set(a11y_tree::States::SELECTED, self.selected);
-        node.states
-            .set(a11y_tree::States::FOCUSED, self.enabled && self.focused);
-        if self.is_folder {
-            node.states.set(a11y_tree::States::EXPANDED, self.expanded);
-        }
-        node.states.set(
-            a11y_tree::States::BUSY,
-            matches!(self.load_state, TreeLoadState::Loading { .. }),
-        );
-        node.states.set(
-            a11y_tree::States::INVALID,
-            matches!(self.load_state, TreeLoadState::Error { .. }),
-        );
-        makepad_platform::a11y::set_string(&mut node.name, &self.accessible_name());
-        makepad_platform::a11y::set_string(&mut node.value, &self.node_id);
-        let mut acts = a11y_tree::Actions::empty();
-        if self.enabled {
-            acts = acts | a11y_tree::Actions::PRESS | a11y_tree::Actions::SELECT;
-            if self.is_folder {
-                acts = acts
-                    | if self.expanded {
-                        a11y_tree::Actions::COLLAPSE
-                    } else {
-                        a11y_tree::Actions::EXPAND
-                    };
-            }
-        }
-        node.actions = acts;
-    }
-
-    fn handle_action(
-        &mut self,
-        cx: &mut Cx,
-        action: &a11y_tree::ActionRequest,
-        _scope: &mut Scope,
-    ) -> a11y_tree::ActionResult {
-        if !self.enabled {
-            return a11y_tree::ActionResult::Disabled;
-        }
-        match action.action {
-            a11y_tree::Actions::EXPAND | a11y_tree::Actions::COLLAPSE if self.is_folder => {
-                cx.widget_action(
-                    self.uid,
-                    KitTreeRowEvent::ToggleChevron(self.node_id.clone()),
-                );
-                a11y_tree::ActionResult::Handled
-            }
-            a11y_tree::Actions::PRESS | a11y_tree::Actions::SELECT => {
-                if matches!(self.load_state, TreeLoadState::Error { .. }) {
-                    cx.widget_action(self.uid, KitTreeRowEvent::RetryLoad(self.node_id.clone()));
-                } else {
-                    cx.widget_action(
-                        self.uid,
-                        KitTreeRowEvent::SelectRow {
-                            node_id: self.node_id.clone(),
-                            double_click: false,
-                        },
-                    );
-                }
-                a11y_tree::ActionResult::Handled
-            }
-            _ => a11y_tree::ActionResult::Unhandled,
-        }
-    }
-
-    fn is_interactive(&self) -> bool {
-        false
-    }
-
-    fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
-        if !self.enabled {
-            return;
-        }
-        match event.hits(cx, self.draw_bg.area()) {
-            Hit::FingerHoverIn(_) => {
-                self.hovered = true;
-                cx.set_cursor(MouseCursor::Hand);
-                self.draw_bg.redraw(cx);
-            }
-            Hit::FingerHoverOut(_) => {
-                self.hovered = false;
-                self.draw_bg.redraw(cx);
-            }
-            Hit::FingerDown(fe) if fe.is_primary_hit() => {
-                if let Some(rx) = self.last_retry_x_start {
-                    if fe.abs.x >= rx {
-                        cx.widget_action(
-                            self.uid,
-                            KitTreeRowEvent::RetryLoad(self.node_id.clone()),
-                        );
-                        return;
-                    }
-                }
-                if let Some((cx0, cx1)) = self.last_chevron_x_range {
-                    if fe.abs.x >= cx0 && fe.abs.x <= cx1 {
-                        cx.widget_action(
-                            self.uid,
-                            KitTreeRowEvent::ToggleChevron(self.node_id.clone()),
-                        );
-                        return;
-                    }
-                }
-                cx.widget_action(
-                    self.uid,
-                    KitTreeRowEvent::SelectRow {
-                        node_id: self.node_id.clone(),
-                        double_click: fe.tap_count >= 2,
-                    },
-                );
-            }
-            _ => {}
-        }
-    }
-
-    fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let row_h = MD.row_height_px as f64;
-        let indent = (self.depth.min(16) as f64) * (MD.indent_per_level_px as f64);
-        let base_pad = MD.base_pad_x_px as f64;
-
-        self.draw_bg.selected = if self.selected { 1.0 } else { 0.0 };
-        self.draw_bg.hover = if self.hovered && self.enabled {
-            1.0
-        } else {
-            0.0
-        };
-        self.draw_bg.focus = if self.focused && self.enabled {
-            1.0
-        } else {
-            0.0
-        };
-        self.draw_bg.disabled = if self.enabled { 0.0 } else { 1.0 };
-
-        self.draw_bg.begin(
-            cx,
-            walk,
-            Layout {
-                flow: Flow::right(),
-                align: Align { x: 0.0, y: 0.5 },
-                padding: Inset {
-                    left: base_pad + indent,
-                    right: base_pad,
-                    top: 0.0,
-                    bottom: 0.0,
-                },
-                spacing: 6.0,
-                clip_x: true,
-                clip_y: true,
-                ..Default::default()
-            },
-        );
-
-        let has_chev = self.has_expand_affordance || self.is_folder;
-
-        // 1. Expand/collapse chevron slot (`16px` wide so folders and sibling leaves align cleanly!)
-        if has_chev {
-            let chev_icon = if self.expanded {
-                &self.icon_chev_down
-            } else {
-                &self.icon_chev_right
-            };
-            let _ = chev_icon.draw_walk(cx, scope, Walk::fixed(14.0, 14.0));
-        } else {
-            cx.walk_turtle(Walk::fixed(14.0, 14.0));
-        }
-
-        // 2. Folder / file / error icon (`16px`)
-        let main_icon = if matches!(self.load_state, TreeLoadState::Error { .. }) {
-            &self.icon_error
-        } else if self.is_folder {
-            if self.expanded {
-                &self.icon_folder_open
-            } else {
-                &self.icon_folder
-            }
-        } else {
-            &self.icon_file
-        };
-        let _ = main_icon.draw_walk(cx, scope, Walk::fixed(16.0, 16.0));
-
-        // 3. Trailing status/badge text measurement
-        let trailing_str: Option<(String, bool)> = match &self.load_state {
-            TreeLoadState::Loading { .. } => Some(("Loading…".to_owned(), false)),
-            TreeLoadState::Error { .. } => Some(("Retry".to_owned(), true)),
-            TreeLoadState::Ready => self
-                .badge
-                .as_ref()
-                .filter(|b| !b.is_empty())
-                .map(|b| (b.clone(), false)),
-        };
-
-        let avail_rem = cx.turtle().inner_width().max(20.0);
-        let trail_w = if let Some((ref t_txt, _)) = trailing_str {
-            let blaid =
-                self.draw_badge
-                    .layout(cx.cx.cx, 0.0, 0.0, None, false, Align::default(), t_txt);
-            (blaid.size_in_lpxs.width * self.draw_badge.font_scale) as f64 + 10.0
-        } else {
-            0.0
-        };
-        let label_col_w = (avail_rem - 42.0 - trail_w).max(20.0);
-
-        let alpha = if self.enabled { 1.0 } else { 0.55 };
-        let dt = if self.selected {
-            &mut self.draw_label_selected
-        } else {
-            &mut self.draw_label
-        };
-        dt.color = Vec4f {
-            w: self.fg_color.w * alpha,
-            ..self.fg_color
-        };
-        let llaid = dt.layout(
-            cx.cx.cx,
-            0.0,
-            0.0,
-            Some((label_col_w as f32) / dt.font_scale.max(0.0001)),
-            false,
-            Align::default(),
-            &self.label,
-        );
-        let th = (llaid.size_in_lpxs.height * dt.font_scale) as f64;
-        let y_off = ((row_h - th) * 0.5).max(0.0);
-        cx.begin_turtle(
-            Walk::fixed(label_col_w, row_h),
-            Layout {
-                padding: Inset {
-                    top: y_off,
-                    ..Default::default()
-                },
-                clip_x: true,
-                clip_y: true,
-                ..Default::default()
-            },
-        );
-        dt.draw_walk_laidout(cx, Walk::fit(), &llaid);
-        cx.end_turtle();
-
-        let mut has_retry_btn = false;
-        if let Some((t_txt, is_retry)) = trailing_str {
-            has_retry_btn = is_retry;
-            self.draw_badge.color = if is_retry {
-                self.danger_color
-            } else {
-                Vec4f {
-                    w: self.muted_color.w * alpha,
-                    ..self.muted_color
-                }
-            };
-            self.draw_badge
-                .draw_walk(cx, Walk::fit(), Align::default(), &t_txt);
-        }
-
-        self.draw_bg.end(cx);
-
-        // Compute hit sub-zones AFTER `self.draw_bg.end(cx)` so `area().rect(cx)` reflects this exact row!
-        let row_rect = self.draw_bg.area().rect(cx.cx);
-        if has_chev {
-            let chev_x0 = row_rect.pos.x + base_pad + indent;
-            self.last_chevron_x_range = Some((chev_x0 - 4.0, chev_x0 + 18.0));
-        } else {
-            self.last_chevron_x_range = None;
-        }
-        if has_retry_btn {
-            self.last_retry_x_start = Some(row_rect.pos.x + row_rect.size.x - trail_w - 8.0);
-        } else {
-            self.last_retry_x_start = None;
-        }
-        DrawStep::done()
-    }
-}
-
 #[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitTreeView {
     #[uid]
@@ -668,11 +273,40 @@ pub struct KitTreeView {
     #[live]
     draw_surface: DrawKitTreeSurface,
     #[live]
+    draw_row: DrawKitTreeRow,
+    #[live]
+    draw_guide: DrawColor,
+    #[live]
+    draw_chev_right: DrawSvg,
+    #[live]
+    draw_chev_down: DrawSvg,
+    #[live]
+    draw_folder: DrawSvg,
+    #[live]
+    draw_folder_open: DrawSvg,
+    #[live]
+    draw_file: DrawSvg,
+    #[live]
+    draw_error: DrawSvg,
+    #[live]
+    draw_label: DrawText,
+    #[live]
+    draw_label_selected: DrawText,
+    #[live]
+    draw_badge: DrawText,
+    #[live]
     draw_scrollbar: DrawKitTreeScrollbar,
     #[live]
     draw_empty_title: DrawText,
     #[live]
     draw_empty_desc: DrawText,
+
+    #[live]
+    fg_color: Vec4f,
+    #[live]
+    muted_color: Vec4f,
+    #[live]
+    danger_color: Vec4f,
 
     #[live(true)]
     pub visible: bool,
@@ -687,9 +321,6 @@ pub struct KitTreeView {
     #[live]
     pub empty_description: ArcStringMut,
 
-    #[live]
-    row_template: ScriptObjectRef,
-
     #[rust]
     seeded: bool,
     #[rust]
@@ -703,11 +334,13 @@ pub struct KitTreeView {
     #[rust]
     scroll_y_px: f64,
     #[rust]
+    drawn_surface_pos: DVec2,
+    #[rust]
     last_viewport_rect: Rect,
     #[rust]
-    row_pool: Vec<WidgetRef>,
+    mounted_rows: Vec<MountedTreeRowHit>,
     #[rust]
-    active_rows: Vec<WidgetRef>,
+    hovered_id: Option<String>,
     #[rust]
     focus_visible: bool,
     #[rust]
@@ -735,30 +368,15 @@ impl WidgetNode for KitTreeView {
         self.runtime_visible = visible;
         if self.visible != visible {
             self.visible = visible;
+            if !visible {
+                self.hovered_id = None;
+            }
             self.redraw(cx);
         }
     }
 
     fn redraw(&mut self, cx: &mut Cx) {
         self.draw_surface.redraw(cx);
-        for r in &self.active_rows {
-            r.redraw(cx);
-        }
-    }
-
-    fn children(&self, visit: &mut dyn FnMut(LiveId, WidgetRef)) {
-        for (i, row) in self.active_rows.iter().enumerate() {
-            visit(LiveId::from_num(live_id!(trow).0, i as u64), row.clone());
-        }
-    }
-
-    fn find_widgets_from_point(&self, cx: &Cx, point: DVec2, found: &mut dyn FnMut(&WidgetRef)) {
-        if !self.visible {
-            return;
-        }
-        for row in &self.active_rows {
-            row.find_widgets_from_point(cx, point, found);
-        }
     }
 }
 
@@ -783,8 +401,6 @@ impl ScriptHook for KitTreeView {
             self.visible = self.runtime_visible;
             self.enabled = self.runtime_enabled;
             self.controlled = self.runtime_controlled;
-            self.row_pool.clear();
-            self.active_rows.clear();
         } else {
             self.runtime_visible = self.visible;
             self.runtime_enabled = self.enabled;
@@ -796,6 +412,58 @@ impl ScriptHook for KitTreeView {
 impl KitTreeView {
     fn row_height() -> f64 {
         MD.row_height_px as f64
+    }
+
+    fn format_accessible_name(row: &FlatTreeRow) -> String {
+        let mut s = row.accessible_path.clone();
+        if let Some(b) = &row.badge {
+            if !b.is_empty() {
+                s.push_str(" (");
+                s.push_str(b);
+                s.push(')');
+            }
+        }
+        match &row.load_state {
+            TreeLoadState::Ready => {}
+            TreeLoadState::Loading { .. } => s.push_str(" · Loading…"),
+            TreeLoadState::Error { message } => {
+                s.push_str(" · Error: ");
+                s.push_str(message);
+                s.push_str(" (Retry)");
+            }
+        }
+        s
+    }
+
+    fn local_point(&self, cx: &Cx, abs_pt: DVec2) -> DVec2 {
+        let shift = resolved_area_rect(cx, self.draw_surface.area())
+            .map_or(DVec2::default(), |r| r.pos - self.drawn_surface_pos);
+        abs_pt - shift
+    }
+
+    fn hit_mounted_row(&self, local_pt: DVec2) -> Option<MountedTreeRowHit> {
+        if !self.last_viewport_rect.contains(local_pt) || self.mounted_rows.is_empty() {
+            return None;
+        }
+        let rh = Self::row_height();
+        let rel_y = local_pt.y - self.last_viewport_rect.pos.y + self.scroll_y_px;
+        if rel_y < 0.0 {
+            return None;
+        }
+        let target_idx = (rel_y / rh).floor() as usize;
+        let first_idx = self.mounted_rows[0].row_idx;
+        if target_idx >= first_idx {
+            let slot = target_idx - first_idx;
+            if let Some(&hit) = self.mounted_rows.get(slot) {
+                if hit.row_idx == target_idx && hit.rect.contains(local_pt) {
+                    return Some(hit);
+                }
+            }
+        }
+        self.mounted_rows
+            .iter()
+            .copied()
+            .find(|h| h.rect.contains(local_pt))
     }
 
     fn max_scroll_y(&self) -> f64 {
@@ -830,6 +498,7 @@ impl KitTreeView {
         if self.enabled != enabled {
             self.enabled = enabled;
             if !enabled {
+                self.hovered_id = None;
                 let a = self.draw_surface.area();
                 if !a.is_empty() && cx.has_key_focus(a) {
                     cx.set_key_focus(Area::Empty);
@@ -847,7 +516,6 @@ impl KitTreeView {
         self.state.try_set_nodes(specs)?;
         self.scroll_y_px = self.scroll_y_px.clamp(0.0, self.max_scroll_y());
         self.redraw(cx);
-        cx.widget_tree_mark_dirty(self.uid);
         Ok(())
     }
 
@@ -856,7 +524,6 @@ impl KitTreeView {
         match &out {
             TreeExpandOutcome::Expanded => {
                 self.redraw(cx);
-                cx.widget_tree_mark_dirty(self.uid);
             }
             TreeExpandOutcome::NeedsLazyLoad {
                 node_id: nid,
@@ -870,7 +537,6 @@ impl KitTreeView {
                     },
                 );
                 self.redraw(cx);
-                cx.widget_tree_mark_dirty(self.uid);
             }
             _ => {}
         }
@@ -888,7 +554,6 @@ impl KitTreeView {
             }
             self.scroll_y_px = self.scroll_y_px.clamp(0.0, self.max_scroll_y());
             self.redraw(cx);
-            cx.widget_tree_mark_dirty(self.uid);
         }
         out
     }
@@ -903,7 +568,6 @@ impl KitTreeView {
         let applied = self.state.resolve_lazy_children(parent_id, epoch, result)?;
         if applied {
             self.redraw(cx);
-            cx.widget_tree_mark_dirty(self.uid);
         }
         Ok(applied)
     }
@@ -917,7 +581,6 @@ impl KitTreeView {
     ) -> Result<(), TreeMoveError> {
         self.state.move_node(node_id, new_parent_id, target_index)?;
         self.redraw(cx);
-        cx.widget_tree_mark_dirty(self.uid);
         Ok(())
     }
 
@@ -926,7 +589,6 @@ impl KitTreeView {
         if removed {
             self.scroll_y_px = self.scroll_y_px.clamp(0.0, self.max_scroll_y());
             self.redraw(cx);
-            cx.widget_tree_mark_dirty(self.uid);
         }
         removed
     }
@@ -967,7 +629,7 @@ impl KitTreeView {
     }
 
     pub fn mounted_row_count(&self) -> usize {
-        self.active_rows.len()
+        self.mounted_rows.len()
     }
 
     pub fn selected(&self, actions: &Actions) -> Option<String> {
@@ -1002,7 +664,6 @@ impl KitTreeView {
             TreeExpandOutcome::Expanded => {
                 cx.widget_action(self.uid, KitTreeViewAction::Expanded(node_id.to_owned()));
                 self.redraw(cx);
-                cx.widget_tree_mark_dirty(self.uid);
             }
             TreeExpandOutcome::NeedsLazyLoad {
                 node_id: nid,
@@ -1016,7 +677,6 @@ impl KitTreeView {
                     },
                 );
                 self.redraw(cx);
-                cx.widget_tree_mark_dirty(self.uid);
             }
             TreeExpandOutcome::Collapsed { focus_retreated_to } => {
                 if let Some(ref fid) = focus_retreated_to {
@@ -1031,9 +691,38 @@ impl KitTreeView {
                     },
                 );
                 self.redraw(cx);
-                cx.widget_tree_mark_dirty(self.uid);
             }
             TreeExpandOutcome::Unchanged => {}
+        }
+    }
+
+    fn trigger_retry_load(&mut self, cx: &mut Cx, node_id: &str) {
+        if let Some(epoch) = self.state.retry_lazy_load(node_id) {
+            cx.widget_action(
+                self.uid,
+                KitTreeViewAction::LoadChildrenRequested {
+                    node_id: node_id.to_owned(),
+                    epoch,
+                },
+            );
+            self.redraw(cx);
+        }
+    }
+
+    fn select_row_from_pointer(&mut self, cx: &mut Cx, node_id: &str, double_click: bool) {
+        let surf = self.draw_surface.area();
+        self.pointer_focus_pending = true;
+        self.focus_visible = false;
+        navigation::set_keyboard_modality(cx, false);
+        cx.set_key_focus_from_user(surf);
+        if let Some(sel) = self.state.select_user(node_id, self.controlled) {
+            cx.widget_action(self.uid, KitTreeViewAction::Selected(sel));
+        }
+        if double_click {
+            self.apply_toggle_action(cx, node_id);
+            cx.widget_action(self.uid, KitTreeViewAction::Activated(node_id.to_owned()));
+        } else {
+            self.redraw(cx);
         }
     }
 }
@@ -1065,6 +754,75 @@ impl Widget for KitTreeView {
         };
     }
 
+    fn semantics_parts(&self, cx: &Cx, out: &mut Vec<(u64, Option<u64>, a11y_tree::Node)>) {
+        if !self.visible {
+            return;
+        }
+        let surf = self.draw_surface.area();
+        let tree_focused = self.enabled && !surf.is_empty() && cx.has_key_focus(surf);
+        let show_focus = tree_focused && self.focus_visible;
+        let flat = self.state.visible_rows();
+
+        for (slot_i, hit) in self.mounted_rows.iter().enumerate() {
+            if !hit.area.is_valid(cx) {
+                continue;
+            }
+            let Some(frow) = flat.get(hit.row_idx) else {
+                continue;
+            };
+            let row_enabled = self.enabled && frow.enabled;
+            let mut st = a11y_tree::States::empty();
+            st.set(a11y_tree::States::DISABLED, !row_enabled);
+            st.set(a11y_tree::States::SELECTED, frow.selected);
+            st.set(
+                a11y_tree::States::FOCUSED,
+                row_enabled && show_focus && frow.focused,
+            );
+            if frow.is_folder {
+                st.set(a11y_tree::States::EXPANDED, frow.expanded);
+                st.set(a11y_tree::States::COLLAPSED, !frow.expanded);
+            }
+            st.set(
+                a11y_tree::States::BUSY,
+                matches!(frow.load_state, TreeLoadState::Loading { .. }),
+            );
+            st.set(
+                a11y_tree::States::INVALID,
+                matches!(frow.load_state, TreeLoadState::Error { .. }),
+            );
+
+            let mut acts = a11y_tree::Actions::empty();
+            if row_enabled {
+                acts = acts | a11y_tree::Actions::PRESS | a11y_tree::Actions::SELECT;
+                if frow.is_folder {
+                    acts = acts
+                        | if frow.expanded {
+                            a11y_tree::Actions::COLLAPSE
+                        } else {
+                            a11y_tree::Actions::EXPAND
+                        };
+                }
+            }
+
+            let mut n = a11y_tree::Node {
+                role: a11y_tree::Role::TreeItem,
+                states: st,
+                actions: acts,
+                ..Default::default()
+            };
+            let acc_name = Self::format_accessible_name(frow);
+            makepad_platform::a11y::set_string(&mut n.name, &acc_name);
+            makepad_platform::a11y::set_string(&mut n.value, &frow.id);
+            out.push(((slot_i as u64) + 1, None, n));
+        }
+    }
+
+    fn semantics_part_area(&self, key: u64) -> Area {
+        self.mounted_rows
+            .get(key.saturating_sub(1) as usize)
+            .map_or(Area::Empty, |h| h.area)
+    }
+
     fn handle_action(
         &mut self,
         cx: &mut Cx,
@@ -1074,6 +832,43 @@ impl Widget for KitTreeView {
         if !self.enabled {
             return a11y_tree::ActionResult::Disabled;
         }
+        if let Some(part) = cx.a11y.action_part_key(action.node) {
+            let slot_i = part.saturating_sub(1) as usize;
+            let Some(row_idx) = self.mounted_rows.get(slot_i).map(|h| h.row_idx) else {
+                return a11y_tree::ActionResult::Unhandled;
+            };
+            let Some((nid, row_en, is_folder, is_err)) =
+                self.state.visible_rows().get(row_idx).map(|r| {
+                    (
+                        r.id.clone(),
+                        r.enabled,
+                        r.is_folder,
+                        matches!(r.load_state, TreeLoadState::Error { .. }),
+                    )
+                })
+            else {
+                return a11y_tree::ActionResult::Unhandled;
+            };
+            if !row_en {
+                return a11y_tree::ActionResult::Disabled;
+            }
+            return match action.action {
+                a11y_tree::Actions::EXPAND | a11y_tree::Actions::COLLAPSE if is_folder => {
+                    self.apply_toggle_action(cx, &nid);
+                    a11y_tree::ActionResult::Handled
+                }
+                a11y_tree::Actions::PRESS | a11y_tree::Actions::SELECT => {
+                    if is_err {
+                        self.trigger_retry_load(cx, &nid);
+                    } else {
+                        self.select_row_from_pointer(cx, &nid, false);
+                    }
+                    a11y_tree::ActionResult::Handled
+                }
+                _ => a11y_tree::ActionResult::Unhandled,
+            };
+        }
+
         if action.action == a11y_tree::Actions::FOCUS {
             navigation::set_keyboard_modality(cx, true);
             self.focus_visible = true;
@@ -1088,7 +883,7 @@ impl Widget for KitTreeView {
         false
     }
 
-    fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+    fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
         if !self.visible {
             return;
         }
@@ -1112,7 +907,8 @@ impl Widget for KitTreeView {
         }
 
         if let Event::Scroll(se) = event {
-            if !se.handled_y.get() && self.last_viewport_rect.contains(se.abs) {
+            let local_pt = self.local_point(cx, se.abs);
+            if !se.handled_y.get() && self.last_viewport_rect.contains(local_pt) {
                 let max_sy = self.max_scroll_y();
                 if max_sy > 0.5 {
                     let next = (self.scroll_y_px + se.scroll.y).clamp(0.0, max_sy);
@@ -1177,7 +973,6 @@ impl Widget for KitTreeView {
                             TreeKeyAction::Expanded(nid) => {
                                 cx.widget_action(self.uid, KitTreeViewAction::Expanded(nid));
                                 self.redraw(cx);
-                                cx.widget_tree_mark_dirty(self.uid);
                             }
                             TreeKeyAction::NeedsLazyLoad { node_id, epoch } => {
                                 cx.widget_action(
@@ -1185,7 +980,6 @@ impl Widget for KitTreeView {
                                     KitTreeViewAction::LoadChildrenRequested { node_id, epoch },
                                 );
                                 self.redraw(cx);
-                                cx.widget_tree_mark_dirty(self.uid);
                             }
                             _ => {}
                         }
@@ -1215,7 +1009,6 @@ impl Widget for KitTreeView {
                                     },
                                 );
                                 self.redraw(cx);
-                                cx.widget_tree_mark_dirty(self.uid);
                             }
                             _ => {}
                         }
@@ -1227,16 +1020,7 @@ impl Widget for KitTreeView {
                                 self.state.load_state(&fid),
                                 Some(TreeLoadState::Error { .. })
                             ) {
-                                if let Some(epoch) = self.state.retry_lazy_load(&fid) {
-                                    cx.widget_action(
-                                        self.uid,
-                                        KitTreeViewAction::LoadChildrenRequested {
-                                            node_id: fid,
-                                            epoch,
-                                        },
-                                    );
-                                    self.redraw(cx);
-                                }
+                                self.trigger_retry_load(cx, &fid);
                                 return;
                             }
                             if let Some(sel) = self.state.select_user(&fid, self.controlled) {
@@ -1252,60 +1036,65 @@ impl Widget for KitTreeView {
             }
         }
 
-        let row_acts = cx.capture_actions(|cx| {
-            for r in &self.active_rows {
-                r.handle_event(cx, event, scope);
+        match event.hits(cx, surf) {
+            Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
+                let pt = self.local_point(cx, fh.abs);
+                let next_id = self.hit_mounted_row(pt).and_then(|hit| {
+                    let row = self.state.visible_rows().get(hit.row_idx)?;
+                    row.enabled.then_some(row.id.as_str())
+                });
+                if next_id.is_some() {
+                    cx.set_cursor(MouseCursor::Hand);
+                }
+                if self.hovered_id.as_deref() != next_id {
+                    self.hovered_id = next_id.map(str::to_owned);
+                    self.redraw(cx);
+                }
             }
-        });
-        for act in row_acts {
-            if let Some(wa) = act.as_widget_action() {
-                match wa.cast() {
-                    KitTreeRowEvent::ToggleChevron(nid) => {
+            Hit::FingerHoverOut(_) => {
+                if self.hovered_id.take().is_some() {
+                    self.redraw(cx);
+                }
+            }
+            Hit::FingerDown(fe) if fe.is_primary_hit() => {
+                let pt = self.local_point(cx, fe.abs);
+                let Some(hit) = self.hit_mounted_row(pt) else {
+                    return;
+                };
+                let Some((nid, row_en)) = self
+                    .state
+                    .visible_rows()
+                    .get(hit.row_idx)
+                    .map(|r| (r.id.clone(), r.enabled))
+                else {
+                    return;
+                };
+                if !row_en {
+                    return;
+                }
+                if let Some(rx) = hit.retry_x_start {
+                    if pt.x >= rx {
+                        self.trigger_retry_load(cx, &nid);
+                        return;
+                    }
+                }
+                if let Some((cx0, cx1)) = hit.chevron_x_range {
+                    if pt.x >= cx0 && pt.x <= cx1 {
                         self.apply_toggle_action(cx, &nid);
                         return;
                     }
-                    KitTreeRowEvent::RetryLoad(nid) => {
-                        if let Some(epoch) = self.state.retry_lazy_load(&nid) {
-                            cx.widget_action(
-                                self.uid,
-                                KitTreeViewAction::LoadChildrenRequested {
-                                    node_id: nid,
-                                    epoch,
-                                },
-                            );
-                            self.redraw(cx);
-                        }
-                        return;
-                    }
-                    KitTreeRowEvent::SelectRow {
-                        node_id,
-                        double_click,
-                    } => {
-                        self.pointer_focus_pending = true;
-                        self.focus_visible = false;
-                        navigation::set_keyboard_modality(cx, false);
-                        cx.set_key_focus_from_user(surf);
-                        if let Some(sel) = self.state.select_user(&node_id, self.controlled) {
-                            cx.widget_action(self.uid, KitTreeViewAction::Selected(sel));
-                        }
-                        if double_click {
-                            self.apply_toggle_action(cx, &node_id);
-                            cx.widget_action(self.uid, KitTreeViewAction::Activated(node_id));
-                        } else {
-                            self.redraw(cx);
-                        }
-                        return;
-                    }
-                    KitTreeRowEvent::None => {}
                 }
+                self.select_row_from_pointer(cx, &nid, fe.tap_count >= 2);
             }
+            _ => {}
         }
     }
 
-    fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
+    fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         if !self.visible {
             return DrawStep::done();
         }
+        self.mounted_rows.clear();
         let surf_before = self.draw_surface.area();
         let tree_focused = self.enabled && !surf_before.is_empty() && cx.has_key_focus(surf_before);
         self.draw_surface.focus = if tree_focused && self.focus_visible {
@@ -1348,7 +1137,6 @@ impl Widget for KitTreeView {
         };
 
         if self.state.is_empty() {
-            self.active_rows.clear();
             cx.begin_turtle(
                 Walk::fixed(inner_w, inner_h),
                 Layout {
@@ -1376,6 +1164,7 @@ impl Widget for KitTreeView {
             }
             cx.end_turtle();
             self.draw_surface.end(cx);
+            self.drawn_surface_pos = self.draw_surface.area().rect(cx).pos;
             return DrawStep::done();
         }
 
@@ -1392,41 +1181,163 @@ impl Widget for KitTreeView {
             .max(first_vis);
         let mount_start = first_vis.saturating_sub(3);
         let mount_end = (last_vis + 1 + 3).min(total_rows);
-        let mount_len = mount_end - mount_start;
-
-        if self.row_pool.len() < mount_len && !self.row_template.is_zero() {
-            let tpl = self.row_template.clone();
-            while self.row_pool.len() < mount_len {
-                let w = cx
-                    .cx
-                    .with_vm(|vm| WidgetRef::script_from_value(vm, tpl.as_object().into()));
-                self.row_pool.push(w);
-            }
-        }
 
         let gutter = if max_sy > 0.5 { 8.0 } else { 0.0 };
         let row_w = (inner_w - gutter).max(32.0);
         let show_row_focus = tree_focused && self.focus_visible;
-        let prev_mounted = self.active_rows.len();
-        self.active_rows.clear();
+        let base_pad = MD.base_pad_x_px as f64;
+        let indent_step = MD.indent_per_level_px as f64;
 
         let flat = self.state.visible_rows();
-        for (slot_i, row_idx) in (mount_start..mount_end).enumerate() {
-            let Some(rw) = self.row_pool.get(slot_i).cloned() else {
-                break;
-            };
-            let frow = &flat[row_idx];
-            if let Some(mut inner) = rw.borrow_mut::<KitTreeRowWidget>() {
-                inner.bind_flat_row(frow, self.enabled, show_row_focus);
-            }
+        for (row_idx, frow) in flat.iter().enumerate().take(mount_end).skip(mount_start) {
             let y = inner_pos.y + (row_idx as f64) * rh - self.scroll_y_px;
-            let rwalk = Walk::fixed(row_w, rh).with_abs_pos(dvec2(inner_pos.x, y));
-            let _ = rw.draw_walk(cx, scope, rwalk);
-            self.active_rows.push(rw);
-        }
+            let row_rect = Rect {
+                pos: dvec2(inner_pos.x, y),
+                size: dvec2(row_w, rh),
+            };
 
-        if self.active_rows.len() != prev_mounted {
-            cx.cx.widget_tree_mark_dirty(self.uid);
+            let row_en = self.enabled && frow.enabled;
+            let is_hov = row_en && self.hovered_id.as_deref() == Some(frow.id.as_str());
+            let is_foc = row_en && show_row_focus && frow.focused;
+
+            self.draw_row.selected = if frow.selected { 1.0 } else { 0.0 };
+            self.draw_row.hover = if is_hov { 1.0 } else { 0.0 };
+            self.draw_row.focus = if is_foc { 1.0 } else { 0.0 };
+            self.draw_row.disabled = if row_en { 0.0 } else { 1.0 };
+            self.draw_row.draw_abs(cx, row_rect);
+            let row_area = self.draw_row.area();
+
+            let depth_clamped = frow.depth.min(16);
+            for lvl in 0..depth_clamped {
+                let gx = row_rect.pos.x + base_pad + (lvl as f64) * indent_step + 7.0;
+                self.draw_guide.draw_abs(
+                    cx,
+                    Rect {
+                        pos: dvec2(gx, y),
+                        size: dvec2(1.0, rh),
+                    },
+                );
+            }
+
+            let indent = (depth_clamped as f64) * indent_step;
+            let left_x = row_rect.pos.x + base_pad + indent;
+            let has_chev = frow.has_expand_affordance || frow.is_folder;
+
+            if has_chev {
+                let chev_rect = Rect {
+                    pos: dvec2(left_x, y + (rh - 14.0) * 0.5),
+                    size: dvec2(14.0, 14.0),
+                };
+                if frow.expanded {
+                    self.draw_chev_down.draw_abs(cx, chev_rect);
+                } else {
+                    self.draw_chev_right.draw_abs(cx, chev_rect);
+                }
+            }
+
+            let icon_rect = Rect {
+                pos: dvec2(left_x + 20.0, y + (rh - 15.0) * 0.5),
+                size: dvec2(15.0, 15.0),
+            };
+            if matches!(frow.load_state, TreeLoadState::Error { .. }) {
+                self.draw_error.draw_abs(cx, icon_rect);
+            } else if frow.is_folder {
+                if frow.expanded {
+                    self.draw_folder_open.draw_abs(cx, icon_rect);
+                } else {
+                    self.draw_folder.draw_abs(cx, icon_rect);
+                }
+            } else {
+                self.draw_file.draw_abs(cx, icon_rect);
+            }
+
+            let trailing: Option<(&str, bool)> = match &frow.load_state {
+                TreeLoadState::Loading { .. } => Some(("Loading…", false)),
+                TreeLoadState::Error { .. } => Some(("Retry", true)),
+                TreeLoadState::Ready => frow
+                    .badge
+                    .as_deref()
+                    .filter(|b| !b.is_empty())
+                    .map(|b| (b, false)),
+            };
+
+            let alpha = if row_en { 1.0 } else { 0.55 };
+            let mut trail_w = 0.0;
+            let mut retry_x_start = None;
+            if let Some((t_txt, is_retry)) = trailing {
+                self.draw_badge.color = if is_retry {
+                    self.danger_color
+                } else {
+                    Vec4f {
+                        w: self.muted_color.w * alpha,
+                        ..self.muted_color
+                    }
+                };
+                let blaid = self.draw_badge.layout(
+                    cx.cx.cx,
+                    0.0,
+                    0.0,
+                    None,
+                    false,
+                    Align::default(),
+                    t_txt,
+                );
+                let bw = (blaid.size_in_lpxs.width * self.draw_badge.font_scale) as f64;
+                let bh = (blaid.size_in_lpxs.height * self.draw_badge.font_scale) as f64;
+                trail_w = bw + 10.0;
+                let bx = row_rect.pos.x + row_w - base_pad - bw;
+                self.draw_badge.draw_walk_laidout(
+                    cx,
+                    Walk {
+                        abs_pos: Some(dvec2(bx, y + (rh - bh) * 0.5)),
+                        ..Walk::fit()
+                    },
+                    &blaid,
+                );
+                if is_retry {
+                    retry_x_start = Some(row_rect.pos.x + row_w - trail_w - 8.0);
+                }
+            }
+
+            let text_x = left_x + 41.0;
+            let max_label_w =
+                (row_rect.pos.x + row_w - base_pad - trail_w - text_x).max(20.0) as f32;
+            let dt = if frow.selected {
+                &mut self.draw_label_selected
+            } else {
+                &mut self.draw_label
+            };
+            dt.color = Vec4f {
+                w: self.fg_color.w * alpha,
+                ..self.fg_color
+            };
+            let llaid = dt.layout(
+                cx.cx.cx,
+                0.0,
+                0.0,
+                Some(max_label_w / dt.font_scale.max(0.0001)),
+                false,
+                Align::default(),
+                &frow.label,
+            );
+            let th = (llaid.size_in_lpxs.height * dt.font_scale) as f64;
+            dt.draw_walk_laidout(
+                cx,
+                Walk {
+                    abs_pos: Some(dvec2(text_x, y + (rh - th) * 0.5)),
+                    ..Walk::fit()
+                },
+                &llaid,
+            );
+
+            let chevron_x_range = has_chev.then_some((left_x - 4.0, left_x + 18.0));
+            self.mounted_rows.push(MountedTreeRowHit {
+                row_idx,
+                area: row_area,
+                rect: row_rect,
+                chevron_x_range,
+                retry_x_start,
+            });
         }
 
         if max_sy > 0.5 && total_h > inner_h {
@@ -1446,6 +1357,7 @@ impl Widget for KitTreeView {
         }
 
         self.draw_surface.end(cx);
+        self.drawn_surface_pos = self.draw_surface.area().rect(cx).pos;
 
         if self.enabled {
             cx.add_nav_stop(

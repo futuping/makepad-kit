@@ -168,23 +168,28 @@ mod forms_ext_script {
             ShowcaseFigure{
                 PreviewStage{
                     FlowView{
-                        width: 360 height: Fit flow: Down spacing: 12
-                        shx_nsel_hero := KitNativeSelect{ width: Fill }
+                        width: 420 height: Fit flow: Down spacing: 12
+                        shx_nsel_hero := KitNativeSelect{ width: 280.0 }
+                        FlowView{
+                            width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 10
+                            shx_nsel_sm := KitNativeSelectSm{ width: 204.0 }
+                            KitNativeSelectSm{ width: 164.0, enabled: false }
+                        }
                         shx_nsel_status := KitLabelCaption{
-                            text: "native-select/default · Selected: in-progress (Disabled archive skipped)"
+                            text: "native-select/default · Selected: in-progress · OptGroup menu & disabled guard"
                         }
                     }
                 }
                 CodeTray{
-                    CodeNums{ text: " 1\n 2\n 3\n 4\n 5" }
+                    CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6" }
                     CodeBody{
-                        text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitNativeSelect{ width: 260.0 }\n// Lightweight zero-overlay selector skipping disabled option IDs."
+                        text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitNativeSelect{ width: 260.0 }\nKitNativeSelectSm{ width: 200.0 }\n// Grouped OptGroup popup & keyboard ArrowUp/ArrowDown stepping."
                     }
                 }
             }
-            H2{ text: "Zero-Overlay Lightweight Selector" }
+            H2{ text: "Grouped OptGroup Menu & Keyboard Stepping" }
             BodyCopy{
-                text: "`KitNativeSelect` provides native-styled single-field option cycling via click or `ArrowUp`/`ArrowDown` while strictly rejecting disabled option IDs."
+                text: "`KitNativeSelect` and `KitNativeSelectSm` render `shadcn/ui Base` `1px` input chrome, open an anchored `<optgroup>` menu on click (`Status` / `Archive`), skip disabled option IDs, and support instant `ArrowUp`/`ArrowDown` stepping."
             }
         }
 
@@ -589,6 +594,7 @@ impl ShadcnFormsFeedbackState {
             if let Some(id) = ui
                 .kit_native_select(cx, ids!(shx_nsel_hero))
                 .changed(actions)
+                .or_else(|| ui.kit_native_select(cx, ids!(shx_nsel_sm)).changed(actions))
             {
                 ui.label(cx, ids!(shx_nsel_status))
                     .set_text(cx, &format!("native-select/default · Selected: {id}"));

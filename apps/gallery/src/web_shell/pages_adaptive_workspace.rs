@@ -667,28 +667,26 @@ impl AdaptiveWorkspaceBlockState {
         }
 
         let fd = ui.kit_file_drop(cx, ids!(awp_drop));
-        if fd.picker_requested(actions) {
-            let batch = vec![
-                FileDescriptor::new("f-r812", "r812_settlement.csv", "text/csv", 84_000),
-                FileDescriptor::new(
-                    "f-big",
-                    "raw_shard.parquet",
-                    "application/octet-stream",
-                    26 * 1024 * 1024,
-                ),
-                FileDescriptor::new("f-exe", "hook.exe", "application/x-msdownload", 4_096),
-            ];
-            let _ = fd.receive_intake(
+        if let Some((source, report)) = fd.intake_processed(actions) {
+            let mut incoming = report.accepted.clone();
+            for rej in &report.rejected {
+                incoming.push(rej.file.clone());
+            }
+            let _ = self.model.process_files(source, incoming);
+            self.sync_status(
                 cx,
-                FileIntakeSource::KeyboardOrButtonPicker,
-                batch.clone(),
-                None,
+                ui,
+                &format!(
+                    "Processed file batch (+{} ok, {} rejected)",
+                    report.accepted.len(),
+                    report.rejected.len()
+                ),
             );
-            let _ = self
-                .model
-                .process_files(FileIntakeSource::KeyboardOrButtonPicker, batch);
-            self.sync_status(cx, ui, "Processed mixed file batch (+1 ok, 2 rejected)");
-            return Some("Processed mixed FileDrop batch".to_owned());
+            return Some("Processed FileDrop batch".to_owned());
+        }
+        if fd.picker_cancelled(actions) {
+            self.sync_status(cx, ui, "Cancelled file picker (accepted preserved)");
+            return Some("Cancelled FileDrop picker".to_owned());
         }
 
         if drw.mode_changed(actions).is_some()

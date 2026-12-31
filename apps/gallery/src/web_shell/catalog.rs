@@ -3094,7 +3094,7 @@ assert!(vlist.mounted_row_count() <= 18); // Bounded pool even for 10,000+ rows!
         sidebar_id: ids!(nav_native_select),
         container_id: ids!(page_native_select),
         title: "Native Select",
-        lead: "Lightweight zero-overlay single-field option selector (`features = [\"forms\"]`) with grouped options, disabled-ID guard, and keyboard arrow stepping.",
+        lead: "Native-styled grouped option selector (`features = [\"forms\"]`) with OptGroup sections, disabled-ID guard, and keyboard arrow stepping.",
         toc: [
             ("Overview", 0.0),
             ("Zero-Overlay Option Field", 420.0),

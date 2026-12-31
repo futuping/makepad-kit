@@ -32,6 +32,8 @@ pub struct DrawKitAvatarDisc {
     #[live]
     pub bg_color: Vec4,
     #[live]
+    pub subtle_border: Vec4,
+    #[live]
     pub border_color: Vec4,
     #[live]
     pub surface_cutout: Vec4,
@@ -66,7 +68,7 @@ script_mod! {
             if ring_cov <= 0.001 {
                 return vec4(0.0)
             }
-            let ang = atan(q.y, q.x)
+            let ang = atan2(q.y, q.x)
             let rot = mod(ang - self.phase * 6.2831853 + 12.5663706, 6.2831853)
             let arc_len = 4.55
             let head_aa = clamp(rot * r_mid * 0.7, 0.0, 1.0)
@@ -111,26 +113,53 @@ script_mod! {
     mod.kit.DrawKitAvatarDiscBase = #(DrawKitAvatarDisc::script_component(vm))
     set_type_default() do #(DrawKitAvatarDisc::script_shader(vm)){
         ..mod.draw.DrawQuad
+        vertex: fn() {
+            self.vertex_pos = self.clip_and_transform_vertex(
+                self.rect_pos - vec2(2.5, 2.5),
+                self.rect_size + vec2(5.0, 5.0)
+            )
+        }
         pixel: fn() {
-            let sz = self.rect_size
+            let q = self.pos * (self.rect_size + vec2(5.0, 5.0)) - vec2(2.5, 2.5)
             let dpi = max(self.draw_pass.dpi_factor, 1.0)
-            let c = sz * 0.5
-            let q = self.pos * sz - c
-            let b = max(c - vec2(0.5), vec2(1.0))
-            let rad = if self.square_mode >= 0.5 { min(8.0, min(b.x, b.y)) } else { min(b.x, b.y) }
-            let d = abs(q) - b + vec2(rad, rad)
+            let origin = self.rect_pos + self.draw_list.view_shift
+            let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
+            let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
+            let half = max((hi - lo) * 0.5, vec2(1.0, 1.0))
+            let center = (lo + hi) * 0.5
+            let rad = if self.square_mode >= 0.5 {
+                min(8.0, min(half.x, half.y))
+            } else {
+                min(half.x, half.y)
+            }
+            let d = abs(q - center) - half + vec2(rad, rad)
             let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - rad
-            let outer = clamp(0.5 - dist * dpi, 0.0, 1.0)
+
             let rb = max(0.0, self.ring_border)
-            let inner = clamp(0.5 - (dist + rb) * dpi, 0.0, 1.0)
-            let mut res = Pal.premul(self.bg_color) * inner
-                + Pal.premul(self.border_color) * max(0.0, outer - inner)
+            let ring_cov = if rb > 0.01 {
+                clamp(0.5 - (dist - rb) * dpi, 0.0, 1.0)
+            } else {
+                0.0
+            }
+            let outer_cov = clamp(0.5 - dist * dpi, 0.0, 1.0)
+            let inner_cov = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
+
+            let mut res = Pal.premul(self.border_color) * max(0.0, ring_cov - outer_cov)
+                + Pal.premul(self.bg_color) * outer_cov
+            let hair = max(0.0, outer_cov - inner_cov) * self.subtle_border.a
+            res = res * (1.0 - hair) + vec4(self.subtle_border.rgb * hair, hair)
 
             if self.show_status >= 0.5 {
-                let dot_r = clamp(min(sz.x, sz.y) * 0.145, 3.5, 6.5)
-                let dot_c = sz - vec2(dot_r + 0.5, dot_r + 0.5)
-                let dq = length(self.pos * sz - dot_c)
-                let cut_cov = clamp(0.5 - (dq - (dot_r + 1.8)) * dpi, 0.0, 1.0)
+                let min_s = min(hi.x - lo.x, hi.y - lo.y)
+                let dot_r = clamp(min_s * 0.135, 3.5, 5.75)
+                let inset = if self.square_mode >= 0.5 {
+                    dot_r * 0.45
+                } else {
+                    dot_r * 0.72
+                }
+                let dot_c = hi - vec2(inset, inset)
+                let dq = length(q - dot_c)
+                let cut_cov = clamp(0.5 - (dq - (dot_r + 1.75)) * dpi, 0.0, 1.0)
                 let dot_cov = clamp(0.5 - (dq - dot_r) * dpi, 0.0, 1.0)
                 res = res * (1.0 - cut_cov)
                     + Pal.premul(self.surface_cutout) * max(0.0, cut_cov - dot_cov)
@@ -146,7 +175,6 @@ script_mod! {
         height: 36.0
         clip_x: false
         clip_y: false
-        align: Center
         size_px: 36.0
         name: "Makepad Kit"
         initials_override: ""
@@ -159,6 +187,7 @@ script_mod! {
         status_offline: p.muted
         draw_disc +: {
             bg_color: p.secondary
+            subtle_border: p.outline_stroke
             border_color: p.surface
             surface_cutout: p.surface
             status_color: p.success_ink
@@ -168,7 +197,7 @@ script_mod! {
         }
         draw_text +: {
             color: p.foreground
-            text_style: mod.kit.semibold{
+            text_style: mod.kit.medium{
                 font_size: 10.0
                 line_spacing: 1.0
             }
@@ -179,14 +208,14 @@ script_mod! {
         width: 28.0
         height: 28.0
         size_px: 28.0
-        draw_text +: { text_style: mod.kit.semibold{ font_size: 8.5, line_spacing: 1.0 } }
+        draw_text +: { text_style: mod.kit.medium{ font_size: 8.5, line_spacing: 1.0 } }
     }
 
     mod.kit.KitAvatarLg = mod.kit.KitAvatar{
         width: 44.0
         height: 44.0
         size_px: 44.0
-        draw_text +: { text_style: mod.kit.semibold{ font_size: 12.0, line_spacing: 1.0 } }
+        draw_text +: { text_style: mod.kit.medium{ font_size: 11.75, line_spacing: 1.0 } }
     }
 
     mod.kit.KitAvatarSquare = mod.kit.KitAvatar{
@@ -483,13 +512,28 @@ impl Widget for KitAvatar {
             cx,
             walk,
             Layout {
-                align: Align { x: 0.5, y: 0.5 },
+                clip_x: false,
+                clip_y: false,
                 ..Layout::default()
             },
         );
         let initials = self.shown_initials();
-        self.draw_text
-            .draw_walk(cx, Walk::fit(), Align { x: 0.5, y: 0.5 }, &initials);
+        if !initials.is_empty() {
+            let origin = cx.turtle().pos();
+            let laid =
+                self.draw_text
+                    .layout(cx, 0.0, 0.0, None, false, Align::default(), &initials);
+            let tw = (laid.size_in_lpxs.width * self.draw_text.font_scale) as f64;
+            let th = (laid.size_in_lpxs.height * self.draw_text.font_scale) as f64;
+            self.draw_text.draw_walk_laidout(
+                cx,
+                Walk {
+                    abs_pos: Some(dvec2(origin.x + (s - tw) * 0.5, origin.y + (s - th) * 0.5)),
+                    ..Walk::fit()
+                },
+                &laid,
+            );
+        }
         self.draw_disc.end(cx);
         DrawStep::done()
     }

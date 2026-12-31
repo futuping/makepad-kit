@@ -2012,13 +2012,34 @@ impl Widget for KitHoverCard {
                         ..Default::default()
                     },
                     Layout {
-                        align: Align { x: 0.5, y: 0.5 },
+                        clip_x: false,
+                        clip_y: false,
                         ..Layout::default()
                     },
                 );
                 let ini = avatar_initials(&self.card_title);
-                self.draw_avatar_text
-                    .draw_walk(cx, Walk::fit(), Align { x: 0.5, y: 0.5 }, &ini);
+                if !ini.is_empty() {
+                    let av_laid = self.draw_avatar_text.layout(
+                        cx,
+                        0.0,
+                        0.0,
+                        None,
+                        false,
+                        Align::default(),
+                        &ini,
+                    );
+                    let aw = (av_laid.size_in_lpxs.width * self.draw_avatar_text.font_scale) as f64;
+                    let ah =
+                        (av_laid.size_in_lpxs.height * self.draw_avatar_text.font_scale) as f64;
+                    self.draw_avatar_text.draw_walk_laidout(
+                        cx,
+                        Walk {
+                            abs_pos: Some(dvec2(ox + (38.0 - aw) * 0.5, oy + (38.0 - ah) * 0.5)),
+                            ..Walk::fit()
+                        },
+                        &av_laid,
+                    );
+                }
                 self.draw_avatar.end(cx);
 
                 let tx = ox + 50.0;

@@ -570,6 +570,78 @@ impl OtpState {
             self.active_slot += 1;
         }
     }
+
+    pub fn set_active_slot(&mut self, idx: usize) {
+        let first_empty = self
+            .slots
+            .iter()
+            .position(Option::is_none)
+            .unwrap_or(self.len - 1);
+        self.active_slot = idx.min(first_empty).min(self.len - 1);
+    }
+
+    /// Applies an accessibility / DOM `<input>` `REPLACE_TEXT` diff (`[start..end)` -> `text`)
+    /// with slot-overwrite typing, separator-stripping multi-digit paste, and range deletion.
+    /// Returns `(changed, just_completed)`.
+    pub fn replace_range(&mut self, start: usize, end: usize, text: &str) -> (bool, bool) {
+        let prev = self.slots.clone();
+        if text.is_empty() {
+            if end > start {
+                let mut chars: Vec<char> = self.slots.iter().flatten().copied().collect();
+                let s0 = start.min(chars.len());
+                let s1 = end.min(chars.len());
+                if s1 > s0 {
+                    chars.drain(s0..s1);
+                    self.slots.fill(None);
+                    for (i, ch) in chars.into_iter().take(self.len).enumerate() {
+                        self.slots[i] = Some(ch);
+                    }
+                }
+                self.set_active_slot(s0);
+            }
+            let changed = self.slots != prev;
+            return (changed, false);
+        }
+
+        let filtered: Vec<char> = text
+            .chars()
+            .filter_map(|c| self.pattern.filter_char(c))
+            .collect();
+        if filtered.is_empty() {
+            return (false, false);
+        }
+        if filtered.len() >= self.len {
+            self.set_value(text);
+            let changed = self.slots != prev;
+            return (changed, changed && self.is_complete());
+        }
+
+        if end > start {
+            let mut chars: Vec<char> = self.slots.iter().flatten().copied().collect();
+            let s0 = start.min(chars.len());
+            let s1 = end.min(chars.len());
+            if s1 > s0 {
+                chars.drain(s0..s1);
+            }
+            for (off, ch) in filtered.iter().copied().enumerate() {
+                let pos = (s0 + off).min(chars.len());
+                if pos < self.len {
+                    chars.insert(pos, ch);
+                }
+            }
+            chars.truncate(self.len);
+            self.slots.fill(None);
+            for (i, ch) in chars.into_iter().enumerate() {
+                self.slots[i] = Some(ch);
+            }
+            self.set_active_slot(s0 + filtered.len());
+        } else {
+            self.set_active_slot(start);
+            let _ = self.insert_text(text, false);
+        }
+        let changed = self.slots != prev;
+        (changed, changed && self.is_complete())
+    }
 }
 
 // ============================================================================
@@ -1214,6 +1286,19 @@ mod tests {
         assert!(otp.backspace(false));
         assert_eq!(otp.value(), "12345");
         assert!(!otp.is_complete());
+
+        // Accessibility / DOM `<input>` `replace_range` overwrite, range delete, and separator paste:
+        otp.set_value("482");
+        assert_eq!(otp.active_slot, 3);
+        assert_eq!(otp.replace_range(1, 1, "9"), (true, false));
+        assert_eq!(otp.value(), "492");
+        assert_eq!(otp.active_slot, 2);
+        assert_eq!(otp.replace_range(2, 3, ""), (true, false));
+        assert_eq!(otp.value(), "49");
+        assert_eq!(otp.active_slot, 2);
+        assert_eq!(otp.replace_range(0, 2, "918-204"), (true, true));
+        assert_eq!(otp.value(), "918204");
+        assert!(otp.is_complete());
     }
 
     #[test]
