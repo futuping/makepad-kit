@@ -27,6 +27,9 @@ mod pages_graph_studio;
 mod pages_inspector;
 mod pages_overlays;
 mod pages_pickers;
+mod pages_shadcn_a;
+mod pages_shadcn_b;
+mod pages_shadcn_c;
 mod pages_workbench;
 mod pages_workbench_block;
 mod resident_demos;
@@ -103,7 +106,7 @@ script_mod! {
                         SecondaryPill{
                             height: 20
                             padding: Inset{left: 7 right: 7}
-                            header_version_pill := KitLabelCaption{ text: "v0.5" }
+                            header_version_pill := KitLabelCaption{ text: "v0.6" }
                         }
                     }
 
@@ -255,12 +258,25 @@ script_mod! {
                                     SidebarSectionLabel{ text: "Components" }
                                     View{ height: 2 width: Fill }
                                 }
+                                nav_accordion := SidebarNavItem{ text: "Accordion" }
                                 nav_alert := SidebarNavItem{ text: "Alert" }
+                                nav_alert_dialog := SidebarNavItem{ text: "Alert Dialog" }
+                                nav_aspect_ratio := SidebarNavItem{ text: "Aspect Ratio" }
+                                nav_attachment := SidebarNavItem{ text: "Attachment" }
+                                nav_avatar := SidebarNavItem{ text: "Avatar" }
                                 nav_badge := SidebarNavItem{ text: "Badge" }
                                 nav_breadcrumb := SidebarNavItem{ text: "Breadcrumb" }
+                                nav_bubble := SidebarNavItem{ text: "Bubble" }
                                 nav_button := SidebarNavItem{ text: "Button" active: true }
+                                nav_button_group := SidebarNavItem{ text: "Button Group" }
+                                nav_calendar := SidebarNavItem{ text: "Calendar" }
                                 nav_canvas_viewport := SidebarNavItem{ text: "Canvas Viewport" }
+                                nav_card := SidebarNavItem{ text: "Card" }
+                                nav_carousel := SidebarNavItem{ text: "Carousel" }
+                                nav_chart := SidebarNavItem{ text: "Chart" }
                                 nav_checkbox := SidebarNavItem{ text: "Checkbox" }
+                                nav_code_block := SidebarNavItem{ text: "Code Block" }
+                                nav_collapsible := SidebarNavItem{ text: "Collapsible" }
                                 nav_color_picker := SidebarNavItem{ text: "Color Picker" }
                                 nav_combobox := SidebarNavItem{ text: "Combobox" }
                                 nav_command_palette := SidebarNavItem{ text: "Command Palette" }
@@ -268,48 +284,69 @@ script_mod! {
                                 nav_data_grid := SidebarNavItem{ text: "Data Grid" }
                                 nav_date_picker := SidebarNavItem{ text: "Date Picker" }
                                 nav_dialog := SidebarNavItem{ text: "Dialog" }
+                                nav_direction := SidebarNavItem{ text: "Direction" }
                                 nav_divider := SidebarNavItem{ text: "Divider" }
                                 nav_dock_layout := SidebarNavItem{ text: "Dock Layout" }
                                 nav_drawer := SidebarNavItem{ text: "Drawer" }
+                                nav_dropdown_menu := SidebarNavItem{ text: "Dropdown Menu" }
                                 nav_empty_state := SidebarNavItem{ text: "Empty State" }
                                 nav_field := SidebarNavItem{ text: "Field" }
                                 nav_file_drop := SidebarNavItem{ text: "File Drop" }
                                 nav_form := SidebarNavItem{ text: "Form" }
                                 nav_graph_controls := SidebarNavItem{ text: "Graph Controls" }
+                                nav_hover_card := SidebarNavItem{ text: "Hover Card" }
                                 nav_icon := SidebarNavItem{ text: "Icon" }
                                 nav_icon_button := SidebarNavItem{ text: "Icon Button" }
                                 nav_inline_rename := SidebarNavItem{ text: "Inline Rename" }
                                 nav_input := SidebarNavItem{ text: "Input" }
+                                nav_input_group := SidebarNavItem{ text: "Input Group" }
+                                nav_input_otp := SidebarNavItem{ text: "Input OTP" }
                                 nav_inspector_panel := SidebarNavItem{ text: "Inspector Panel" }
+                                nav_item := SidebarNavItem{ text: "Item" }
+                                nav_kbd := SidebarNavItem{ text: "Kbd" }
+                                nav_label := SidebarNavItem{ text: "Label" }
                                 nav_markdown_view := SidebarNavItem{ text: "Markdown View" }
+                                nav_marker := SidebarNavItem{ text: "Marker" }
+                                nav_menubar := SidebarNavItem{ text: "Menubar" }
+                                nav_message := SidebarNavItem{ text: "Message" }
+                                nav_message_scroller := SidebarNavItem{ text: "Message Scroller" }
                                 nav_mini_map := SidebarNavItem{ text: "Mini Map" }
+                                nav_native_select := SidebarNavItem{ text: "Native Select" }
+                                nav_navigation_menu := SidebarNavItem{ text: "Navigation Menu" }
                                 nav_navigation_stack := SidebarNavItem{ text: "Navigation Stack" }
                                 nav_node_graph := SidebarNavItem{ text: "Node Graph" }
                                 nav_number_input := SidebarNavItem{ text: "Number Input" }
                                 nav_pagination := SidebarNavItem{ text: "Pagination" }
                                 nav_password_input := SidebarNavItem{ text: "Password Input" }
+                                nav_popover := SidebarNavItem{ text: "Popover" }
+                                nav_progress := SidebarNavItem{ text: "Progress" }
+                                nav_property_grid := SidebarNavItem{ text: "Property Grid" }
+                                nav_questionnaire := SidebarNavItem{ text: "Questionnaire" }
                                 nav_radio_group := SidebarNavItem{ text: "Radio Group" }
+                                nav_scroll_area := SidebarNavItem{ text: "Scroll Area" }
                                 nav_search_input := SidebarNavItem{ text: "Search Input" }
+                                nav_select := SidebarNavItem{ text: "Select" }
+                                nav_sheet := SidebarNavItem{ text: "Sheet" }
                                 nav_shortcut_recorder := SidebarNavItem{ text: "Shortcut Recorder" }
                                 nav_sidebar := SidebarNavItem{ text: "Sidebar" }
                                 nav_skeleton := SidebarNavItem{ text: "Skeleton" }
                                 nav_slider := SidebarNavItem{ text: "Slider" }
+                                nav_spinner := SidebarNavItem{ text: "Spinner" }
                                 nav_split_pane := SidebarNavItem{ text: "Split Pane" }
-                                nav_textarea := SidebarNavItem{ text: "Textarea" }
-                                nav_label := SidebarNavItem{ text: "Label" }
-                                nav_popover := SidebarNavItem{ text: "Popover" }
-                                nav_progress := SidebarNavItem{ text: "Progress" }
-                                nav_property_grid := SidebarNavItem{ text: "Property Grid" }
-                                nav_select := SidebarNavItem{ text: "Select" }
                                 nav_switch := SidebarNavItem{ text: "Switch" }
                                 nav_table := SidebarNavItem{ text: "Table" }
                                 nav_tabs := SidebarNavItem{ text: "Tabs" }
                                 nav_tag_input := SidebarNavItem{ text: "Tag Input" }
+                                nav_textarea := SidebarNavItem{ text: "Textarea" }
                                 nav_time_picker := SidebarNavItem{ text: "Time Picker" }
                                 nav_toast := SidebarNavItem{ text: "Toast" }
+                                nav_toggle := SidebarNavItem{ text: "Toggle" }
+                                nav_toggle_group := SidebarNavItem{ text: "Toggle Group" }
                                 nav_toolbar := SidebarNavItem{ text: "Toolbar" }
                                 nav_tooltip := SidebarNavItem{ text: "Tooltip" }
+                                nav_trace := SidebarNavItem{ text: "Trace" }
                                 nav_tree_view := SidebarNavItem{ text: "Tree View" }
+                                nav_typography := SidebarNavItem{ text: "Typography" }
                                 nav_virtual_list := SidebarNavItem{ text: "Virtual List" }
                             }
                         }
@@ -453,6 +490,40 @@ script_mod! {
                             page_tooltip := TooltipPage{ visible: false }
                             page_tree_view := TreeViewPage{ visible: false }
                             page_virtual_list := VirtualListPage{ visible: false }
+                            page_aspect_ratio := AspectRatioPage{ visible: false }
+                            page_button_group := ButtonGroupPage{ visible: false }
+                            page_card := CardPage{ visible: false }
+                            page_code_block := CodeBlockPage{ visible: false }
+                            page_direction := DirectionPage{ visible: false }
+                            page_item := ItemPage{ visible: false }
+                            page_kbd := KbdPage{ visible: false }
+                            page_scroll_area := ScrollAreaPage{ visible: false }
+                            page_typography := TypographyPage{ visible: false }
+                            page_accordion := AccordionPage{ visible: false }
+                            page_collapsible := CollapsiblePage{ visible: false }
+                            page_input_group := InputGroupPage{ visible: false }
+                            page_input_otp := InputOtpPage{ visible: false }
+                            page_native_select := NativeSelectPage{ visible: false }
+                            page_questionnaire := QuestionnairePage{ visible: false }
+                            page_toggle := TogglePage{ visible: false }
+                            page_toggle_group := ToggleGroupPage{ visible: false }
+                            page_avatar := AvatarPage{ visible: false }
+                            page_spinner := SpinnerPage{ visible: false }
+                            page_calendar := CalendarPage{ visible: false }
+                            page_attachment := AttachmentPage{ visible: false }
+                            page_alert_dialog := AlertDialogPage{ visible: false }
+                            page_dropdown_menu := DropdownMenuPage{ visible: false }
+                            page_hover_card := HoverCardPage{ visible: false }
+                            page_menubar := MenubarPage{ visible: false }
+                            page_navigation_menu := NavigationMenuPage{ visible: false }
+                            page_carousel := CarouselPage{ visible: false }
+                            page_sheet := SheetPage{ visible: false }
+                            page_chart := ChartPage{ visible: false }
+                            page_bubble := BubblePage{ visible: false }
+                            page_marker := MarkerPage{ visible: false }
+                            page_message := MessagePage{ visible: false }
+                            page_message_scroller := MessageScrollerPage{ visible: false }
+                            page_trace := TracePage{ visible: false }
 
                             // Shared Component Installation & Usage Section
                             component_footer_docs := FlowView{
@@ -543,16 +614,16 @@ script_mod! {
                         toc_4 := TocItem{ text: "Disabled" }
 
                         View{ height: 24 width: Fill }
-                        RoundedView{
+                        KitEuclideanView{
                             width: Fill height: Fit flow: Down
                             clip_x: false clip_y: false
                             padding: 16 spacing: 8
                             draw_bg +: {
-                                color_dither: 0.0
                                 color: wp.callout_bg
                                 border_color: wp.callout_bg
                                 border_size: 0.0
                                 border_radius: 14.0
+                                top_stage_mode: 0.0
                             }
                             H3{ width: Fill text: "Build with Makepad Kit" }
                             rail_callout_body := BodyCopy{
@@ -585,7 +656,7 @@ script_mod! {
                             }
                             cmd_search_count := KitLabelCaption{
                                 width: Fill
-                                text: "63 pages · ↑↓ navigate · ↵ open"
+                                text: "97 pages · ↑↓ navigate · ↵ open"
                             }
                             cmd_results_scroll := PortalScrollYView{
                                 width: Fill
@@ -680,6 +751,8 @@ script_mod! {
                 CreateProjectModals{}
                 DataWorkbenchModals{}
                 WorkbenchModals{}
+                ShadcnOverlayModals{}
+                ShadcnAdaptiveModals{}
 
                 host := KitHost{}
             }
@@ -883,6 +956,9 @@ pub struct PortalState {
     adaptive_workspace: pages_adaptive_workspace::AdaptiveWorkspaceBlockState,
     #[cfg(any(feature = "workbench", feature = "inspector", feature = "rich-text"))]
     inspector_pages: pages_inspector::InspectorPagesState,
+    shadcn_resident: pages_shadcn_a::ShadcnResidentState,
+    shadcn_forms_feedback: pages_shadcn_b::ShadcnFormsFeedbackState,
+    shadcn_overlays_data: pages_shadcn_c::ShadcnOverlaysDataState,
 
     // Embedded Workspace Settings Block state
     pub(crate) committed: SettingsSnapshot,
@@ -919,6 +995,9 @@ pub fn register_all(vm: &mut ScriptVm) {
     pages_pickers::script_mod(vm);
     pages_content_input::script_mod(vm);
     pages_inspector::register_scripts(vm);
+    pages_shadcn_a::script_mod(vm);
+    pages_shadcn_b::register_scripts(vm);
+    pages_shadcn_c::register_scripts(vm);
     self::script_mod(vm);
 }
 
@@ -1288,7 +1367,7 @@ impl PortalState {
 
         let show_callout = self.subtab_index != 0;
         center_col
-            .view(cx, ids!(subtab_callout))
+            .kit_code_container(cx, ids!(subtab_callout))
             .set_visible(cx, show_callout);
         center_col
             .view(cx, ids!(subtab_spacer))
@@ -1459,6 +1538,7 @@ impl PortalState {
         if prev == PageId::AdaptiveWorkspace {
             self.adaptive_workspace.close_overlays(cx, ui);
         }
+        self.shadcn_overlays_data.close_overlays(cx, ui);
     }
 
     fn navigate_to_inner(
@@ -2226,7 +2306,27 @@ impl PortalState {
                     self.record_event(cx, ui, note);
                 }
             }
-            _ => {}
+            PageId::AspectRatio
+            | PageId::ButtonGroup
+            | PageId::Card
+            | PageId::CodeBlock
+            | PageId::Direction
+            | PageId::Item
+            | PageId::Kbd
+            | PageId::ScrollArea
+            | PageId::Typography => {
+                if let Some(note) = self.shadcn_resident.handle_actions(cx, ui, actions) {
+                    self.record_event(cx, ui, note);
+                }
+            }
+            _ => {
+                if let Some(note) = self.shadcn_forms_feedback.handle_actions(cx, ui, actions) {
+                    self.record_event(cx, ui, note);
+                } else if let Some(note) = self.shadcn_overlays_data.handle_actions(cx, ui, actions)
+                {
+                    self.record_event(cx, ui, note);
+                }
+            }
         }
     }
 }
@@ -2294,7 +2394,7 @@ mod tests {
             feature = "pickers",
             feature = "dropzone"
         ))]
-        assert_eq!(PageId::component_count(), 56);
+        assert_eq!(PageId::component_count(), 90);
 
         // Guard against duplicate top-level `id := Widget{...}` bindings across live page modules:
         let mut seen = std::collections::BTreeMap::<String, String>::new();
@@ -2505,7 +2605,7 @@ mod tests {
             // and never trap `key_focus` away from page/Vimium keyboard scrolling:
             state.subtab_index = 1;
             state.sync_page(&mut cx, &ui, false);
-            assert!(ui.view(&cx, ids!(subtab_callout)).visible());
+            assert!(ui.widget(&cx, ids!(subtab_callout)).visible());
             let rust_nums = ui.label(&cx, ids!(subtab_callout_nums)).text();
             let rust_body = ui.label(&cx, ids!(subtab_callout_text)).text();
             assert_eq!(rust_nums.lines().count(), rust_body.lines().count());
@@ -2518,7 +2618,7 @@ mod tests {
 
             state.subtab_index = 0;
             state.sync_page(&mut cx, &ui, false);
-            assert!(!ui.view(&cx, ids!(subtab_callout)).visible());
+            assert!(!ui.widget(&cx, ids!(subtab_callout)).visible());
 
             // Verify top-left sidebar filter hides non-matching items & sections and shows empty state on 0 matches:
             state.sidebar_filter_query = "zzzz_nonexistent_xyz".to_owned();
@@ -2716,7 +2816,7 @@ mod tests {
             .filter(|p| p.meta().section == TopSection::Components)
             .map(|p| p.meta().default_case_id)
             .collect();
-        assert_eq!(catalog_cases.len(), 56);
+        assert_eq!(catalog_cases.len(), 90);
 
         let mut planned_count = 0usize;
         let mut candidate_count = 0usize;
@@ -2753,7 +2853,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(planned_count, 56);
+        assert_eq!(planned_count, 90);
         assert_eq!(candidate_count, 8);
     }
 

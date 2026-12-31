@@ -142,6 +142,65 @@ pub enum PageId {
     TreeView,
     #[cfg(feature = "data")]
     VirtualList,
+    AspectRatio,
+    ButtonGroup,
+    Card,
+    CodeBlock,
+    Direction,
+    Item,
+    Kbd,
+    ScrollArea,
+    Typography,
+    #[cfg(feature = "forms")]
+    Accordion,
+    #[cfg(feature = "forms")]
+    Collapsible,
+    #[cfg(feature = "forms")]
+    InputGroup,
+    #[cfg(feature = "forms")]
+    InputOtp,
+    #[cfg(feature = "forms")]
+    NativeSelect,
+    #[cfg(feature = "forms")]
+    Questionnaire,
+    #[cfg(feature = "forms")]
+    Toggle,
+    #[cfg(feature = "forms")]
+    ToggleGroup,
+    #[cfg(feature = "feedback")]
+    Avatar,
+    #[cfg(feature = "feedback")]
+    Spinner,
+    #[cfg(feature = "pickers")]
+    Calendar,
+    #[cfg(feature = "dropzone")]
+    Attachment,
+    #[cfg(feature = "overlays")]
+    AlertDialog,
+    #[cfg(feature = "overlays")]
+    DropdownMenu,
+    #[cfg(feature = "overlays")]
+    HoverCard,
+    #[cfg(feature = "workbench")]
+    Menubar,
+    #[cfg(feature = "workbench")]
+    NavigationMenu,
+    #[cfg(feature = "adaptive")]
+    Carousel,
+    #[cfg(feature = "adaptive")]
+    Sheet,
+    #[cfg(feature = "data")]
+    Chart,
+    #[cfg(feature = "rich-text")]
+    Bubble,
+    #[cfg(feature = "rich-text")]
+    Marker,
+    #[cfg(feature = "rich-text")]
+    Message,
+    #[cfg(feature = "rich-text")]
+    MessageScroller,
+    #[cfg(feature = "rich-text")]
+    Trace,
 }
 
 pub struct PageMeta {
@@ -293,6 +352,65 @@ impl PageId {
         Self::TreeView,
         #[cfg(feature = "data")]
         Self::VirtualList,
+        Self::AspectRatio,
+        Self::ButtonGroup,
+        Self::Card,
+        Self::CodeBlock,
+        Self::Direction,
+        Self::Item,
+        Self::Kbd,
+        Self::ScrollArea,
+        Self::Typography,
+        #[cfg(feature = "forms")]
+        Self::Accordion,
+        #[cfg(feature = "forms")]
+        Self::Collapsible,
+        #[cfg(feature = "forms")]
+        Self::InputGroup,
+        #[cfg(feature = "forms")]
+        Self::InputOtp,
+        #[cfg(feature = "forms")]
+        Self::NativeSelect,
+        #[cfg(feature = "forms")]
+        Self::Questionnaire,
+        #[cfg(feature = "forms")]
+        Self::Toggle,
+        #[cfg(feature = "forms")]
+        Self::ToggleGroup,
+        #[cfg(feature = "feedback")]
+        Self::Avatar,
+        #[cfg(feature = "feedback")]
+        Self::Spinner,
+        #[cfg(feature = "pickers")]
+        Self::Calendar,
+        #[cfg(feature = "dropzone")]
+        Self::Attachment,
+        #[cfg(feature = "overlays")]
+        Self::AlertDialog,
+        #[cfg(feature = "overlays")]
+        Self::DropdownMenu,
+        #[cfg(feature = "overlays")]
+        Self::HoverCard,
+        #[cfg(feature = "workbench")]
+        Self::Menubar,
+        #[cfg(feature = "workbench")]
+        Self::NavigationMenu,
+        #[cfg(feature = "adaptive")]
+        Self::Carousel,
+        #[cfg(feature = "adaptive")]
+        Self::Sheet,
+        #[cfg(feature = "data")]
+        Self::Chart,
+        #[cfg(feature = "rich-text")]
+        Self::Bubble,
+        #[cfg(feature = "rich-text")]
+        Self::Marker,
+        #[cfg(feature = "rich-text")]
+        Self::Message,
+        #[cfg(feature = "rich-text")]
+        Self::MessageScroller,
+        #[cfg(feature = "rich-text")]
+        Self::Trace,
     ];
 
     pub fn component_count() -> usize {
@@ -408,7 +526,9 @@ impl PageId {
             #[cfg(feature = "workbench")]
             "kittoolbar" | "actionbar" => Some(Self::Toolbar),
             #[cfg(feature = "data")]
-            "datagrid" | "kitdatagrid" | "grid" => Some(Self::DataGrid),
+            "datagrid" | "kitdatagrid" | "grid" | "data-table" | "datatable" => {
+                Some(Self::DataGrid)
+            }
             #[cfg(feature = "data")]
             "kitpagination" | "pager" => Some(Self::Pagination),
             #[cfg(feature = "data")]
@@ -420,13 +540,13 @@ impl PageId {
             #[cfg(feature = "dock")]
             "docklayout" | "kitdocklayout" | "dock" => Some(Self::DockLayout),
             #[cfg(feature = "adaptive")]
-            "kitdrawer" | "sheet" | "slide-panel" => Some(Self::Drawer),
+            "kitdrawer" | "slide-panel" => Some(Self::Drawer),
             #[cfg(feature = "adaptive")]
             "navigationstack" | "kitnavigationstack" | "nav-stack" | "stack-navigation" => {
                 Some(Self::NavigationStack)
             }
             #[cfg(feature = "pickers")]
-            "datepicker" | "kitdatepicker" | "calendar" => Some(Self::DatePicker),
+            "datepicker" | "kitdatepicker" => Some(Self::DatePicker),
             #[cfg(feature = "pickers")]
             "timepicker" | "kittimepicker" | "clock" => Some(Self::TimePicker),
             #[cfg(feature = "pickers")]
@@ -453,6 +573,66 @@ impl PageId {
             "markdownview" | "kitmarkdownview" | "markdown" | "richtext" => {
                 Some(Self::MarkdownView)
             }
+            "separator" | "kitdivider" => Some(Self::Divider),
+            "aspectratio" | "kitaspectratio" => Some(Self::AspectRatio),
+            "buttongroup" | "kitbuttongroup" => Some(Self::ButtonGroup),
+            "kitcard" => Some(Self::Card),
+            "codeblock" | "kitcodeblock" => Some(Self::CodeBlock),
+            "kitdirection" | "rtl" => Some(Self::Direction),
+            "kititem" => Some(Self::Item),
+            "kitkbd" | "keycap" => Some(Self::Kbd),
+            "scrollarea" | "kitscrollarea" => Some(Self::ScrollArea),
+            "kittypography" => Some(Self::Typography),
+            #[cfg(feature = "forms")]
+            "kitaccordion" => Some(Self::Accordion),
+            #[cfg(feature = "forms")]
+            "kitcollapsible" => Some(Self::Collapsible),
+            #[cfg(feature = "forms")]
+            "inputgroup" | "kitinputgroup" => Some(Self::InputGroup),
+            #[cfg(feature = "forms")]
+            "inputotp" | "kitinputotp" | "otp" => Some(Self::InputOtp),
+            #[cfg(feature = "forms")]
+            "nativeselect" | "kitnativeselect" => Some(Self::NativeSelect),
+            #[cfg(feature = "forms")]
+            "kitquestionnaire" => Some(Self::Questionnaire),
+            #[cfg(feature = "forms")]
+            "kittoggle" => Some(Self::Toggle),
+            #[cfg(feature = "forms")]
+            "togglegroup" | "kittogglegroup" => Some(Self::ToggleGroup),
+            #[cfg(feature = "feedback")]
+            "kitavatar" => Some(Self::Avatar),
+            #[cfg(feature = "feedback")]
+            "kitspinner" | "loading-spinner" => Some(Self::Spinner),
+            #[cfg(feature = "pickers")]
+            "kitcalendar" => Some(Self::Calendar),
+            #[cfg(feature = "dropzone")]
+            "kitattachment" => Some(Self::Attachment),
+            #[cfg(feature = "overlays")]
+            "alertdialog" | "kitalertdialog" => Some(Self::AlertDialog),
+            #[cfg(feature = "overlays")]
+            "dropdownmenu" | "kitdropdownmenu" => Some(Self::DropdownMenu),
+            #[cfg(feature = "overlays")]
+            "hovercard" | "kithovercard" => Some(Self::HoverCard),
+            #[cfg(feature = "workbench")]
+            "kitmenubar" => Some(Self::Menubar),
+            #[cfg(feature = "workbench")]
+            "navigationmenu" | "kitnavigationmenu" => Some(Self::NavigationMenu),
+            #[cfg(feature = "adaptive")]
+            "kitcarousel" => Some(Self::Carousel),
+            #[cfg(feature = "adaptive")]
+            "kitsheet" => Some(Self::Sheet),
+            #[cfg(feature = "data")]
+            "kitchart" | "data-chart" => Some(Self::Chart),
+            #[cfg(feature = "rich-text")]
+            "kitbubble" => Some(Self::Bubble),
+            #[cfg(feature = "rich-text")]
+            "kitmarker" => Some(Self::Marker),
+            #[cfg(feature = "rich-text")]
+            "kitmessage" => Some(Self::Message),
+            #[cfg(feature = "rich-text")]
+            "messagescroller" | "kitmessagescroller" => Some(Self::MessageScroller),
+            #[cfg(feature = "rich-text")]
+            "kittrace" => Some(Self::Trace),
             _ => None,
         }
     }
@@ -2626,5 +2806,744 @@ use mod.kit.*
 vlist := KitVirtualList{ width: Fill height: 288.0 }"#,
         usage_code: r#"let vlist = self.ui.kit_virtual_list(cx, ids!(vlist));
 assert!(vlist.mounted_row_count() <= 18); // Bounded pool even for 10,000+ rows!"#,
+    },
+    PageMeta {
+        id: PageId::AspectRatio,
+        slug: "aspect-ratio",
+        default_case_id: "aspect-ratio/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_aspect_ratio),
+        container_id: ids!(page_aspect_ratio),
+        title: "Aspect Ratio",
+        lead: "Displays content within a desired width-to-height ratio (`16:9`, `4:3`, `1:1`) with crisp device-pixel-snapped Euclidean corners.",
+        toc: [
+            ("Overview", 0.0),
+            ("Proportional Geometry", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "aspect ratio aspect-ratio kitaspectratio 16:9 4:3 square frame layout",
+        hero_code: "use mod.kit.*\n\nKitAspectRatio{\n    width: Fill\n    ratio: 16.0 / 9.0\n}",
+        usage_code: "self.ui.kit_aspect_ratio(cx, ids!(frame)).set_ratio(cx, 4.0 / 3.0);",
+    },
+    PageMeta {
+        id: PageId::ButtonGroup,
+        slug: "button-group",
+        default_case_id: "button-group/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_button_group),
+        container_id: ids!(page_button_group),
+        title: "Button Group",
+        lead: "Groups related action buttons inside a shared `1px` Euclidean perimeter (`horizontal` or `vertical`) without double-thick interior borders.",
+        toc: [
+            ("Overview", 0.0),
+            ("Horizontal & Vertical", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "button group button-group kitbuttongroup segmented cluster actions",
+        hero_code: "use mod.kit.*\n\nKitButtonGroup{\n    KitButtonGhost{ text: \"Archive\" }\n    KitButtonGhost{ text: \"Snooze\" }\n}",
+        usage_code: "if self.ui.button(cx, ids!(archive_btn)).clicked(actions) {\n    // Handle grouped button click\n}",
+    },
+    PageMeta {
+        id: PageId::Card,
+        slug: "card",
+        default_case_id: "card/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_card),
+        container_id: ids!(page_card),
+        title: "Card",
+        lead: "Displays a symmetric `14px` Euclidean rounded card with composable `KitCardHeader`, `KitCardTitle`, `KitCardDescription`, `KitCardContent`, and `KitCardFooter` slots.",
+        toc: [
+            ("Overview", 0.0),
+            ("Euclidean Corner Curvature", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "card kitcard header title description content footer surface container",
+        hero_code: "use mod.kit.*\n\nKitCard{\n    KitCardHeader{\n        KitCardTitle{ text: \"Deploy WebGL2 Bundle\" }\n        KitCardDescription{ text: \"Ready for GitHub Pages.\" }\n    }\n    KitCardContent{}\n    KitCardFooter{ KitButton{ text: \"Deploy\" } }\n}",
+        usage_code: "// `KitCard` and `KitCardSm` use single-pass `DrawKitEuclideanBox`\n// so top and bottom corners share identical circular-arc curvature.",
+    },
+    PageMeta {
+        id: PageId::CodeBlock,
+        slug: "code-block",
+        default_case_id: "code-block/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_code_block),
+        container_id: ids!(page_code_block),
+        title: "Code Block",
+        lead: "Selectable monospace source viewer with non-selectable line-number gutter, subpixel mouse-drag & word/line selection, `Cmd/Ctrl+C` clipboard export, and 1-click `[Copy] -> [✓]` action.",
+        toc: [
+            ("Overview", 0.0),
+            ("Selection & Pure-Source Copy", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "code block code-block kitcodeblock snippet copy clipboard monospace selection",
+        hero_code: "use mod.kit.*\n\nKitCodeBlock{\n    title: \"src/main.rs\"\n    language: \"rust\"\n    code: \"kit_app_main!(App);\"\n}",
+        usage_code: "let cb = self.ui.kit_code_block(cx, ids!(snippet));\ncb.set_code(cx, \"fn main() {}\");\nif let Some(copied) = cb.copied(actions) {\n    let _ = copied;\n}",
+    },
+    PageMeta {
+        id: PageId::Direction,
+        slug: "direction",
+        default_case_id: "direction/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_direction),
+        container_id: ids!(page_direction),
+        title: "Direction",
+        lead: "Bidirectional layout container switching horizontal flow and alignment cleanly between Left-to-Right (`LTR`) and Right-to-Left (`RTL`).",
+        toc: [
+            ("Overview", 0.0),
+            ("Bidirectional RTL Mirroring", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "direction kitdirection ltr rtl bidi mirror layout",
+        hero_code: "use mod.kit.*\n\nKitDirection{\n    rtl: true\n    KitButton{ text: \"Primary\" }\n    KitButtonOutline{ text: \"Trailing\" }\n}",
+        usage_code: "self.ui.kit_direction(cx, ids!(row)).set_rtl(cx, true);",
+    },
+    PageMeta {
+        id: PageId::Item,
+        slug: "item",
+        default_case_id: "item/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_item),
+        container_id: ids!(page_item),
+        title: "Item",
+        lead: "Structured list row (`Default`, `Outline`, `Muted`, `Sm`) aligning leading media, title/description copy, metadata, and trailing action triggers.",
+        toc: [
+            ("Overview", 0.0),
+            ("Media, Content & Action Slots", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "item kititem row list media action card-row",
+        hero_code: "use mod.kit.*\n\nKitItemOutline{\n    title: \"Two-factor hardware key\"\n    description: \"FIDO2 / WebAuthn passkey enrolled.\"\n    action_text: \"Configure\"\n}",
+        usage_code: "if self.ui.kit_item(cx, ids!(row)).clicked(actions) {\n    // Handle item action button\n}",
+    },
+    PageMeta {
+        id: PageId::Kbd,
+        slug: "kbd",
+        default_case_id: "kbd/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_kbd),
+        container_id: ids!(page_kbd),
+        title: "Kbd",
+        lead: "Displays keyboard input or shortcut keycaps (`⌘`, `⇧`, `Ctrl`, `Esc`) in monospace typography with a `1px` keycap border.",
+        toc: [
+            ("Overview", 0.0),
+            ("Keyboard Shortcut Keycaps", 400.0),
+            ("Installation", 740.0),
+            ("Usage", 1000.0),
+            ("Accessibility", 1240.0),
+        ],
+        keywords: "kbd kitkbd keycap shortcut hotkey keystroke",
+        hero_code: "use mod.kit.*\n\nKitKbdGroup{\n    KitKbd{ text: \"⌘\" }\n    KitKbd{ text: \"K\" }\n}",
+        usage_code: "self.ui.kit_kbd(cx, ids!(key)).set_text(cx, \"⌘P\");",
+    },
+    PageMeta {
+        id: PageId::ScrollArea,
+        slug: "scroll-area",
+        default_case_id: "scroll-area/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_scroll_area),
+        container_id: ids!(page_scroll_area),
+        title: "Scroll Area",
+        lead: "Augments native GPU-clipped scroll containers (`vertical`, `horizontal`, or `both`) with custom `6px` pill overlay scrollbars and smooth momentum.",
+        toc: [
+            ("Overview", 0.0),
+            ("Bidirectional Scrollbars", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "scroll area scroll-area kitscrollarea scrollbar viewport overflow",
+        hero_code: "use mod.kit.*\n\nKitScrollArea{\n    width: 320.0\n    height: 180.0\n}",
+        usage_code: "// Variants: `KitScrollArea`, `KitScrollAreaHorizontal`, `KitScrollAreaBoth`",
+    },
+    PageMeta {
+        id: PageId::Typography,
+        slug: "typography",
+        default_case_id: "typography/default",
+        feature: None,
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_typography),
+        container_id: ids!(page_typography),
+        title: "Typography",
+        lead: "Styles for headings (`H1`–`H4`), paragraphs, lead copy, blockquotes, inline code pills, and muted captions across Geist Sans, KitText CJK, and LiberationMono.",
+        toc: [
+            ("Overview", 0.0),
+            ("Semantic Prose Scale", 460.0),
+            ("Installation", 800.0),
+            ("Usage", 1060.0),
+            ("Accessibility", 1300.0),
+        ],
+        keywords: "typography kittypography h1 h2 h3 h4 blockquote inline code prose text",
+        hero_code: "use mod.kit.*\n\nKitTypography{\n    KitTypoH1{ text: \"Heading 1\" }\n    KitTypoLead{ text: \"Lead summary.\" }\n    KitTypoBlockquote{ text: \"Quoted callout.\" }\n}",
+        usage_code: "// Presets: `KitTypoH1`..`KitTypoH4`, `KitTypoLead`, `KitTypoP`,\n// `KitTypoBlockquote`, `KitTypoInlineCode`, `KitTypoSmall`, `KitTypoMuted`",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Accordion,
+        slug: "accordion",
+        default_case_id: "accordion/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_accordion),
+        container_id: ids!(page_accordion),
+        title: "Accordion",
+        lead: "A vertically stacked set of interactive headings (`features = [\"forms\"]`) that each reveal an associated section of content in `Single` or `Multiple` mode.",
+        toc: [
+            ("Overview", 0.0),
+            ("Single & Multiple Disclosure", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "accordion kitaccordion disclosure faq expand collapse forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitAccordion{ width: Fill, multiple: false }",
+        usage_code: "let acc = self.ui.kit_accordion(cx, ids!(faq));\nacc.set_open_ids(cx, [\"item-1\"]); // Zero-echo programmatic setter",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Collapsible,
+        slug: "collapsible",
+        default_case_id: "collapsible/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_collapsible),
+        container_id: ids!(page_collapsible),
+        title: "Collapsible",
+        lead: "An interactive disclosure panel (`features = [\"forms\"]`) that expands and collapses child widgets while preserving live inner state.",
+        toc: [
+            ("Overview", 0.0),
+            ("Zero-Echo Programmatic Control", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "collapsible kitcollapsible expand collapse disclosure panel forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitCollapsible{\n    title: \"@peduarte starred 3 repositories\"\n}",
+        usage_code: "let col = self.ui.kit_collapsible(cx, ids!(panel));\ncol.set_open(cx, true); // Zero-echo setter",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::InputGroup,
+        slug: "input-group",
+        default_case_id: "input-group/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_input_group),
+        container_id: ids!(page_input_group),
+        title: "Input Group",
+        lead: "Combines prefix/suffix text addons and inline action buttons with `KitTextInput` (`features = [\"forms\"]`) inside a unified `3px` focus halo.",
+        toc: [
+            ("Overview", 0.0),
+            ("Composite Focus & Addons", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "input group input-group kitinputgroup addon prefix suffix forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitInputGroup{\n    prefix: \"https://\"\n    suffix: \".makepad.dev\"\n}",
+        usage_code: "if let Some(val) = self.ui.kit_input_group(cx, ids!(ig)).addon_clicked(actions) {\n    let _ = val;\n}",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::InputOtp,
+        slug: "input-otp",
+        default_case_id: "input-otp/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_input_otp),
+        container_id: ids!(page_input_otp),
+        title: "Input OTP",
+        lead: "Accessible one-time password component (`features = [\"forms\"]`) with separator-stripping multi-digit paste, CJK IME guard, and backspace slot rewind.",
+        toc: [
+            ("Overview", 0.0),
+            ("Paste & CJK IME Guard", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "input otp input-otp kitinputotp one-time password verification 2fa pin forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitInputOtp{ slot_count: 6 }",
+        usage_code: "if let Some(code) = self.ui.kit_input_otp(cx, ids!(otp)).completed(actions) {\n    let _ = code;\n}",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::NativeSelect,
+        slug: "native-select",
+        default_case_id: "native-select/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_native_select),
+        container_id: ids!(page_native_select),
+        title: "Native Select",
+        lead: "Lightweight zero-overlay single-field option selector (`features = [\"forms\"]`) with grouped options, disabled-ID guard, and keyboard arrow stepping.",
+        toc: [
+            ("Overview", 0.0),
+            ("Zero-Overlay Option Field", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "native select native-select kitnativeselect html-select forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitNativeSelect{ width: 260.0 }",
+        usage_code: "let ok = self.ui.kit_native_select(cx, ids!(ns)).set_selected_id(cx, \"done\");\nlet _ = ok;",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Questionnaire,
+        slug: "questionnaire",
+        default_case_id: "questionnaire/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_questionnaire),
+        container_id: ids!(page_questionnaire),
+        title: "Questionnaire",
+        lead: "Guided multi-step single-choice, multi-choice, and freeform prompt card (`features = [\"forms\"]`) with step validation, answer preservation, and summary rollup.",
+        toc: [
+            ("Overview", 0.0),
+            ("Step Validation & Rollup", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "questionnaire kitquestionnaire wizard survey steps prompts forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitQuestionnaire{ width: Fill }",
+        usage_code: "if let Some(summary) = self.ui.kit_questionnaire(cx, ids!(q)).completed(actions) {\n    let _ = summary;\n}",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::Toggle,
+        slug: "toggle",
+        default_case_id: "toggle/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_toggle),
+        container_id: ids!(page_toggle),
+        title: "Toggle",
+        lead: "A two-state button (`features = [\"forms\"]`, `Role::ToggleButton`) that can be either on (`pressed: true`) or off across `Default` and `Outline` styles.",
+        toc: [
+            ("Overview", 0.0),
+            ("Two-State Pressed Semantics", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "toggle kittoggle pressed button bold italic forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitToggle{ text: \"Bold\", pressed: true }\nKitToggleOutline{ text: \"Italic\" }",
+        usage_code: "self.ui.kit_toggle(cx, ids!(bold)).set_pressed(cx, true); // Zero-echo",
+    },
+    #[cfg(feature = "forms")]
+    PageMeta {
+        id: PageId::ToggleGroup,
+        slug: "toggle-group",
+        default_case_id: "toggle-group/default",
+        feature: Some("forms"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_toggle_group),
+        container_id: ids!(page_toggle_group),
+        title: "Toggle Group",
+        lead: "A set of two-state toggle buttons (`features = [\"forms\"]`) that can be toggled together in `Single` or `Multiple` mode with roving arrow navigation.",
+        toc: [
+            ("Overview", 0.0),
+            ("Single & Multiple Toggles", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "toggle group toggle-group kittogglegroup segmented multi-toggle forms",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nKitToggleGroupOutline{}\nKitToggleGroup{ multiple: true }",
+        usage_code: "self.ui.kit_toggle_group(cx, ids!(tg)).set_selected_ids(cx, [\"center\"]);",
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Avatar,
+        slug: "avatar",
+        default_case_id: "avatar/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_avatar),
+        container_id: ids!(page_avatar),
+        title: "Avatar",
+        lead: "An image/user identity disc (`features = [\"feedback\"]`) with CJK & Latin initials fallback, cutout presence status dots, and `KitAvatarGroup` ring stacking.",
+        toc: [
+            ("Overview", 0.0),
+            ("Initials & Presence Dots", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "avatar kitavatar initials user profile status group feedback",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nKitAvatar{ name: \"Claire Lee\", status: \"online\" }\nKitAvatarLg{ name: \"陈晨\", status: \"busy\" }",
+        usage_code: "self.ui.kit_avatar(cx, ids!(user)).set_status(cx, \"online\");",
+    },
+    #[cfg(feature = "feedback")]
+    PageMeta {
+        id: PageId::Spinner,
+        slug: "spinner",
+        default_case_id: "spinner/default",
+        feature: Some("feedback"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_spinner),
+        container_id: ids!(page_spinner),
+        title: "Spinner",
+        lead: "Indeterminate circular loading arc (`features = [\"feedback\"]`, `Sm`/`Default`/`Lg`) that halts `NextFrame` scheduling completely when `reduced_motion: true`.",
+        toc: [
+            ("Overview", 0.0),
+            ("Reduced-Motion Idle Guarantee", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "spinner kitspinner loading busy progress arc reduced-motion feedback",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nKitSpinnerSm{}\nKitSpinner{}\nKitSpinnerLg{}",
+        usage_code: "self.ui.kit_spinner(cx, ids!(busy)).set_reduced_motion(cx, true);",
+    },
+    #[cfg(feature = "pickers")]
+    PageMeta {
+        id: PageId::Calendar,
+        slug: "calendar",
+        default_case_id: "calendar/default",
+        feature: Some("pickers"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_calendar),
+        container_id: ids!(page_calendar),
+        title: "Calendar",
+        lead: "A standalone inline `6×7` date grid (`features = [\"pickers\"]`) supporting single dates and ascending date ranges with leap-year civil math and keyboard arrow navigation.",
+        toc: [
+            ("Overview", 0.0),
+            ("Civil Math & Date Ranges", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "calendar kitcalendar month grid range date civil pickers",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"pickers\"] }\nuse mod.kit.*\n\nKitCalendar{}\nKitCalendarRange{ monday_first: true }",
+        usage_code: "if let Some(date) = self.ui.kit_calendar(cx, ids!(cal)).selected(actions) {\n    let _ = date;\n}",
+    },
+    #[cfg(feature = "dropzone")]
+    PageMeta {
+        id: PageId::Attachment,
+        slug: "attachment",
+        default_case_id: "attachment/default",
+        feature: Some("dropzone"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_attachment),
+        container_id: ids!(page_attachment),
+        title: "Attachment",
+        lead: "File and media attachment card/chip (`features = [\"dropzone\"]`) displaying extension badges, formatted byte sizes, upload progress bars, failed retry, and remove actions.",
+        toc: [
+            ("Overview", 0.0),
+            ("Progress, Retry & Remove", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "attachment kitattachment file chip upload progress retry dropzone",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"dropzone\"] }\nuse mod.kit.*\n\nKitAttachment{\n    filename: \"shadcn-base-tokens.json\"\n    ext_badge: \"JSON\"\n    byte_size: 48290\n}",
+        usage_code: "self.ui.kit_attachment(cx, ids!(att)).set_phase(cx, AttachmentPhase::Ready);",
+    },
+    #[cfg(feature = "overlays")]
+    PageMeta {
+        id: PageId::AlertDialog,
+        slug: "alert-dialog",
+        default_case_id: "alert-dialog/default",
+        feature: Some("overlays"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_alert_dialog),
+        container_id: ids!(page_alert_dialog),
+        title: "Alert Dialog",
+        lead: "A modal dialog (`features = [\"overlays\"]`) that interrupts the user with important confirmation content, blocks backdrop click-away, and focuses `Cancel` first.",
+        toc: [
+            ("Overview", 0.0),
+            ("Safe Cancel & Scrim Guard", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "alert dialog alert-dialog kitalertdialog confirm destructive modal overlays",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"overlays\"] }\nuse mod.kit.*\n\nKitAlertDialogDestructive{\n    title: \"Revoke production API token?\"\n    action_text: \"Revoke token\"\n}",
+        usage_code: "self.ui.kit_alert_dialog(cx, ids!(confirm_dlg)).open(cx);",
+    },
+    #[cfg(feature = "overlays")]
+    PageMeta {
+        id: PageId::DropdownMenu,
+        slug: "dropdown-menu",
+        default_case_id: "dropdown-menu/default",
+        feature: Some("overlays"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_dropdown_menu),
+        container_id: ids!(page_dropdown_menu),
+        title: "Dropdown Menu",
+        lead: "Displays a button-anchored menu (`features = [\"overlays\"]`) of actions, keyboard shortcuts, checkable items, and radio groups in `OverlayTier::Popup`.",
+        toc: [
+            ("Overview", 0.0),
+            ("Checkboxes & Radio Groups", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "dropdown menu dropdown-menu kitdropdownmenu actions checkbox radio overlays",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"overlays\"] }\nuse mod.kit.*\n\nKitDropdownMenu{ text: \"Workspace Actions\" }",
+        usage_code: "if let Some(act) = self.ui.kit_dropdown_menu(cx, ids!(ddm)).action(actions) {\n    let _ = act;\n}",
+    },
+    #[cfg(feature = "overlays")]
+    PageMeta {
+        id: PageId::HoverCard,
+        slug: "hover-card",
+        default_case_id: "hover-card/default",
+        feature: Some("overlays"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_hover_card),
+        container_id: ids!(page_hover_card),
+        title: "Hover Card",
+        lead: "For sighted users to preview rich profile or link metadata behind a trigger (`features = [\"overlays\"]`) with hover-intent open and pointer-crossing grace timers.",
+        toc: [
+            ("Overview", 0.0),
+            ("Hover-Intent & Grace Timer", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "hover card hover-card kithovercard preview profile mention overlays",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"overlays\"] }\nuse mod.kit.*\n\nKitHoverCard{ trigger_text: \"@makepad-kit\" }",
+        usage_code: "self.ui.kit_hover_card(cx, ids!(hc)).set_open(cx, true);",
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::Menubar,
+        slug: "menubar",
+        default_case_id: "menubar/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_menubar),
+        container_id: ids!(page_menubar),
+        title: "Menubar",
+        lead: "A visually persistent horizontal desktop menu bar (`File`, `Edit`, `View`, `Profiles`, `features = [\"workbench\"]`) with cross-menu hover and arrow switching.",
+        toc: [
+            ("Overview", 0.0),
+            ("Cross-Menu Hover & Keys", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "menubar kitmenubar file edit view desktop application menu workbench",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\nKitMenubar{}",
+        usage_code: "if let Some(act) = self.ui.kit_menubar(cx, ids!(mbar)).action(actions) {\n    let _ = act;\n}",
+    },
+    #[cfg(feature = "workbench")]
+    PageMeta {
+        id: PageId::NavigationMenu,
+        slug: "navigation-menu",
+        default_case_id: "navigation-menu/default",
+        feature: Some("workbench"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_navigation_menu),
+        container_id: ids!(page_navigation_menu),
+        title: "Navigation Menu",
+        lead: "A collection of header navigation triggers (`features = [\"workbench\"]`) revealing multi-column rich link preview cards and direct site destinations.",
+        toc: [
+            ("Overview", 0.0),
+            ("Multi-Column Link Preview Cards", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "navigation menu navigation-menu kitnavigationmenu header links cards workbench",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"workbench\"] }\nuse mod.kit.*\n\nKitNavigationMenu{}",
+        usage_code: "if let Some((sec, link)) = self.ui.kit_navigation_menu(cx, ids!(nav)).navigated(actions) {\n    let _ = (sec, link);\n}",
+    },
+    #[cfg(feature = "adaptive")]
+    PageMeta {
+        id: PageId::Carousel,
+        slug: "carousel",
+        default_case_id: "carousel/default",
+        feature: Some("adaptive"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_carousel),
+        container_id: ids!(page_carousel),
+        title: "Carousel",
+        lead: "A horizontal slide deck (`features = [\"adaptive\"]`) with swipe drag thresholds, circular `‹`/`›` controls, pill indicators, and keyboard arrow stepping.",
+        toc: [
+            ("Overview", 0.0),
+            ("Swipe, Pills & Arrow Keys", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "carousel kitcarousel slider deck swipe slides adaptive",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"adaptive\"] }\nuse mod.kit.*\n\nKitCarousel{ width: Fill, loop_slides: true }",
+        usage_code: "self.ui.kit_carousel(cx, ids!(deck)).set_active(cx, 2);",
+    },
+    #[cfg(feature = "adaptive")]
+    PageMeta {
+        id: PageId::Sheet,
+        slug: "sheet",
+        default_case_id: "sheet/default",
+        feature: Some("adaptive"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_sheet),
+        container_id: ids!(page_sheet),
+        title: "Sheet",
+        lead: "Extends the Dialog component (`features = [\"adaptive\"]`) to display supplementary content anchored flush to the `Top`, `Right`, `Bottom`, or `Left` edge of the screen.",
+        toc: [
+            ("Overview", 0.0),
+            ("Four-Side Edge Alignment", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "sheet kitsheet slide-over side-panel top right bottom left adaptive",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"adaptive\"] }\nuse mod.kit.*\n\nKitSheet{ side: mod.kit.KitSheetSide.Right, title: \"Edit profile\" }",
+        usage_code: "self.ui.kit_sheet(cx, ids!(profile_sheet)).open_on_side(cx, KitSheetSide::Right);",
+    },
+    #[cfg(feature = "data")]
+    PageMeta {
+        id: PageId::Chart,
+        slug: "chart",
+        default_case_id: "data-chart/default",
+        feature: Some("data"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_chart),
+        container_id: ids!(page_chart),
+        title: "Chart",
+        lead: "GPU-rendered `Bar`, `Line`, and gradient `Area` charts (`features = [\"data\"]`) using `mod.kit.palette.chart_1..5` with interactive hover crosshair readouts and clickable series legends.",
+        toc: [
+            ("Overview", 0.0),
+            ("Chart Palette & Crosshair", 460.0),
+            ("Installation", 800.0),
+            ("Usage", 1060.0),
+            ("Accessibility", 1300.0),
+        ],
+        keywords: "chart kitchart bar line area plot analytics legend crosshair data",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"data\"] }\nuse mod.kit.*\n\nKitChart{ width: Fill }\nKitChartLine{ width: Fill }\nKitChartArea{ width: Fill }",
+        usage_code: "self.ui.kit_chart(cx, ids!(analytics)).set_kind(cx, ChartKind::Area);",
+    },
+    #[cfg(feature = "rich-text")]
+    PageMeta {
+        id: PageId::Bubble,
+        slug: "bubble",
+        default_case_id: "bubble/default",
+        feature: Some("rich-text"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_bubble),
+        container_id: ids!(page_bubble),
+        title: "Bubble",
+        lead: "Conversational `Assistant` and `User` speech bubble (`features = [\"rich-text\"]`) with directional alignment and interactive reaction counter pills.",
+        toc: [
+            ("Overview", 0.0),
+            ("Alignment & Reactions", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "bubble kitbubble chat speech reaction assistant user rich-text",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"rich-text\"] }\nuse mod.kit.*\n\nKitBubbleUser{ text: \"Question\" }\nKitBubble{ text: \"Reply\" }",
+        usage_code: "// `KitBubble` (assistant surface) and `KitBubbleUser` (primary accent)",
+    },
+    #[cfg(feature = "rich-text")]
+    PageMeta {
+        id: PageId::Marker,
+        slug: "marker",
+        default_case_id: "marker/default",
+        feature: Some("rich-text"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_marker),
+        container_id: ids!(page_marker),
+        title: "Marker",
+        lead: "Inline conversation timeline divider and status checkpoint (`features = [\"rich-text\"]`) across `Default`, `Info`, `Success`, `Warning`, and `Destructive` tones.",
+        toc: [
+            ("Overview", 0.0),
+            ("Timeline & Checkpoint Dividers", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "marker kitmarker checkpoint timestamp divider status rich-text",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"rich-text\"] }\nuse mod.kit.*\n\nKitMarker{ text: \"Today · 03:30 AM\" }\nKitMarkerSuccess{ text: \"All 66 Base components verified\" }",
+        usage_code: "// Variants: `KitMarker`, `KitMarkerInfo`, `KitMarkerSuccess`, `KitMarkerWarning`, `KitMarkerDestructive`",
+    },
+    #[cfg(feature = "rich-text")]
+    PageMeta {
+        id: PageId::Message,
+        slug: "message",
+        default_case_id: "message/default",
+        feature: Some("rich-text"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_message),
+        container_id: ids!(page_message),
+        title: "Message",
+        lead: "Complete conversational turn row (`features = [\"rich-text\"]`) combining avatar initials, author & timestamp metadata, message surface, and `Copy` / `Retry` actions.",
+        toc: [
+            ("Overview", 0.0),
+            ("Complete Turn Chrome", 420.0),
+            ("Installation", 760.0),
+            ("Usage", 1020.0),
+            ("Accessibility", 1260.0),
+        ],
+        keywords: "message kitmessage turn chat avatar copy retry rich-text",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"rich-text\"] }\nuse mod.kit.*\n\nKitMessage{\n    author: \"Makepad Agent\"\n    timestamp: \"03:32 AM\"\n    text: \"Turn body.\"\n}",
+        usage_code: "// Emits `KitMessageAction::Copied(String)` and `KitMessageAction::Retried`",
+    },
+    #[cfg(feature = "rich-text")]
+    PageMeta {
+        id: PageId::MessageScroller,
+        slug: "message-scroller",
+        default_case_id: "message-scroller/default",
+        feature: Some("rich-text"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_message_scroller),
+        container_id: ids!(page_message_scroller),
+        title: "Message Scroller",
+        lead: "Streaming conversation scroll feed (`features = [\"rich-text\"]`) with stick-to-bottom auto-follow, scroll-up detach protection, history prepend, and `↓ Jump to latest` pill.",
+        toc: [
+            ("Overview", 0.0),
+            ("Streaming Auto-Follow", 460.0),
+            ("Installation", 800.0),
+            ("Usage", 1060.0),
+            ("Accessibility", 1300.0),
+        ],
+        keywords: "message scroller message-scroller kitmessagescroller stream stick-to-bottom chat rich-text",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"rich-text\"] }\nuse mod.kit.*\n\nKitMessageScroller{ width: Fill }",
+        usage_code: "if let Some(act) = self.ui.kit_message_scroller(cx, ids!(feed)).action(actions) {\n    let _ = act;\n}",
+    },
+    #[cfg(feature = "rich-text")]
+    PageMeta {
+        id: PageId::Trace,
+        slug: "trace",
+        default_case_id: "trace/default",
+        feature: Some("rich-text"),
+        section: TopSection::Components,
+        sidebar_id: ids!(nav_trace),
+        container_id: ids!(page_trace),
+        title: "Trace",
+        lead: "Expandable agent reasoning and tool-execution trace tree (`features = [\"rich-text\"]`) with vertical rail connectors, status indicators, and `ms` latency rollup.",
+        toc: [
+            ("Overview", 0.0),
+            ("Reasoning & Latency Tree", 440.0),
+            ("Installation", 780.0),
+            ("Usage", 1040.0),
+            ("Accessibility", 1280.0),
+        ],
+        keywords: "trace kittrace reasoning steps tool-calls latency timeline rich-text",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"rich-text\"] }\nuse mod.kit.*\n\nKitTrace{ width: Fill }",
+        usage_code: "if let Some(step_id) = self.ui.kit_trace(cx, ids!(trace)).toggled(actions) {\n    let _ = step_id;\n}",
     },
 ];

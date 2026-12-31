@@ -63,3 +63,37 @@ K-061,候选,内容与图像,ImageViewer,待定,组合,Image / ImageCache,-,imag
 K-062,候选,图编辑,EdgeEditor,待定,自研,路径编辑手柄,NodeGraph,edge-editor/default,多段路径与命中几何一致，编辑取消恢复原路径
 K-063,候选,输入与表单,TreeSelect,待定,适配,TreeSelect,"TreeView,Select",tree-select/default,筛选后保留层级与选中项，支持取消
 K-064,候选,数据与集合,Kanban,待定,适配,Kanban,-,kanban/default,跨列拖放与键盘移动产生相同事件，宿主拒绝后复位
+K-065,v0.6,布局与容器,AspectRatio,常驻,自研,View / DrawKitEuclideanBox,-,aspect-ratio/default,按实时容器宽度锁定比例高度，圆角曲率上下一致
+K-066,v0.6,基础与操作,ButtonGroup,常驻,组合,View / Button,Button,button-group/default,横竖分组共享 1px 欧氏外框且内部无双倍粗边
+K-067,v0.6,布局与容器,Card,常驻,样式,RoundedView / DrawKitEuclideanBox,-,card/default,14px 四角欧氏圆弧曲率一致，Header/Content/Footer 可组合
+K-068,v0.6,内容与图像,CodeBlock,常驻,组合,KitCodeContainer / Label,Label,code-block/default,支持拖选、双击选词、Cmd/Ctrl+C 与一键复制且严格排除左侧行号列
+K-069,v0.6,布局与容器,Direction,常驻,自研,View 镜像流,-,direction/default,LTR 与 RTL 水平流及对齐镜像切换且保留子组件状态
+K-070,v0.6,数据与集合,Item,常驻,组合,View / Button,"Label,Button",item/default,前导媒体、标题描述与尾部动作对齐，支持 Outline 与 Muted 变体
+K-071,v0.6,基础与操作,Kbd,常驻,样式,DrawKitEuclideanBox / DrawText,Label,kbd/default,等宽快捷键帽与组合间距清晰，暗色描边不糊边
+K-072,v0.6,布局与容器,ScrollArea,常驻,样式,ScrollYView / ScrollBars,-,scroll-area/default,纵横与双向裁剪滚动区配 6px 胶囊滚动条与顺滑惯性
+K-073,v0.6,内容与图像,Typography,常驻,样式,Label 排版预设,Label,typography/default,H1-H4、Lead、Blockquote 与 InlineCode 在中英与明暗主题下层级一致
+K-074,v0.6,布局与容器,Accordion,forms,自研,AccordionState,-,accordion/default,单开与多开模式切换、键盘上下游走跳过禁用项且程序化设值零回声
+K-075,v0.6,布局与容器,Collapsible,forms,组合,View / Button,Button,collapsible/default,折叠与展开保留内部子组件状态，set_open 零回声
+K-076,v0.6,输入与表单,InputGroup,forms,组合,DrawKitInputChrome / TextInput,TextInput,input-group/default,前后缀与动作按钮共享统一 3px 聚焦光晕
+K-077,v0.6,输入与表单,InputOtp,forms,自研,OtpState,-,input-otp/default,多格验证码支持自动去连字符粘贴、退格回退与中文 IME 预编辑防护
+K-078,v0.6,输入与表单,NativeSelect,forms,自研,DrawKitInputChrome,-,native-select/default,无浮层轻量选择器支持键盘上下循环并严格跳过禁用项 ID
+K-079,v0.6,输入与表单,Questionnaire,forms,组合,QuestionnaireState,"Button,TextInput",questionnaire/default,多步单选、多选与自由文本校验，回退保留已填答案
+K-080,v0.6,基础与操作,Toggle,forms,自研,Role::ToggleButton,Button,toggle/default,双态按压语义正确，仅键盘聚焦显示 3px 外光晕且程序化设值零回声
+K-081,v0.6,基础与操作,ToggleGroup,forms,自研,ToggleGroupState,Toggle,toggle-group/default,单选与多选分段切换支持方向键游走聚焦
+K-082,v0.6,状态与反馈,Avatar,feedback,自研,DrawKitAvatarDisc,Label,avatar/default,中英字素安全首字母回退、在线状态圆点与 AvatarGroup 叠环显示正常
+K-083,v0.6,状态与反馈,Spinner,feedback,自研,DrawKitSpinnerArc,-,spinner/default,三尺寸圆弧加载器在 reduced_motion 下静止并停止 NextFrame 唤醒
+K-084,v0.6,输入与表单,Calendar,pickers,自研,CalendarDate 6x7 网格,-,calendar/default,独立内联日历支持单日与区间选择、闰年公历与周起始日切换
+K-085,v0.6,内容与图像,Attachment,dropzone,自研,AttachmentPhase,-,attachment/default,文件扩展徽标、字节格式化、上传进度条、失败重试与移除动作完备
+K-086,v0.6,浮层与菜单,AlertDialog,overlays,适配,Dialog 阻断遮罩关闭,Dialog,alert-dialog/default,严格禁止点击遮罩关闭，打开默认聚焦 Cancel，Esc 取消并恢复触发器焦点
+K-087,v0.6,浮层与菜单,DropdownMenu,overlays,自研,DrawKitPopupCard / sweep_lock,Button,dropdown-menu/default,按钮触发菜单支持快捷键、Checkbox 勾选、Radio 互斥组与贴边翻转
+K-088,v0.6,浮层与菜单,HoverCard,overlays,自研,DrawKitPopupCard 悬停意图,-,hover-card/default,悬停延迟开启且指针跨缝移入卡片内部不误关闭，Esc 可收起
+K-089,v0.6,导航与命令,Menubar,workbench,自研,Role::MenuBar / sweep_lock,-,menubar/default,桌面水平菜单栏开启后悬停或左右方向键直接跨菜单切换
+K-090,v0.6,导航与命令,NavigationMenu,workbench,自研,双栏富链接预览弹层,-,navigation-menu/default,顶栏触发器展开双列预览卡片并支持键盘游走与 Esc 收起
+K-091,v0.6,布局与容器,Carousel,adaptive,自研,CarouselState,-,carousel/default,水平轮播支持滑动阈值、首尾循环开关、指示胶囊与左右方向键翻页
+K-092,v0.6,浮层与菜单,Sheet,adaptive,适配,四边贴合模态抽屉,Dialog,sheet/default,支持上右下左四边滑出、Tab 焦点陷阱、Esc 关闭并保留内部输入草稿
+K-093,v0.6,数据与集合,Chart,data,自研,ChartModel / DrawKitChartSegment,-,data-chart/default,支持柱状、折线与渐变面积图、悬停十字读数、图例开关保底 1 序列与读屏摘要
+K-094,v0.6,内容与图像,Bubble,rich-text,组合,对话气泡与表情计数,Button,bubble/default,区分用户与助手气泡对齐与配色并支持交互式表情计数胶囊
+K-095,v0.6,内容与图像,Marker,rich-text,样式,时间轴与检查点分隔标签,Label,marker/default,五种语义色调居中胶囊与两侧 1px 分隔细线清晰对齐
+K-096,v0.6,内容与图像,Message,rich-text,组合,头像+元信息+正文+复制重试,"Avatar,Button",message/default,完整对话回合含字素首字母头像、时间戳与一键复制正文
+K-097,v0.6,内容与图像,MessageScroller,rich-text,组合,MessageStreamState,ScrollYView,message-scroller/default,流式追加自动贴底、上滚阅读自动解耦并提示未读跳转与历史前插
+K-098,v0.6,内容与图像,Trace,rich-text,自研,TraceTreeState,-,trace/default,推理与工具调用轨迹树支持逐行展开折叠、状态点与总耗时毫秒汇总

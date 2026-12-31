@@ -454,6 +454,15 @@ pub(crate) fn diff_and_map_selection(
 }
 
 impl KitTextInput {
+    pub fn set_empty_text(&mut self, cx: &mut Cx, text: &str) {
+        if self.empty_text != text {
+            self.empty_text.clear();
+            self.empty_text.push_str(text);
+            self.inner.set_empty_text(cx, self.empty_text.clone());
+            self.draw_chrome.redraw(cx);
+        }
+    }
+
     pub fn enabled(&self) -> bool {
         self.enabled
     }
@@ -1460,6 +1469,12 @@ impl KitTextInputRef {
         actions
             .filter_widget_actions_cast::<TextInputAction>(uid)
             .any(|action| matches!(action, TextInputAction::KeyFocusLost))
+    }
+
+    pub fn set_empty_text(&self, cx: &mut Cx, text: &str) {
+        if let Some(mut inner) = self.borrow_mut() {
+            inner.set_empty_text(cx, text);
+        }
     }
 
     pub fn set_enabled(&self, cx: &mut Cx, enabled: bool) {

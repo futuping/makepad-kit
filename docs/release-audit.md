@@ -1,6 +1,6 @@
-# Makepad Kit 64 项全清单审查与发布准备审计 (`R1` · `K-001`..`K-064`)
+# Makepad Kit 98 项全清单审查与发布准备审计 (`R1` + `v0.6` · `K-001`..`K-098`)
 
-本文件对应 [HANDOFF.md](../HANDOFF.md) 第 13 节 `R1` 工作包：将 [docs/components.csv](components.csv) 中全部 64 个 `K` 编号与实际源码、Web 门户路由（[catalog.rs](../apps/gallery/src/web_shell/catalog.rs)）、独立外部消费者、自动化测试、稳定等级及第三方资源许可逐一核对。
+本文件将 [docs/components.csv](components.csv) 中全部 98 个 `K` 编号（**90 项已交付组件**，100% 覆盖 `ui.shadcn.com/docs/components/base/*` 全部 66 项官方 Base 组件 + 24 项工作台/图编辑/虚拟化增强组件，外加 8 项隔离候选实验）与实际源码、Web 门户路由（[catalog.rs](../apps/gallery/src/web_shell/catalog.rs)）、独立外部消费者、自动化测试、稳定等级及第三方资源许可逐一核对。
 
 ---
 
@@ -8,10 +8,10 @@
 
 | 等级 | 计数 | 范围与判定依据 |
 |---|---:|---|
-| **Stable（稳定）** | `26` | `v0.1` 常驻基础/表单/浮层（`K-001`..`K-012` + `KitHost`）与 `v0.2` `forms`/`overlays`/`feedback` 核心组件（`K-013`..`K-026`）。已在 `kit-only`、`lite-settings` 与 `studio-workspace` 三个独立工作区消费，通过 `A -> B -> C` 两轮快照升级演练、无头单测、macOS Apple Silicon `2.0×`/`1.25×` 窗口回归与 Chromium WebGL2 验收（Windows/Linux/移动端真机与系统读屏按 [compatibility.md](compatibility.md) 分列待验证）。 |
-| **Preview（预览）** | `26` | `v0.3` 工作台/数据/停靠（`K-027`..`K-040`）、`v0.4` 工作区编辑与文档（`K-045`..`K-048`）及 `v0.5` 自适应/选择器/文件导入（`K-049`..`K-056`）。已完成默认与边界用例、键鼠/纯键盘交互、明暗主题重载、Web 门户展示、五轮万行性能基准、`studio-workspace` 独立消费与 `B -> C` 升级演练，已知限制载入 [compatibility.md](compatibility.md)。 |
-| **Experimental（实验）** | `4` | `v0.4` `graph` 画布与节点图引擎（`K-041`..`K-044`）。受 `features = ["graph"]` 严格隔离（默认消费者零图引擎依赖与零符号），已完成 `±10^9` 重基准相机证明、双轮撤销往返与 `1k/3k` & `10k/30k` 五轮 Release 基准；后续若演进图协议优先在实验边界内迭代。 |
-| **Candidate（候选实验）** | `8` | `X1`–`X3`（`K-057`..`K-064`）。严格隔离于默认关闭的 `features = ["candidates"]`，每项均具备可运行独立样例、成功/异常测试、体积成本与统一去向结论（详见 [candidates.md](candidates.md)），**不计入 56 项计划组件或稳定计数**。 |
+| **Stable（稳定）** | `35` | `v0.1` 常驻基础/表单/浮层（`K-001`..`K-012` + `KitHost`）、`v0.2` `forms`/`overlays`/`feedback` 核心组件（`K-013`..`K-026`）及 `v0.6` 9 项常驻 `shadcn/ui Base` 基础原语（`K-065`..`K-073`：`AspectRatio`、`ButtonGroup`、`Card`、`CodeBlock`、`Direction`、`Item`、`Kbd`、`ScrollArea`、`Typography`）。 |
+| **Preview（预览）** | `51` | `v0.3` 工作台/数据/停靠（`K-027`..`K-040`）、`v0.4` 工作区编辑与文档（`K-045`..`K-048`）、`v0.5` 自适应/选择器/文件导入（`K-049`..`K-056`）及 `v0.6` 25 项可选特性 `shadcn/ui Base` 组件（`K-074`..`K-098`）。 |
+| **Experimental（实验）** | `4` | `v0.4` `graph` 画布与节点图引擎（`K-041`..`K-044`），受 `features = ["graph"]` 严格隔离。 |
+| **Candidate（候选实验）** | `8` | `X1`–`X3`（`K-057`..`K-064`），严格隔离于默认关闭的 `features = ["candidates"]`（详见 [candidates.md](candidates.md)），**不计入 90 项已交付组件**。 |
 
 - **分发状态声明**：工作区 `Cargo.toml` 当前保持 `version = "0.0.1"`、`publish = false`，**尚未发布至 `crates.io`**；外部项目通过本地 `path` 或精确锁定的 Git `rev` 消费（详见 [migration.md](migration.md) 与 [README.md](../README.md)）。
 
@@ -77,6 +77,40 @@
 | K-054 | TagInput | `KitTagInput` | `pickers` | `tag-input/default`, `tag-input/ime-backspace` | `#tag-input` | `crates/kit/src/components/tag_input.rs` | `kit-only`, `studio-workspace` | `tag_input_guards_ime_*`, `picker_controls.py`, `adaptive_workspace.py` | **Preview** |
 | K-055 | Skeleton | `KitSkeleton`, `KitSkeletonCircle`, `KitSkeletonText`, `KitSkeletonRegion` | `feedback` | `skeleton/default`, `skeleton/layout-stability` | `#skeleton` | `crates/kit/src/components/skeleton.rs` | `kit-only`, `studio-workspace` | `skeleton_reserves_exact_*`, `content_input_controls.py`, `adaptive_workspace.py` | **Preview** |
 | K-056 | FileDrop | `KitFileDrop` | `dropzone` | `file-drop/default`, `file-drop/partial-reject` | `#file-drop` | `crates/kit/src/components/file_drop.rs` | `kit-only`, `studio-workspace` | `file_drop_shares_intake_*`, `content_input_controls.py`, `adaptive_workspace.py` | **Preview** |
+| K-065 | AspectRatio | `KitAspectRatio` | 常驻 | `aspect-ratio/default` | `#aspect-ratio` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-066 | ButtonGroup | `KitButtonGroup`, `KitButtonGroupVertical` | 常驻 | `button-group/default` | `#button-group` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-067 | Card | `KitCard`, `KitCardSm`, `KitCardHeader`, `KitCardTitle`, `KitCardDescription`, `KitCardContent`, `KitCardFooter` | 常驻 | `card/default` | `#card` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-068 | CodeBlock | `KitCodeBlock`, `KitCodeContainer` | 常驻 | `code-block/default` | `#code-block` | `crates/kit/src/components/code_block.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-069 | Direction | `KitDirection` | 常驻 | `direction/default` | `#direction` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-070 | Item | `KitItem`, `KitItemOutline`, `KitItemMuted`, `KitItemSm` | 常驻 | `item/default` | `#item` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-071 | Kbd | `KitKbd`, `KitKbdGroup` | 常驻 | `kbd/default` | `#kbd` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-072 | ScrollArea | `KitScrollArea`, `KitScrollAreaHorizontal`, `KitScrollAreaBoth` | 常驻 | `scroll-area/default` | `#scroll-area` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-073 | Typography | `KitTypography`, `KitTypoH1`..`KitTypoH4`, `KitTypoLead`, `KitTypoP`, `KitTypoBlockquote`, `KitTypoInlineCode` | 常驻 | `typography/default` | `#typography` | `crates/kit/src/components/primitives_ext.rs` | `kit-only` | `v06_shadcn_code_block_*` | **Stable** |
+| K-074 | Accordion | `KitAccordion` | `forms` | `accordion/default` | `#accordion` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `accordion_*`, `v06_shadcn_*` | **Preview** |
+| K-075 | Collapsible | `KitCollapsible` | `forms` | `collapsible/default` | `#collapsible` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-076 | InputGroup | `KitInputGroup` | `forms` | `input-group/default` | `#input-group` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-077 | InputOtp | `KitInputOtp` | `forms` | `input-otp/default` | `#input-otp` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `otp_*`, `v06_shadcn_*` | **Preview** |
+| K-078 | NativeSelect | `KitNativeSelect` | `forms` | `native-select/default` | `#native-select` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-079 | Questionnaire | `KitQuestionnaire` | `forms` | `questionnaire/default` | `#questionnaire` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `questionnaire_*`, `v06_shadcn_*` | **Preview** |
+| K-080 | Toggle | `KitToggle`, `KitToggleOutline`, `KitToggleSm`, `KitToggleLg` | `forms` | `toggle/default` | `#toggle` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-081 | ToggleGroup | `KitToggleGroup`, `KitToggleGroupOutline` | `forms` | `toggle-group/default` | `#toggle-group` | `crates/kit/src/components/forms_ext.rs` | `makepad-kit-gallery` | `toggle_group_*`, `v06_shadcn_*` | **Preview** |
+| K-082 | Avatar | `KitAvatar`, `KitAvatarSm`, `KitAvatarLg`, `KitAvatarSquare`, `KitAvatarGroup` | `feedback` | `avatar/default` | `#avatar` | `crates/kit/src/components/feedback_ext.rs` | `makepad-kit-gallery` | `avatar_initials_*`, `v06_shadcn_*` | **Preview** |
+| K-083 | Spinner | `KitSpinner`, `KitSpinnerSm`, `KitSpinnerLg` | `feedback` | `spinner/default` | `#spinner` | `crates/kit/src/components/feedback_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-084 | Calendar | `KitCalendar`, `KitCalendarRange` | `pickers` | `calendar/default` | `#calendar` | `crates/kit/src/components/calendar.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-085 | Attachment | `KitAttachment`, `KitAttachmentChip` | `dropzone` | `attachment/default` | `#attachment` | `crates/kit/src/components/attachment.rs` | `makepad-kit-gallery` | `format_byte_size_*` | **Preview** |
+| K-086 | AlertDialog | `KitAlertDialog`, `KitAlertDialogDestructive` | `overlays` | `alert-dialog/default` | `#alert-dialog` | `crates/kit/src/components/overlays_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_alert_dialog_*` | **Preview** |
+| K-087 | DropdownMenu | `KitDropdownMenu` | `overlays` | `dropdown-menu/default` | `#dropdown-menu` | `crates/kit/src/components/overlays_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-088 | HoverCard | `KitHoverCard` | `overlays` | `hover-card/default` | `#hover-card` | `crates/kit/src/components/overlays_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-089 | Menubar | `KitMenubar` | `workbench` | `menubar/default` | `#menubar` | `crates/kit/src/components/workbench_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-090 | NavigationMenu | `KitNavigationMenu` | `workbench` | `navigation-menu/default` | `#navigation-menu` | `crates/kit/src/components/workbench_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-091 | Carousel | `KitCarousel` | `adaptive` | `carousel/default` | `#carousel` | `crates/kit/src/components/adaptive_ext.rs` | `makepad-kit-gallery` | `carousel_*`, `v06_shadcn_*` | **Preview** |
+| K-092 | Sheet | `KitSheet`, `KitSheetLeft`, `KitSheetTop`, `KitSheetBottom` | `adaptive` | `sheet/default` | `#sheet` | `crates/kit/src/components/adaptive_ext.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-093 | Chart | `KitChart`, `KitChartLine`, `KitChartArea` | `data` | `data-chart/default` | `#chart` | `crates/kit/src/components/chart.rs` | `makepad-kit-gallery` | `chart_model_*`, `v06_shadcn_*` | **Preview** |
+| K-094 | Bubble | `KitBubble`, `KitBubbleUser` | `rich-text` | `bubble/default` | `#bubble` | `crates/kit/src/components/conversation.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-095 | Marker | `KitMarker`, `KitMarkerInfo`, `KitMarkerSuccess`, `KitMarkerWarning`, `KitMarkerDestructive` | `rich-text` | `marker/default` | `#marker` | `crates/kit/src/components/conversation.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-096 | Message | `KitMessage`, `KitMessageUser` | `rich-text` | `message/default` | `#message` | `crates/kit/src/components/conversation.rs` | `makepad-kit-gallery` | `v06_shadcn_*` | **Preview** |
+| K-097 | MessageScroller | `KitMessageScroller` | `rich-text` | `message-scroller/default` | `#message-scroller` | `crates/kit/src/components/conversation.rs` | `makepad-kit-gallery` | `message_stream_*` | **Preview** |
+| K-098 | Trace | `KitTrace` | `rich-text` | `trace/default` | `#trace` | `crates/kit/src/components/conversation.rs` | `makepad-kit-gallery` | `trace_tree_*` | **Preview** |
 
 ---
 

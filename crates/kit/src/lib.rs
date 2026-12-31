@@ -82,19 +82,24 @@ pub mod prelude {
         KitDockLayoutRef, KitDockLayoutWidgetExt, KitDockLayoutWidgetRefExt, CURRENT_DOCK_SCHEMA,
         MAX_DOCK_DEPTH, MAX_DOCK_RATIO, MIN_DOCK_RATIO,
     };
-    #[cfg(feature = "dropzone")]
-    pub use crate::components::file_drop::{
-        DropEventClaimToken, FileBatchIntakeReport, FileDescriptor, FileDropState,
-        FileIntakeIntent, FileIntakePolicy, FileIntakeSource, FileRejectReason, KitFileDrop,
-        KitFileDropAction, KitFileDropRef, KitFileDropWidgetExt, KitFileDropWidgetRefExt,
-        RejectedFileEntry,
-    };
-    #[cfg(feature = "rich-text")]
-    pub use crate::components::markdown_view::{
-        classify_markdown_url, plain_text_of_spans, sample_c3_markdown_primary,
-        sample_c3_markdown_secondary, KitMarkdownView, KitMarkdownViewAction, KitMarkdownViewRef,
-        KitMarkdownViewWidgetExt, KitMarkdownViewWidgetRefExt, MarkdownBlock, MarkdownCodeBlock,
-        MarkdownDocument, MarkdownLinkSpec, MarkdownResourceSpec, MarkdownSpan, MarkdownUrlSafety,
+    #[cfg(feature = "adaptive")]
+    pub use crate::components::{
+        adaptive_ext::{
+            CarouselSlideSpec, CarouselState, KitCarousel, KitCarouselAction, KitCarouselRef,
+            KitCarouselWidgetExt, KitCarouselWidgetRefExt, KitSheet, KitSheetAction, KitSheetRef,
+            KitSheetSide, KitSheetWidgetExt, KitSheetWidgetRefExt,
+        },
+        drawer::{
+            DrawerCloseReason, DrawerMetrics, DrawerModeTransition, DrawerPresentationMode,
+            DrawerSide, DrawerState, DrawerSwipeEnd, DrawerSwipeUpdate, KitDrawer, KitDrawerAction,
+            KitDrawerRef, KitDrawerWidgetExt, KitDrawerWidgetRefExt, SafeAreaInsets,
+        },
+        navigation_stack::{
+            DeepLinkRecoveryReport, KitNavigationStack, KitNavigationStackAction,
+            KitNavigationStackRef, KitNavigationStackWidgetExt, KitNavigationStackWidgetRefExt,
+            NavBackOutcome, NavListItem, NavPageSnapshot, NavRouteEntry, NavigationStackState,
+            RestoredRouteView,
+        },
     };
     #[cfg(feature = "feedback")]
     pub use crate::components::{
@@ -111,6 +116,11 @@ pub mod prelude {
             EmptyStateResolution, KitEmptyState, KitEmptyStateAction, KitEmptyStateRef,
             KitEmptyStateWidgetExt, KitEmptyStateWidgetRefExt,
         },
+        feedback_ext::{
+            avatar_initials, DrawKitAvatarDisc, DrawKitSpinnerArc, KitAvatar, KitAvatarRef,
+            KitAvatarWidgetExt, KitAvatarWidgetRefExt, KitSpinner, KitSpinnerRef,
+            KitSpinnerWidgetExt, KitSpinnerWidgetRefExt,
+        },
         progress::{
             KitProgress, KitProgressRef, KitProgressWidgetExt, KitProgressWidgetRefExt,
             ProgressMetrics, ProgressSpec, ProgressState,
@@ -126,6 +136,19 @@ pub mod prelude {
             KitToastCardWidgetRefExt, KitToastRef, KitToastWidgetExt, KitToastWidgetRefExt,
             ToastDismissReason, ToastEnqueueOutcome, ToastEntry, ToastMetrics, ToastQueue,
             ToastSpec, ToastTone,
+        },
+    };
+    #[cfg(feature = "dropzone")]
+    pub use crate::components::{
+        attachment::{
+            format_byte_size, AttachmentPhase, KitAttachment, KitAttachmentAction,
+            KitAttachmentRef, KitAttachmentWidgetExt, KitAttachmentWidgetRefExt,
+        },
+        file_drop::{
+            DropEventClaimToken, FileBatchIntakeReport, FileDescriptor, FileDropState,
+            FileIntakeIntent, FileIntakePolicy, FileIntakeSource, FileRejectReason, KitFileDrop,
+            KitFileDropAction, KitFileDropRef, KitFileDropWidgetExt, KitFileDropWidgetRefExt,
+            RejectedFileEntry,
         },
     };
     #[cfg(feature = "workbench")]
@@ -170,12 +193,25 @@ pub mod prelude {
             KitToolbarWidgetRefExt, ToolbarEntry, ToolbarFocusTarget, ToolbarInlineItem,
             ToolbarMetrics, ToolbarPartition, ToolbarState,
         },
+        workbench_ext::{
+            KitMenubar, KitMenubarAction, KitMenubarRef, KitMenubarWidgetExt,
+            KitMenubarWidgetRefExt, KitNavigationMenu, KitNavigationMenuAction,
+            KitNavigationMenuRef, KitNavigationMenuWidgetExt, KitNavigationMenuWidgetRefExt,
+            MenubarItemSpec, MenubarMenuSpec, NavMenuLinkCard, NavMenuSection,
+        },
     };
     pub use crate::components::{
         button::{ButtonMetrics, ButtonSize, ButtonVariant},
         check_box::{
             CheckBoxMetrics, CheckBoxState, KitCheckBox, KitCheckBoxRef, KitCheckBoxWidgetExt,
             KitCheckBoxWidgetRefExt,
+        },
+        code_block::{
+            format_code_with_line_numbers, DrawKitEuclideanBox, KitCodeBlock, KitCodeBlockAction,
+            KitCodeBlockRef, KitCodeBlockWidgetExt, KitCodeBlockWidgetRefExt, KitCodeContainer,
+            KitCodeContainerRef, KitCodeContainerWidgetExt, KitCodeContainerWidgetRefExt,
+            KitEuclideanView, KitEuclideanViewRef, KitEuclideanViewWidgetExt,
+            KitEuclideanViewWidgetRefExt,
         },
         dialog::{
             DialogMetrics, KitDialog, KitDialogAction, KitDialogRef, KitDialogWidgetExt,
@@ -187,6 +223,13 @@ pub mod prelude {
         icon::{IconSize, KitIcon, KitIconRef, KitIconWidgetExt, KitIconWidgetRefExt},
         icon_button::{IconButtonMetrics, IconButtonSize, IconButtonVariant},
         label::{LabelMetrics, LabelVariant},
+        primitives_ext::{
+            KitAspectRatio, KitAspectRatioRef, KitAspectRatioWidgetExt, KitAspectRatioWidgetRefExt,
+            KitButtonGroup, KitButtonGroupAction, KitButtonGroupRef, KitButtonGroupWidgetExt,
+            KitButtonGroupWidgetRefExt, KitDirection, KitDirectionRef, KitDirectionWidgetExt,
+            KitDirectionWidgetRefExt, KitItem, KitItemAction, KitItemRef, KitItemWidgetExt,
+            KitItemWidgetRefExt, KitKbd, KitKbdRef, KitKbdWidgetExt, KitKbdWidgetRefExt,
+        },
         select::{
             KitSelect, KitSelectAction, KitSelectRef, KitSelectWidgetExt, KitSelectWidgetRefExt,
             SelectMetrics, SelectOption, SelectSize,
@@ -202,6 +245,34 @@ pub mod prelude {
         tooltip::{
             KitTooltip, KitTooltipRef, KitTooltipSide, KitTooltipWidgetExt, KitTooltipWidgetRefExt,
             TooltipMetrics, TooltipPlacement,
+        },
+    };
+    #[cfg(feature = "pickers")]
+    pub use crate::components::{
+        calendar::{
+            KitCalendar, KitCalendarAction, KitCalendarRef, KitCalendarWidgetExt,
+            KitCalendarWidgetRefExt,
+        },
+        color_picker::{
+            ColorPickerState, ColorSpaceTag, ColorValidationError, ColorValue, KitColorPicker,
+            KitColorPickerAction, KitColorPickerRef, KitColorPickerWidgetExt,
+            KitColorPickerWidgetRefExt,
+        },
+        date_picker::{
+            CalendarDate, CalendarGridCell, DateDisplayFormat, DatePickerState,
+            DateRangeCrossPolicy, DateRangeValue, DateValidationError, KitDatePicker,
+            KitDatePickerAction, KitDatePickerRef, KitDatePickerWidgetExt,
+            KitDatePickerWidgetRefExt, PickerMetrics, WeekStart, Weekday,
+        },
+        tag_input::{
+            KitTagInput, KitTagInputAction, KitTagInputRef, KitTagInputWidgetExt,
+            KitTagInputWidgetRefExt, TagBatchReport, TagDedupPolicy, TagFocusTarget,
+            TagInputPolicy, TagInputState, TagItem, TagKeyOutcome, TagRejectReason,
+        },
+        time_picker::{
+            KitTimePicker, KitTimePickerAction, KitTimePickerRef, KitTimePickerWidgetExt,
+            KitTimePickerWidgetRefExt, LocalTime, TimeClockFormat, TimeEndOfDayPolicy,
+            TimePickerState, TimeValidationError,
         },
     };
     #[cfg(feature = "graph")]
@@ -237,28 +308,38 @@ pub mod prelude {
             ProjectedEdgeCurve, ProjectedHyperHub, VisibleGraphStats,
         },
     };
-    #[cfg(feature = "pickers")]
+    #[cfg(feature = "data")]
     pub use crate::components::{
-        color_picker::{
-            ColorPickerState, ColorSpaceTag, ColorValidationError, ColorValue, KitColorPicker,
-            KitColorPickerAction, KitColorPickerRef, KitColorPickerWidgetExt,
-            KitColorPickerWidgetRefExt,
+        chart::{
+            ChartKind, ChartModel, ChartSeriesSpec, DrawKitChartSegment, KitChart, KitChartAction,
+            KitChartRef, KitChartWidgetExt, KitChartWidgetRefExt,
         },
-        date_picker::{
-            CalendarDate, CalendarGridCell, DateDisplayFormat, DatePickerState,
-            DateRangeCrossPolicy, DateRangeValue, DateValidationError, KitDatePicker,
-            KitDatePickerAction, KitDatePickerRef, KitDatePickerWidgetExt,
-            KitDatePickerWidgetRefExt, PickerMetrics, WeekStart, Weekday,
+        data_grid::{
+            DataGridMetrics, DataGridState, GridCellCommit, GridCellKey, GridColumnSpec,
+            GridCommitError, GridDataError, GridEditSession, GridMountedRow, GridRowSpec,
+            GridSortDirection, GridVisibleWindow, KitDataGrid, KitDataGridAction, KitDataGridRef,
+            KitDataGridWidgetExt, KitDataGridWidgetRefExt,
         },
-        tag_input::{
-            KitTagInput, KitTagInputAction, KitTagInputRef, KitTagInputWidgetExt,
-            KitTagInputWidgetRefExt, TagBatchReport, TagDedupPolicy, TagFocusTarget,
-            TagInputPolicy, TagInputState, TagItem, TagKeyOutcome, TagRejectReason,
+        pagination::{
+            KitPagination, KitPaginationAction, KitPaginationRef, KitPaginationWidgetExt,
+            KitPaginationWidgetRefExt, PaginationMetrics, PaginationRequest, PaginationSlot,
+            PaginationState,
         },
-        time_picker::{
-            KitTimePicker, KitTimePickerAction, KitTimePickerRef, KitTimePickerWidgetExt,
-            KitTimePickerWidgetRefExt, LocalTime, TimeClockFormat, TimeEndOfDayPolicy,
-            TimePickerState, TimeValidationError,
+        table::{
+            KitTable, KitTableAction, KitTableRef, KitTableWidgetExt, KitTableWidgetRefExt,
+            ResolvedTableColumnSpan, TableAlign, TableColumnSpec, TableMetrics, TableRowAction,
+            TableRowSpec, TableState,
+        },
+        tree_view::{
+            FlatTreeRow, KitTreeView, KitTreeViewAction, KitTreeViewRef, KitTreeViewWidgetExt,
+            KitTreeViewWidgetRefExt, TreeDataError, TreeExpandOutcome, TreeKeyAction,
+            TreeLoadState, TreeMoveError, TreeNodeSpec, TreeViewMetrics, TreeViewState,
+            MAX_TREE_DEPTH,
+        },
+        virtual_list::{
+            FenwickHeights, KitVirtualList, KitVirtualListAction, KitVirtualListRef,
+            KitVirtualListWidgetExt, KitVirtualListWidgetRefExt, MountedVirtualRow, ScrollAnchor,
+            VirtualListError, VirtualListMetrics, VirtualListState, VirtualRowSpec, VirtualWindow,
         },
     };
     #[cfg(feature = "forms")]
@@ -273,6 +354,22 @@ pub mod prelude {
             FormAsyncReject, FormFieldState, FormMetrics, FormState, FormSubmitOutcome,
             FormSubmitTicket, FormValidator, KitForm, KitFormAction, KitFormErrorLabel, KitFormRef,
             KitFormWidgetExt, KitFormWidgetRefExt,
+        },
+        forms_ext::{
+            AccordionItemSpec, AccordionMode, AccordionState, KitAccordion, KitAccordionAction,
+            KitAccordionRef, KitAccordionWidgetExt, KitAccordionWidgetRefExt, KitCollapsible,
+            KitCollapsibleAction, KitCollapsibleRef, KitCollapsibleWidgetExt,
+            KitCollapsibleWidgetRefExt, KitInputGroup, KitInputGroupAction, KitInputGroupRef,
+            KitInputGroupWidgetExt, KitInputGroupWidgetRefExt, KitInputOtp, KitInputOtpAction,
+            KitInputOtpRef, KitInputOtpWidgetExt, KitInputOtpWidgetRefExt, KitNativeSelect,
+            KitNativeSelectAction, KitNativeSelectRef, KitNativeSelectWidgetExt,
+            KitNativeSelectWidgetRefExt, KitQuestionnaire, KitQuestionnaireAction,
+            KitQuestionnaireRef, KitQuestionnaireWidgetExt, KitQuestionnaireWidgetRefExt,
+            KitToggle, KitToggleAction, KitToggleGroup, KitToggleGroupAction, KitToggleGroupRef,
+            KitToggleGroupWidgetExt, KitToggleGroupWidgetRefExt, KitToggleRef, KitToggleWidgetExt,
+            KitToggleWidgetRefExt, NativeSelectOption, OtpPattern, OtpState, QuestionnaireAnswer,
+            QuestionnaireKind, QuestionnaireState, QuestionnaireStepSpec, ToggleGroupItemSpec,
+            ToggleGroupMode, ToggleGroupState,
         },
         number_input::{
             KitNumberInput, KitNumberInputAction, KitNumberInputRef, KitNumberInputWidgetExt,
@@ -309,54 +406,36 @@ pub mod prelude {
             KitContextMenuAction, KitContextMenuRef, KitContextMenuWidgetExt,
             KitContextMenuWidgetRefExt,
         },
+        overlays_ext::{
+            DropdownMenuEntry, DropdownMenuItemKind, KitAlertDialog, KitAlertDialogAction,
+            KitAlertDialogRef, KitAlertDialogWidgetExt, KitAlertDialogWidgetRefExt,
+            KitDropdownMenu, KitDropdownMenuAction, KitDropdownMenuRef, KitDropdownMenuWidgetExt,
+            KitDropdownMenuWidgetRefExt, KitHoverCard, KitHoverCardAction, KitHoverCardRef,
+            KitHoverCardWidgetExt, KitHoverCardWidgetRefExt,
+        },
         popover::{
             KitPopover, KitPopoverAction, KitPopoverPlacement, KitPopoverRef, KitPopoverWidgetExt,
             KitPopoverWidgetRefExt, OverlayAlign, OverlayCloseReason, OverlayPlacement,
             OverlaySide, PopoverMetrics,
         },
     };
-    #[cfg(feature = "data")]
+    #[cfg(feature = "rich-text")]
     pub use crate::components::{
-        data_grid::{
-            DataGridMetrics, DataGridState, GridCellCommit, GridCellKey, GridColumnSpec,
-            GridCommitError, GridDataError, GridEditSession, GridMountedRow, GridRowSpec,
-            GridSortDirection, GridVisibleWindow, KitDataGrid, KitDataGridAction, KitDataGridRef,
-            KitDataGridWidgetExt, KitDataGridWidgetRefExt,
+        conversation::{
+            ChatTurnSpec, KitBubble, KitBubbleAction, KitBubbleRef, KitBubbleWidgetExt,
+            KitBubbleWidgetRefExt, KitMarker, KitMarkerRef, KitMarkerWidgetExt,
+            KitMarkerWidgetRefExt, KitMessage, KitMessageAction, KitMessageRef, KitMessageScroller,
+            KitMessageScrollerAction, KitMessageScrollerRef, KitMessageScrollerWidgetExt,
+            KitMessageScrollerWidgetRefExt, KitMessageWidgetExt, KitMessageWidgetRefExt, KitTrace,
+            KitTraceAction, KitTraceRef, KitTraceWidgetExt, KitTraceWidgetRefExt,
+            MessageStreamState, TraceStatus, TraceStepSpec, TraceTreeState,
         },
-        pagination::{
-            KitPagination, KitPaginationAction, KitPaginationRef, KitPaginationWidgetExt,
-            KitPaginationWidgetRefExt, PaginationMetrics, PaginationRequest, PaginationSlot,
-            PaginationState,
-        },
-        table::{
-            KitTable, KitTableAction, KitTableRef, KitTableWidgetExt, KitTableWidgetRefExt,
-            ResolvedTableColumnSpan, TableAlign, TableColumnSpec, TableMetrics, TableRowAction,
-            TableRowSpec, TableState,
-        },
-        tree_view::{
-            FlatTreeRow, KitTreeView, KitTreeViewAction, KitTreeViewRef, KitTreeViewWidgetExt,
-            KitTreeViewWidgetRefExt, TreeDataError, TreeExpandOutcome, TreeKeyAction,
-            TreeLoadState, TreeMoveError, TreeNodeSpec, TreeViewMetrics, TreeViewState,
-            MAX_TREE_DEPTH,
-        },
-        virtual_list::{
-            FenwickHeights, KitVirtualList, KitVirtualListAction, KitVirtualListRef,
-            KitVirtualListWidgetExt, KitVirtualListWidgetRefExt, MountedVirtualRow, ScrollAnchor,
-            VirtualListError, VirtualListMetrics, VirtualListState, VirtualRowSpec, VirtualWindow,
-        },
-    };
-    #[cfg(feature = "adaptive")]
-    pub use crate::components::{
-        drawer::{
-            DrawerCloseReason, DrawerMetrics, DrawerModeTransition, DrawerPresentationMode,
-            DrawerSide, DrawerState, DrawerSwipeEnd, DrawerSwipeUpdate, KitDrawer, KitDrawerAction,
-            KitDrawerRef, KitDrawerWidgetExt, KitDrawerWidgetRefExt, SafeAreaInsets,
-        },
-        navigation_stack::{
-            DeepLinkRecoveryReport, KitNavigationStack, KitNavigationStackAction,
-            KitNavigationStackRef, KitNavigationStackWidgetExt, KitNavigationStackWidgetRefExt,
-            NavBackOutcome, NavListItem, NavPageSnapshot, NavRouteEntry, NavigationStackState,
-            RestoredRouteView,
+        markdown_view::{
+            classify_markdown_url, plain_text_of_spans, sample_c3_markdown_primary,
+            sample_c3_markdown_secondary, KitMarkdownView, KitMarkdownViewAction,
+            KitMarkdownViewRef, KitMarkdownViewWidgetExt, KitMarkdownViewWidgetRefExt,
+            MarkdownBlock, MarkdownCodeBlock, MarkdownDocument, MarkdownLinkSpec,
+            MarkdownResourceSpec, MarkdownSpan, MarkdownUrlSafety,
         },
     };
     #[cfg(feature = "inspector")]
@@ -397,6 +476,8 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::button::script_mod(vm);
     components::icon_button::script_mod(vm);
     components::text_input::script_mod(vm);
+    components::code_block::script_mod(vm);
+    components::primitives_ext::script_mod(vm);
     #[cfg(feature = "forms")]
     {
         components::text_area::script_mod(vm);
@@ -414,11 +495,15 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     components::tooltip::script_mod(vm);
     components::dialog::script_mod(vm);
     #[cfg(feature = "forms")]
-    components::form::script_mod(vm);
+    {
+        components::form::script_mod(vm);
+        components::forms_ext::script_mod(vm);
+    }
     #[cfg(feature = "overlays")]
     {
         components::popover::script_mod(vm);
         components::context_menu::script_mod(vm);
+        components::overlays_ext::script_mod(vm);
     }
     #[cfg(feature = "feedback")]
     {
@@ -428,10 +513,12 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::toast::script_mod(vm);
         components::empty_state::script_mod(vm);
         components::skeleton::script_mod(vm);
+        components::feedback_ext::script_mod(vm);
     }
     #[cfg(feature = "dropzone")]
     {
         components::file_drop::script_mod(vm);
+        components::attachment::script_mod(vm);
     }
     #[cfg(feature = "workbench")]
     {
@@ -443,6 +530,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::split_pane::script_mod(vm);
         components::breadcrumb::script_mod(vm);
         components::inline_rename::script_mod(vm);
+        components::workbench_ext::script_mod(vm);
     }
     #[cfg(feature = "inspector")]
     {
@@ -452,6 +540,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     #[cfg(feature = "rich-text")]
     {
         components::markdown_view::script_mod(vm);
+        components::conversation::script_mod(vm);
     }
     #[cfg(feature = "data")]
     {
@@ -460,6 +549,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::table::script_mod(vm);
         components::data_grid::script_mod(vm);
         components::pagination::script_mod(vm);
+        components::chart::script_mod(vm);
     }
     #[cfg(feature = "dock")]
     {
@@ -476,6 +566,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     {
         components::drawer::script_mod(vm);
         components::navigation_stack::script_mod(vm);
+        components::adaptive_ext::script_mod(vm);
     }
     #[cfg(feature = "pickers")]
     {
@@ -483,6 +574,7 @@ pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
         components::time_picker::script_mod(vm);
         components::color_picker::script_mod(vm);
         components::tag_input::script_mod(vm);
+        components::calendar::script_mod(vm);
     }
     #[cfg(feature = "candidates")]
     {
@@ -9179,6 +9271,300 @@ mod tests {
                 "cancelling IME preedit must cleanly remove only the uncommitted Pinyin span"
             );
             assert!(!inp.is_composing());
+        });
+    }
+
+    #[test]
+    fn v06_shadcn_code_block_copies_pure_source_without_line_numbers_and_preserves_rebake() {
+        let mut cx = fresh_test_cx();
+        let mut hw = HeadlessWindow::new(&mut cx, dvec2(960.0, 720.0));
+        let build = |vm: &mut ScriptVm| {
+            script_eval!(vm, {
+                use mod.prelude.widgets.*
+                use mod.kit.*
+                View{
+                    width: Fill
+                    height: Fill
+                    flow: Down
+                    cb := KitCodeBlock{
+                        title: "src/main.rs"
+                        language: "rust"
+                        code: "fn main() {\n    println!(\"hello\");\n}"
+                    }
+                    dir := KitDirection{
+                        rtl: false
+                        KitKbd{ text: "⌘K" }
+                    }
+                    ar := KitAspectRatio{
+                        width: 160.0
+                        ratio: 2.0
+                    }
+                    host := KitHost{}
+                }
+            })
+        };
+        let mut root = cx.with_vm(|vm| {
+            let v = build(vm);
+            WidgetRef::script_from_value(vm, v)
+        });
+        cx.widget_tree().set_root_widget(root.clone());
+        hw.draw(&mut cx, &mut root, 2.0);
+
+        let cb = root.kit_code_block(&cx, ids!(cb));
+        let extracted = cb.code();
+        assert_eq!(extracted, "fn main() {\n    println!(\"hello\");\n}");
+        let selectable_full = root
+            .kit_code_container(&cx, ids!(cb.cb_container))
+            .borrow()
+            .expect("cb_container")
+            .code_text();
+        assert_eq!(selectable_full, "fn main() {\n    println!(\"hello\");\n}");
+        assert!(
+            !selectable_full.contains(" 1"),
+            "copied code must never include left line-number gutter: {selectable_full:?}"
+        );
+
+        // Mutate runtime state on Direction & AspectRatio and verify preservation across Rebake:
+        root.kit_direction(&cx, ids!(dir)).set_rtl(&mut cx, true);
+        root.kit_aspect_ratio(&cx, ids!(ar)).set_ratio(&mut cx, 1.0);
+        set_base_theme(&mut cx, BaseTheme::Dark);
+        cx.with_vm(|vm| {
+            let v = vm.with_reload(|vm| {
+                register_kit(vm);
+                build(vm)
+            });
+            root.script_apply(vm, &Apply::Rebake, &mut Scope::empty(), v);
+        });
+        assert!(root.kit_direction(&cx, ids!(dir)).is_rtl());
+    }
+
+    #[cfg(all(feature = "overlays", feature = "forms"))]
+    #[test]
+    fn v06_shadcn_alert_dialog_blocks_scrim_click_away_and_otp_strips_paste_separators() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut hw = HeadlessWindow::new(&mut cx, dvec2(960.0, 720.0));
+            let mut root = cx.with_vm(|vm| {
+                let v = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        opener := KitButton{ text: "Open" }
+                        otp := KitInputOtp{ slot_count: 6 }
+                        adlg := KitAlertDialogDestructive{
+                            title: "Delete?"
+                            action_text: "Delete"
+                            cancel_text: "Cancel"
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, v)
+            });
+            cx.widget_tree().set_root_widget(root.clone());
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            // 1. InputOTP: IME preedit must be ignored; pasted `"123-456"` must fill 6 digits & complete:
+            let otp = root.kit_input_otp(&cx, ids!(otp));
+            let otp_area = root.widget(&cx, ids!(otp)).area();
+            cx.set_key_focus(otp_area);
+            settle_focus(&mut cx, &root);
+            let ime_actions = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::TextInput(TextInputEvent {
+                        input: "123".to_owned(),
+                        replace_last: true,
+                        was_paste: false,
+                        ..Default::default()
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            assert_eq!(otp.value(), "");
+            assert!(otp.changed(&ime_actions).is_none());
+
+            let paste_actions = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::TextInput(TextInputEvent {
+                        input: "123-456".to_owned(),
+                        replace_last: false,
+                        was_paste: true,
+                        ..Default::default()
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            assert_eq!(otp.value(), "123456");
+            assert_eq!(otp.completed(&paste_actions).as_deref(), Some("123456"));
+
+            // 2. AlertDialog: backdrop click at `(12, 12)` must NOT dismiss; Escape cancels & restores focus:
+            let opener_area = root.widget(&cx, ids!(opener)).area();
+            cx.set_key_focus(opener_area);
+            settle_focus(&mut cx, &root);
+            let adlg = root.kit_alert_dialog(&cx, ids!(adlg));
+            adlg.open(&mut cx);
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert!(adlg.is_open());
+
+            root.handle_event(
+                &mut cx,
+                &Event::MouseDown(MouseDownEvent {
+                    abs: dvec2(12.0, 12.0),
+                    button: MouseButton::PRIMARY,
+                    window_id: CxWindowPool::id_zero(),
+                    modifiers: KeyModifiers::default(),
+                    time: 1.0,
+                    handled: Cell::new(Area::Empty),
+                }),
+                &mut Scope::empty(),
+            );
+            root.handle_event(
+                &mut cx,
+                &Event::MouseUp(MouseUpEvent {
+                    abs: dvec2(12.0, 12.0),
+                    button: MouseButton::PRIMARY,
+                    window_id: CxWindowPool::id_zero(),
+                    modifiers: KeyModifiers::default(),
+                    time: 1.05,
+                }),
+                &mut Scope::empty(),
+            );
+            assert!(
+                adlg.is_open(),
+                "KitAlertDialog must block backdrop click-away dismissal"
+            );
+
+            let esc_actions = cx.capture_actions(|cx| {
+                root.handle_event(
+                    cx,
+                    &Event::KeyDown(KeyEvent {
+                        key_code: KeyCode::Escape,
+                        is_repeat: false,
+                        modifiers: KeyModifiers::default(),
+                        time: 1.1,
+                    }),
+                    &mut Scope::empty(),
+                );
+            });
+            assert!(!adlg.is_open());
+            assert!(adlg.cancelled(&esc_actions));
+        });
+    }
+
+    #[cfg(all(feature = "forms", feature = "pickers", feature = "workbench"))]
+    #[test]
+    fn v06_centered_widgets_hit_test_and_semantics_parts_align_after_parent_shift() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut hw = HeadlessWindow::new(&mut cx, dvec2(1440.0, 900.0));
+            let mut root = cx.with_vm(|vm| {
+                let v = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        align: Align{ x: 0.5, y: 0.0 }
+                        View{
+                            width: 600.0
+                            height: Fit
+                            flow: Down
+                            spacing: 12.0
+                            mbar := KitMenubar{}
+                            acc := KitAccordion{ width: Fill }
+                            tg := KitToggleGroupOutline{}
+                            cal := KitCalendar{}
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, v)
+            });
+            cx.widget_tree().set_root_widget(root.clone());
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            // 1. `semantics_part_area` resolves post-Align centered `x >= 400.0` for all 3 widgets:
+            let mbar_w = root.widget(&cx, ids!(mbar));
+            let mbar_tab0_area = mbar_w
+                .borrow::<crate::components::workbench_ext::KitMenubar>()
+                .expect("KitMenubar")
+                .semantics_part_area(1);
+            let mbar_tab0_rect = mbar_tab0_area.rect_union(&cx);
+            assert!(
+                mbar_tab0_rect.pos.x >= 400.0,
+                "KitMenubar tab 0 must resolve post-Align x >= 400, got {:?}",
+                mbar_tab0_rect
+            );
+
+            let tg_w = root.widget(&cx, ids!(tg));
+            let tg_seg1_area = tg_w
+                .borrow::<crate::components::forms_ext::KitToggleGroup>()
+                .expect("KitToggleGroup")
+                .semantics_part_area(2);
+            let tg_seg1_rect = tg_seg1_area.rect_union(&cx);
+            assert!(
+                tg_seg1_rect.pos.x >= 400.0,
+                "KitToggleGroup segment 1 must resolve post-Align x >= 400, got {:?}",
+                tg_seg1_rect
+            );
+
+            let acc_w = root.widget(&cx, ids!(acc));
+            let acc_row1_area = acc_w
+                .borrow::<crate::components::forms_ext::KitAccordion>()
+                .expect("KitAccordion")
+                .semantics_part_area(2);
+            let acc_row1_rect = acc_row1_area.rect_union(&cx);
+            assert!(
+                acc_row1_rect.pos.x >= 400.0,
+                "KitAccordion row 1 must resolve post-Align x >= 400, got {:?}",
+                acc_row1_rect
+            );
+
+            // 2. Pointer clicks at post-Align screen coordinates hit ToggleGroup & Accordion:
+            let tg_pt = tg_seg1_rect.pos + tg_seg1_rect.size * 0.5;
+            let tg_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(tg_pt, 0.1), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(tg_pt, 0.12), &mut Scope::empty());
+            });
+            assert_eq!(
+                root.kit_toggle_group(&cx, ids!(tg))
+                    .changed(&tg_acts)
+                    .as_deref(),
+                Some(&["center".to_owned()][..])
+            );
+
+            let acc_pt = acc_row1_rect.pos + acc_row1_rect.size * 0.5;
+            let acc_acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(acc_pt, 0.2), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(acc_pt, 0.22), &mut Scope::empty());
+            });
+            assert_eq!(
+                root.kit_accordion(&cx, ids!(acc))
+                    .changed(&acc_acts)
+                    .as_deref(),
+                Some(&["item-2".to_owned()][..])
+            );
+
+            // 3. Clicking Menubar tab 0 at post-Align screen coordinates opens popup & `close()` unlocks:
+            let mbar_pt = mbar_tab0_rect.pos + mbar_tab0_rect.size * 0.5;
+            root.handle_event(&mut cx, &mouse_down(mbar_pt, 0.3), &mut Scope::empty());
+            root.handle_event(&mut cx, &mouse_up(mbar_pt, 0.32), &mut Scope::empty());
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                cx.sweep_lock_area().is_some(),
+                "KitMenubar popup must engage sweep_lock while open"
+            );
+            root.kit_menubar(&cx, ids!(mbar)).close(&mut cx);
+            assert!(
+                cx.sweep_lock_area().is_none(),
+                "KitMenubar::close must release sweep_lock cleanly"
+            );
         });
     }
 }

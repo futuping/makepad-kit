@@ -59,6 +59,14 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     warning_ink: #xb45309
                     warning_bg: vec4(180. / 255.,83. / 255.,9. / 255.,0.08)
                     warning_stroke: vec4(180. / 255.,83. / 255.,9. / 255.,0.32)
+                    code_bg: #xfafafa
+                    code_fg: #x24292e
+                    code_lineno: #xa3a3a3
+                    chart_1: #x2563eb
+                    chart_2: #x0d9488
+                    chart_3: #xea580c
+                    chart_4: #x7c3aed
+                    chart_5: #xdb2777
                 }
             }
         });
@@ -116,6 +124,14 @@ pub(crate) fn install(vm: &mut ScriptVm) {
                     warning_ink: #xfbbf24
                     warning_bg: vec4(251. / 255.,191. / 255.,36. / 255.,0.14)
                     warning_stroke: vec4(251. / 255.,191. / 255.,36. / 255.,0.38)
+                    code_bg: #x141414
+                    code_fg: #xe5e5e5
+                    code_lineno: #x666666
+                    chart_1: #x60a5fa
+                    chart_2: #x2dd4bf
+                    chart_3: #xfb923c
+                    chart_4: #xa78bfa
+                    chart_5: #xf472b6
                 }
             }
         });
@@ -151,6 +167,12 @@ mod fonts {
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-SemiBold.ttf")}
                 symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 600.0}
+            }
+        }
+        mod.kit.mono = theme.font_code{
+            font_family: FontFamily{
+                mono_latin := FontMember{res: crate_resource("makepad_widgets:resources/LiberationMono-Regular.ttf") asc: 0.0 desc: 0.0}
+                mono_symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
             }
         }
     }

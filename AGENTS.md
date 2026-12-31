@@ -103,6 +103,10 @@
    - 严禁使用 `cargo-makepad --wasm-opt`（Binaryen 133+ 的 `--all-features` 会输出 `0x7f` 紧凑导入段导致浏览器报 `Invalid import kind 127`）；统一由 `scripts/build-web` 显式启用标准 Wasm 特性执行 `wasm-opt -Oz`。
    - **严禁**通过 `CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix` 重映射路径（会破坏 `cargo-makepad` 按源码路径查找磁盘 `.ttf` 字体资产）；改在 Wasm Data 段将 `$HOME/` 等长替换为 `~////...` 并做构建后零 `$HOME` 字节断言；同时屏蔽静态站点不支持的 `/api/crash` 与 `/$report_error` 请求。
    - 多二进制复用同一源文件（如 `makepad-kit-settings`）时，直接在 `Cargo.toml` 的 `[[bin]] path = ...` 指向目标文件，不要用 `include!(...)` 包装带 `//!` 顶部文档注释的源码（会报 `E0753`）。
+4. **预览卡片上下圆角曲率不一致、代码块复制与浏览器原生 `⌘F` 页内搜索偏移陷阱**
+   - **上下圆角曲率不一致根因**：Makepad 内置 `RoundedView` 的 `Sdf2d::box` 圆角弧宽约为欧氏圆弧 `~2×`，与自定义欧氏圆弧 `PreviewStage` 上下拼接时曲率明显不对称，且内外双层 `border` 在暗色半透明描边下会二次叠加 alpha。**解法**：统一使用设备像素吸附的单通道欧氏圆弧着色器 `DrawKitEuclideanBox`（`ShowcaseFigure` `18px` `top_stage_mode: 0.0` 外框 + `PreviewStage` `top_stage_mode: 1.0` 内顶面与单条 `1px` 底分隔线，`CodeBox` `16px`，`KitCard` `14px`）。
+   - **代码块可拖选与纯源码复制**：所有 `CodeTray`、`CodeBox` 与 `KitCodeBlock` 统一由 `KitCodeContainer` 承载，`CodeNums` 设 `selectable: false`、`CodeBody` 设 `selectable: true`，支持字符拖选、双击选词、三击选行、`⌘A`/`⌘C`（Web `document` `"copy"` 转发 `ToWasmTextCopy`）与右上角 `[Copy] -> [✓]` 一键复制按钮（严格排除左侧行号列）。
+   - **浏览器 `⌘F` 页内搜索高亮错位与字号错误根因**：上游 `a11y.js` 静态节点使用默认 `16px Times New Roman` + `white-space: normal`（把代码块换行折叠到同一行、`30px H1` 缩成 `16px`），隐藏页节点保留 `textContent` 产生幽灵命中，`16×16` 方形图标按钮写入 `node.name` 导致 `"Remove tag"` 的 `"tag"` 折行悬空在按钮下方，`<input>` 硬编码 `0 11px` 内边距导致 `KitTagInput` 内 `0px` 内边距的 `"Add tag..."` 右偏 `11px`。**解法**：在 `[data-makepad-a11y-style]` 注册打包的 `MakepadGeist` 与 `MakepadMono` `@font-face`，`renderStaticText` 按 `node.text.lines` 逐行生成 `white-space: pre` `<span>` 并按精确 TTF `hhea` 度量比（Geist `1.300000`、LiberationMono `1.1328125`）反推 `fontPx = line.rect.h / ratio`，隐藏/零面积/`CodeNums`/方形纯图标按钮清空 DOM 文本，`<input>` 由 `node.text.lines[0].rect` 动态推导内边距与字号，并在 `⌘F`/`window blur` 时立即冲刷 `deferredPos`、将 `[data-makepad-a11y]` 搜索跳转的 `scrollTop` 转发至 `scrollProxy`。
 
 ### 3.6 自动化验证工具 (`ego-browser`、`makepad-remote`、`gh`) 规范
 

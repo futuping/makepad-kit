@@ -139,6 +139,7 @@ script_mod! {
     mod.web_ui.CodeNums = Label{
         width: Fit
         padding: 0
+        selectable: false
         draw_text +: {
             color: wp.code_lineno
             text_style: theme.font_code{
@@ -152,6 +153,10 @@ script_mod! {
     mod.web_ui.CodeBody = Label{
         width: Fill
         padding: 0
+        selectable: true
+        draw_selection +: {
+            color: mod.kit.palette.selection
+        }
         draw_text +: {
             color: wp.code_fg
             text_style: theme.font_code{
@@ -194,24 +199,26 @@ script_mod! {
         }
     }
 
-    // Layered `ui.shadcn.com` showcase figure: crisp `16px`-rounded `surface` preview box
-    // nested over a `16px`-rounded `code_bg` (`#fafafa` / `#141414`) snippet tray.
-    mod.web_ui.ShowcaseFigure = RoundedView{
+    // Layered `ui.shadcn.com` showcase figure (`[data-slot="component-preview"]`):
+    // All four outer corners use the exact same `18px` device-pixel-snapped Euclidean circle SDF,
+    // while `PreviewStage` fills only the inner top-rounded surface and strokes a single `1px`
+    // straight horizontal divider above the selectable & copyable `CodeTray`.
+    mod.web_ui.ShowcaseFigure = mod.kit.KitEuclideanView{
         width: Fill
         height: Fit
         clip_x: false
         clip_y: false
         flow: Down
         draw_bg +: {
-            color_dither: 0.0
             color: wp.code_bg
             border_color: wp.border
             border_size: 1.0
-            border_radius: 16.0
+            border_radius: 18.0
+            top_stage_mode: 0.0
         }
     }
 
-    mod.web_ui.PreviewStage = RoundedView{
+    mod.web_ui.PreviewStage = mod.kit.KitEuclideanView{
         width: Fill
         height: Fit
         clip_x: false
@@ -221,61 +228,32 @@ script_mod! {
         padding: Inset{top: 64 bottom: 64 left: 32 right: 32}
         spacing: 12
         draw_bg +: {
-            color_dither: 0.0
             color: wp.surface
             border_color: wp.border
             border_size: 1.0
-            border_radius: 16.0
-            pixel: fn() {
-                let q = self.pos * self.rect_size
-                let dpi = max(self.draw_pass.dpi_factor, 0.001)
-                let origin = self.rect_pos + self.draw_list.view_shift
-                let lo = floor(origin * dpi + vec2(0.5)) / dpi - origin
-                let hi = floor((origin + self.rect_size) * dpi + vec2(0.5)) / dpi - origin
-                let c = (lo + hi) * 0.5
-                let b = max((hi - lo) * 0.5, vec2(0.5))
-                let p = q - c
-                let r = if p.y < 0.0 {
-                    min(self.border_radius, min(b.x, b.y))
-                } else {
-                    0.0
-                }
-                let d = abs(p) - b + vec2(r, r)
-                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
-                let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
-                let inside = clamp(0.5 - (dist + self.border_size) * dpi, 0.0, 1.0)
-                return Pal.premul(self.color) * inside
-                    + Pal.premul(self.border_color) * max(0.0, outside - inside)
-            }
+            border_radius: 18.0
+            top_stage_mode: 1.0
         }
     }
 
-    mod.web_ui.CodeTray = View{
-        width: Fill
-        height: Fit
-        clip_x: false
-        clip_y: false
-        flow: Right
-        align: Align{x: 0.0 y: 0.0}
-        padding: Inset{top: 16 bottom: 16 left: 18 right: 16}
+    mod.web_ui.CodeTray = mod.kit.KitCodeContainer{
+        show_bg: false
+        show_copy_button: true
+        padding: Inset{top: 16 bottom: 16 left: 18 right: 46}
         spacing: 14
     }
 
-    mod.web_ui.CodeBox = RoundedView{
-        width: Fill
-        height: Fit
-        clip_x: false
-        clip_y: false
-        flow: Right
-        align: Align{x: 0.0 y: 0.0}
-        padding: Inset{top: 16 bottom: 16 left: 18 right: 16}
+    mod.web_ui.CodeBox = mod.kit.KitCodeContainer{
+        show_bg: true
+        show_copy_button: true
+        padding: Inset{top: 16 bottom: 16 left: 18 right: 46}
         spacing: 14
         draw_bg +: {
-            color_dither: 0.0
             color: wp.code_bg
             border_color: wp.border
             border_size: 1.0
-            border_radius: 14.0
+            border_radius: 16.0
+            top_stage_mode: 0.0
         }
     }
 

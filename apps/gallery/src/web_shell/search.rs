@@ -15,14 +15,22 @@ impl PortalState {
         let _ = (&mut *cx, ui);
         #[cfg(not(feature = "forms"))]
         for (nav_id, page_id) in [
+            (ids!(nav_accordion), ids!(page_accordion)),
+            (ids!(nav_collapsible), ids!(page_collapsible)),
             (ids!(nav_combobox), ids!(page_combobox)),
             (ids!(nav_form), ids!(page_form)),
+            (ids!(nav_input_group), ids!(page_input_group)),
+            (ids!(nav_input_otp), ids!(page_input_otp)),
+            (ids!(nav_native_select), ids!(page_native_select)),
             (ids!(nav_number_input), ids!(page_number_input)),
             (ids!(nav_password_input), ids!(page_password_input)),
+            (ids!(nav_questionnaire), ids!(page_questionnaire)),
             (ids!(nav_radio_group), ids!(page_radio_group)),
             (ids!(nav_search_input), ids!(page_search_input)),
             (ids!(nav_slider), ids!(page_slider)),
             (ids!(nav_textarea), ids!(page_textarea)),
+            (ids!(nav_toggle), ids!(page_toggle)),
+            (ids!(nav_toggle_group), ids!(page_toggle_group)),
         ] {
             ui.web_nav_button(cx, nav_id).set_visible(cx, false);
             ui.view(cx, page_id).set_visible(cx, false);
@@ -76,7 +84,10 @@ impl PortalState {
         }
         #[cfg(not(feature = "overlays"))]
         for (nav_id, page_id) in [
+            (ids!(nav_alert_dialog), ids!(page_alert_dialog)),
             (ids!(nav_context_menu), ids!(page_context_menu)),
+            (ids!(nav_dropdown_menu), ids!(page_dropdown_menu)),
+            (ids!(nav_hover_card), ids!(page_hover_card)),
             (ids!(nav_popover), ids!(page_popover)),
         ] {
             ui.web_nav_button(cx, nav_id).set_visible(cx, false);
@@ -85,26 +96,32 @@ impl PortalState {
         #[cfg(not(feature = "feedback"))]
         for (nav_id, page_id) in [
             (ids!(nav_alert), ids!(page_alert)),
+            (ids!(nav_avatar), ids!(page_avatar)),
             (ids!(nav_badge), ids!(page_badge)),
             (ids!(nav_empty_state), ids!(page_empty_state)),
             (ids!(nav_progress), ids!(page_progress)),
             (ids!(nav_skeleton), ids!(page_skeleton)),
+            (ids!(nav_spinner), ids!(page_spinner)),
             (ids!(nav_toast), ids!(page_toast)),
         ] {
             ui.web_nav_button(cx, nav_id).set_visible(cx, false);
             ui.view(cx, page_id).set_visible(cx, false);
         }
         #[cfg(not(feature = "dropzone"))]
-        {
-            ui.web_nav_button(cx, ids!(nav_file_drop))
-                .set_visible(cx, false);
-            ui.view(cx, ids!(page_file_drop)).set_visible(cx, false);
+        for (nav_id, page_id) in [
+            (ids!(nav_attachment), ids!(page_attachment)),
+            (ids!(nav_file_drop), ids!(page_file_drop)),
+        ] {
+            ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+            ui.view(cx, page_id).set_visible(cx, false);
         }
         #[cfg(not(feature = "workbench"))]
         for (nav_id, page_id) in [
             (ids!(nav_breadcrumb), ids!(page_breadcrumb)),
             (ids!(nav_command_palette), ids!(page_command_palette)),
             (ids!(nav_inline_rename), ids!(page_inline_rename)),
+            (ids!(nav_menubar), ids!(page_menubar)),
+            (ids!(nav_navigation_menu), ids!(page_navigation_menu)),
             (ids!(nav_shortcut_recorder), ids!(page_shortcut_recorder)),
             (ids!(nav_sidebar), ids!(page_sidebar)),
             (ids!(nav_split_pane), ids!(page_split_pane)),
@@ -116,6 +133,7 @@ impl PortalState {
         }
         #[cfg(not(feature = "data"))]
         for (nav_id, page_id) in [
+            (ids!(nav_chart), ids!(page_chart)),
             (ids!(nav_data_grid), ids!(page_data_grid)),
             (ids!(nav_pagination), ids!(page_pagination)),
             (ids!(nav_table), ids!(page_table)),
@@ -133,14 +151,17 @@ impl PortalState {
         }
         #[cfg(not(feature = "adaptive"))]
         for (nav_id, page_id) in [
+            (ids!(nav_carousel), ids!(page_carousel)),
             (ids!(nav_drawer), ids!(page_drawer)),
             (ids!(nav_navigation_stack), ids!(page_navigation_stack)),
+            (ids!(nav_sheet), ids!(page_sheet)),
         ] {
             ui.web_nav_button(cx, nav_id).set_visible(cx, false);
             ui.view(cx, page_id).set_visible(cx, false);
         }
         #[cfg(not(feature = "pickers"))]
         for (nav_id, page_id) in [
+            (ids!(nav_calendar), ids!(page_calendar)),
             (ids!(nav_color_picker), ids!(page_color_picker)),
             (ids!(nav_date_picker), ids!(page_date_picker)),
             (ids!(nav_tag_input), ids!(page_tag_input)),
@@ -168,10 +189,16 @@ impl PortalState {
             ui.view(cx, page_id).set_visible(cx, false);
         }
         #[cfg(not(feature = "rich-text"))]
-        {
-            ui.web_nav_button(cx, ids!(nav_markdown_view))
-                .set_visible(cx, false);
-            ui.view(cx, ids!(page_markdown_view)).set_visible(cx, false);
+        for (nav_id, page_id) in [
+            (ids!(nav_bubble), ids!(page_bubble)),
+            (ids!(nav_markdown_view), ids!(page_markdown_view)),
+            (ids!(nav_marker), ids!(page_marker)),
+            (ids!(nav_message), ids!(page_message)),
+            (ids!(nav_message_scroller), ids!(page_message_scroller)),
+            (ids!(nav_trace), ids!(page_trace)),
+        ] {
+            ui.web_nav_button(cx, nav_id).set_visible(cx, false);
+            ui.view(cx, page_id).set_visible(cx, false);
         }
     }
 
