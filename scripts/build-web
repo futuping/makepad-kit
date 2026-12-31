@@ -58,7 +58,13 @@ def ensure_cargo_makepad() -> None:
     STAMP.write_text(UPSTREAM["rev"] + "\n")
 
 
-def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
+def polish_shipped_html(
+    raw_html: str,
+    *,
+    title: str,
+    description: str,
+    layout: str = "portal",
+) -> str:
     favicon = (
         "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
         "%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E"
@@ -68,12 +74,21 @@ def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
     shadcn_loader_css = """
         <style>
             html, body { background: #ffffff !important; margin: 0; padding: 0; }
+            .canvas_loader, .canvas_loader div {
+                background-color: transparent;
+                color: inherit;
+                width: auto;
+                height: auto;
+                padding: 0;
+                margin: 0;
+                font-size: inherit;
+                font-family: inherit;
+            }
             .canvas_loader {
                 position: fixed !important;
                 inset: 0 !important;
                 width: 100vw !important;
                 height: 100vh !important;
-                margin: 0 !important;
                 background: #ffffff !important;
                 color: #0a0a0a !important;
                 display: flex !important;
@@ -81,45 +96,338 @@ def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
                 z-index: 20 !important;
             }
+            .kit_sk {
+                background: #f4f4f5 !important;
+                border-radius: 6px;
+                animation: kit_pulse 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+            }
+            .kit_sk_dark {
+                background: #e4e4e7 !important;
+                border-radius: 6px;
+                animation: kit_pulse 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+            }
+            @keyframes kit_pulse {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.45; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .kit_sk, .kit_sk_dark { animation: none; }
+            }
             .kit_boot_nav {
-                height: 58px;
-                padding: 0 24px;
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                border-bottom: 1px solid #f0f0f0;
-                font-size: 14px;
-                font-weight: 600;
-                letter-spacing: -0.01em;
+                height: 58px !important;
+                width: 100% !important;
+                padding: 0 24px !important;
+                display: flex !important;
+                align-items: center !important;
+                gap: 10px !important;
+                border-bottom: 1px solid #f0f0f0 !important;
+                background: #ffffff !important;
+            }
+            .kit_boot_brand {
+                display: flex !important;
+                align-items: center !important;
+                gap: 8px !important;
+                padding: 0 8px 0 4px !important;
+                font-size: 14px !important;
+                font-weight: 600 !important;
+                letter-spacing: -0.015em !important;
+                color: #0a0a0a !important;
             }
             .kit_boot_pill {
-                font-size: 11px;
-                font-weight: 500;
-                color: #737373;
-                background: #f5f5f5;
-                padding: 2px 8px;
-                border-radius: 6px;
+                font-size: 11px !important;
+                font-weight: 500 !important;
+                color: #71717a !important;
+                background: #f4f4f5 !important;
+                padding: 2px 7px !important;
+                border-radius: 6px !important;
             }
-            .kit_boot_center {
-                flex: 1;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 10px;
-                font-size: 13px;
-                font-weight: 500;
-                color: #737373;
+            .kit_boot_topnav {
+                display: flex !important;
+                align-items: center !important;
+                gap: 18px !important;
+                margin-left: 8px !important;
+                font-size: 13.5px !important;
+                font-weight: 500 !important;
+                color: #737373 !important;
             }
-            .kit_boot_spin {
-                width: 15px;
-                height: 15px;
-                border-radius: 999px;
-                border: 1.8px solid #e5e5e5;
-                border-top-color: #0a0a0a;
-                animation: kit_spin 0.7s linear infinite;
+            .kit_boot_topnav .is_active { color: #0a0a0a !important; }
+            .kit_boot_spacer { flex: 1 !important; }
+            .kit_boot_search_pill {
+                width: 242px !important;
+                height: 32px !important;
+                padding: 0 8px 0 10px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                background: #fafafa !important;
+                border: 1px solid #e5e5e5 !important;
+                border-radius: 10px !important;
+                color: #737373 !important;
+                font-size: 12.5px !important;
             }
-            @keyframes kit_spin { to { transform: rotate(360deg); } }
+            .kit_boot_kbd {
+                font-size: 11px !important;
+                font-weight: 500 !important;
+                color: #737373 !important;
+                background: #ffffff !important;
+                border: 1px solid #e5e5e5 !important;
+                border-radius: 5px !important;
+                padding: 1px 6px !important;
+            }
+            .kit_boot_shell {
+                flex: 1 !important;
+                width: 100% !important;
+                display: flex !important;
+                overflow: hidden !important;
+            }
+            .kit_boot_sidebar {
+                width: 236px !important;
+                height: 100% !important;
+                padding: 14px 14px 24px 16px !important;
+                border-right: 1px solid #f0f0f0 !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 8px !important;
+                flex-shrink: 0 !important;
+            }
+            .kit_boot_side_filter {
+                height: 30px !important;
+                width: 100% !important;
+                border: 1px solid #e5e5e5 !important;
+                border-radius: 8px !important;
+                padding: 0 10px !important;
+                display: flex !important;
+                align-items: center !important;
+                gap: 8px !important;
+                margin-bottom: 8px !important;
+            }
+            .kit_boot_side_active {
+                height: 30px !important;
+                width: 100% !important;
+                background: #f4f4f5 !important;
+                border-radius: 8px !important;
+                padding: 0 10px !important;
+                display: flex !important;
+                align-items: center !important;
+            }
+            .kit_boot_main {
+                flex: 1 !important;
+                height: 100% !important;
+                padding: 36px 28px !important;
+                display: flex !important;
+                justify-content: center !important;
+                overflow: hidden !important;
+            }
+            .kit_boot_col {
+                width: 100% !important;
+                max-width: 704px !important;
+                display: flex !important;
+                flex-direction: column !important;
+            }
+            .kit_boot_row_between {
+                width: 100% !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 12px !important;
+            }
+            .kit_boot_tabs {
+                width: 100% !important;
+                height: 34px !important;
+                margin-top: 18px !important;
+                border-bottom: 1px solid #f0f0f0 !important;
+                display: flex !important;
+                align-items: center !important;
+                gap: 20px !important;
+            }
+            .kit_boot_card {
+                width: 100% !important;
+                margin-top: 22px !important;
+                border: 1px solid #e5e5e5 !important;
+                border-radius: 14px !important;
+                padding: 28px 24px 18px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 22px !important;
+            }
+            .kit_boot_preview_stage {
+                width: 100% !important;
+                min-height: 136px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 10px !important;
+            }
+            .kit_boot_status {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                font-size: 12px !important;
+                color: #a1a1aa !important;
+            }
+            .kit_boot_code {
+                width: 100% !important;
+                height: 96px !important;
+                margin-top: 14px !important;
+                background: #fafafa !important;
+                border: 1px solid #efefef !important;
+                border-radius: 12px !important;
+                padding: 16px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 10px !important;
+            }
+            .kit_boot_toc {
+                width: 248px !important;
+                height: 100% !important;
+                padding: 28px 24px 24px 16px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 10px !important;
+                flex-shrink: 0 !important;
+            }
+            .kit_boot_callout {
+                margin-top: 16px !important;
+                background: #f5f5f5 !important;
+                border-radius: 14px !important;
+                padding: 16px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 10px !important;
+            }
+            @media (max-width: 1139px) { .kit_boot_toc { display: none !important; } }
+            @media (max-width: 839px) { .kit_boot_sidebar { display: none !important; } }
+            @media (max-width: 679px) { .kit_boot_search_pill { display: none !important; } }
+            @media (max-width: 559px) {
+                .kit_boot_topnav, .kit_boot_actions { display: none !important; }
+                .kit_boot_main { padding: 24px 14px !important; }
+            }
         </style>"""
+    search_icon_svg = (
+        "<svg width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='#a1a1aa' "
+        "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+        "<circle cx='11' cy='11' r='8'/><path d='m21 21-4.3-4.3'/></svg>"
+    )
+    active_tab_docs = "" if layout == "settings" else " class='is_active'"
+    active_tab_blocks = " class='is_active'" if layout == "settings" else ""
+    if layout == "settings":
+        body_skeleton = (
+            "<div class='kit_boot_shell'>"
+            "<div class='kit_boot_main'><div class='kit_boot_col'>"
+            "<div class='kit_boot_row_between'>"
+            "<div class='kit_sk_dark' style='width:220px;height:28px;border-radius:8px'></div>"
+            "<div class='kit_sk' style='width:84px;height:28px;border-radius:8px'></div>"
+            "</div>"
+            "<div class='kit_sk' style='width:64%;height:14px;margin-top:10px'></div>"
+            "<div class='kit_boot_card'>"
+            "<div class='kit_sk_dark' style='width:148px;height:16px'></div>"
+            "<div class='kit_sk' style='width:100%;height:34px;border-radius:9px'></div>"
+            "<div class='kit_sk' style='width:100%;height:34px;border-radius:9px'></div>"
+            "<div class='kit_boot_row_between'>"
+            "<div class='kit_sk' style='width:48%;height:34px;border-radius:9px'></div>"
+            "<div class='kit_sk' style='width:48%;height:34px;border-radius:9px'></div>"
+            "</div>"
+            "<div class='kit_boot_row_between' style='padding-top:6px'>"
+            "<span style='font-size:12px;color:#a1a1aa'>Loading Workspace Settings…</span>"
+            "<div style='display:flex;gap:8px'>"
+            "<div class='kit_sk' style='width:76px;height:30px;border-radius:8px'></div>"
+            "<div class='kit_sk_dark' style='width:96px;height:30px;border-radius:8px'></div>"
+            "</div></div></div></div></div></div>"
+        )
+    else:
+        body_skeleton = (
+            "<div class='kit_boot_shell'>"
+            "<div class='kit_boot_sidebar'>"
+            f"<div class='kit_boot_side_filter'>{search_icon_svg}"
+            "<div class='kit_sk' style='width:112px;height:11px'></div></div>"
+            "<div class='kit_sk' style='width:88px;height:10px;margin:4px 0 2px 8px'></div>"
+            "<div class='kit_sk' style='width:62%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:54%;height:14px;margin:4px 0 10px 10px'></div>"
+            "<div class='kit_sk' style='width:76px;height:10px;margin:4px 0 2px 8px'></div>"
+            "<div class='kit_boot_side_active'>"
+            "<div class='kit_sk_dark' style='width:52%;height:13px'></div></div>"
+            "<div class='kit_sk' style='width:68%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:58%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:74%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:48%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:64%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:70%;height:14px;margin:4px 0 2px 10px'></div>"
+            "<div class='kit_sk' style='width:56%;height:14px;margin:4px 0 2px 10px'></div>"
+            "</div>"
+            "<div class='kit_boot_main'><div class='kit_boot_col'>"
+            "<div class='kit_boot_row_between'>"
+            "<div class='kit_sk_dark' style='width:156px;height:28px;border-radius:8px'></div>"
+            "<div style='display:flex;gap:6px'>"
+            "<div class='kit_sk' style='width:74px;height:28px;border-radius:8px'></div>"
+            "<div class='kit_sk' style='width:28px;height:28px;border-radius:8px'></div>"
+            "<div class='kit_sk' style='width:28px;height:28px;border-radius:8px'></div>"
+            "</div></div>"
+            "<div class='kit_sk' style='width:62%;height:15px;margin-top:10px'></div>"
+            "<div class='kit_boot_tabs'>"
+            "<div style='height:34px;display:flex;align-items:center;border-bottom:2px solid #0a0a0a'>"
+            "<div class='kit_sk_dark' style='width:78px;height:12px'></div></div>"
+            "<div class='kit_sk' style='width:56px;height:12px'></div>"
+            "<div class='kit_sk' style='width:76px;height:12px'></div>"
+            "</div>"
+            "<div class='kit_boot_card'>"
+            "<div class='kit_boot_preview_stage'>"
+            "<div class='kit_sk_dark' style='width:96px;height:32px;border-radius:9px'></div>"
+            "<div class='kit_sk' style='width:92px;height:32px;border-radius:9px'></div>"
+            "<div class='kit_sk' style='width:32px;height:32px;border-radius:9px'></div>"
+            "</div>"
+            "<div class='kit_boot_status'>"
+            "<div class='kit_sk' style='width:140px;height:11px'></div>"
+            "<span>Loading WebGL2 components…</span>"
+            "</div></div>"
+            "<div class='kit_sk_dark' style='width:118px;height:18px;margin-top:28px'></div>"
+            "<div class='kit_boot_code'>"
+            "<div class='kit_sk' style='width:52%;height:12px'></div>"
+            "<div class='kit_sk' style='width:74%;height:12px'></div>"
+            "<div class='kit_sk' style='width:40%;height:12px'></div>"
+            "</div>"
+            "</div></div>"
+            "<div class='kit_boot_toc'>"
+            "<span style='font-size:11.5px;font-weight:500;color:#737373'>On This Page</span>"
+            "<div class='kit_sk_dark' style='width:48%;height:11px;margin-top:4px'></div>"
+            "<div class='kit_sk' style='width:62%;height:11px'></div>"
+            "<div class='kit_sk' style='width:54%;height:11px'></div>"
+            "<div class='kit_sk' style='width:42%;height:11px'></div>"
+            "<div class='kit_boot_callout'>"
+            "<div class='kit_sk_dark' style='width:72%;height:13px'></div>"
+            "<div class='kit_sk' style='width:92%;height:11px'></div>"
+            "<div class='kit_sk' style='width:78%;height:11px'></div>"
+            "<div class='kit_sk_dark' style='width:118px;height:26px;border-radius:7px;margin-top:4px'></div>"
+            "</div></div></div>"
+        )
+    loader_markup = (
+        "<div class='canvas_loader' role='status' aria-label='Loading Makepad Kit'>"
+        "<div class='kit_boot_nav'>"
+        "<div class='kit_boot_brand'>"
+        "<svg width='18' height='18' viewBox='0 0 18 18' fill='none'>"
+        "<path d='M2 15L10 3M8.5 15L16.5 3' stroke='#0a0a0a' stroke-width='2.2' stroke-linecap='round'/>"
+        "</svg>"
+        "<span>makepad/kit</span>"
+        "<span class='kit_boot_pill'>v0.5</span>"
+        "</div>"
+        "<div class='kit_boot_topnav'>"
+        "<span>Docs</span>"
+        f"<span{active_tab_docs}>Components</span>"
+        f"<span{active_tab_blocks}>Blocks</span>"
+        "</div>"
+        "<div class='kit_boot_spacer'></div>"
+        "<div class='kit_boot_search_pill'>"
+        f"<span style='display:flex;align-items:center;gap:6px'>{search_icon_svg}"
+        "<span>Search documentation...</span></span>"
+        "<span class='kit_boot_kbd'>⌘K</span>"
+        "</div>"
+        "<div class='kit_boot_actions' style='display:flex;align-items:center;gap:8px;margin-left:6px'>"
+        "<div class='kit_sk' style='width:28px;height:28px;border-radius:8px'></div>"
+        "<div class='kit_sk_dark' style='width:68px;height:28px;border-radius:8px'></div>"
+        "</div>"
+        "</div>"
+        f"{body_skeleton}"
+        "</div>"
+    )
     html = re.sub(
         r"<title>.*?</title>",
         (
@@ -134,21 +442,7 @@ def polish_shipped_html(raw_html: str, *, title: str, description: str) -> str:
     html = html.replace("</head>", f"{shadcn_loader_css}\n    </head>", 1)
     html = re.sub(
         r"<div class='canvas_loader'\s*>.*?</div>\s*</div>",
-        (
-            "<div class='canvas_loader'>"
-            "<div class='kit_boot_nav'>"
-            "<svg width='18' height='18' viewBox='0 0 18 18' fill='none'>"
-            "<path d='M2 15L10 3M8.5 15L16.5 3' stroke='#0a0a0a' stroke-width='2.2' stroke-linecap='round'/>"
-            "</svg>"
-            "<span>makepad/kit</span>"
-            "<span class='kit_boot_pill'>v0.5</span>"
-            "</div>"
-            "<div class='kit_boot_center'>"
-            "<span class='kit_boot_spin'></span>"
-            "<span>Initializing WebGL2 components…</span>"
-            "</div>"
-            "</div>"
-        ),
+        loader_markup,
         html,
         count=1,
         flags=re.DOTALL,
@@ -525,6 +819,19 @@ def main() -> None:
     shutil.copy2(staged_settings_wasm, OUT_DIR / staged_settings_wasm.name)
     staged_settings_wasm.unlink(missing_ok=True)
 
+    # Replace upstream dark `#333` loader rules in `full_canvas.css` with a clean shadcn/ui reset.
+    full_canvas_css_path = OUT_DIR / "makepad_platform" / "full_canvas.css"
+    if not full_canvas_css_path.is_file():
+        raise RuntimeError(f"Missing packaged stylesheet: {full_canvas_css_path}")
+    full_canvas_css_path.write_text(
+        "* { box-sizing: border-box; user-select: none; -webkit-user-select: none; }\n"
+        "html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #ffffff; }\n"
+        "body { position: fixed; inset: 0; }\n"
+        "canvas { display: block; width: 100%; height: 100%; outline: none; }\n"
+        ".canvas_loader { position: fixed; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background-color: #ffffff; color: #0a0a0a; z-index: 20; }\n",
+        encoding="utf-8",
+    )
+
     (OUT_DIR / "index.html").write_text(
         polish_shipped_html(
             portal_html,
@@ -533,6 +840,7 @@ def main() -> None:
                 "shadcn/ui Base aligned Rust UI documentation and interactive WebGL2 / WebAssembly "
                 "component portal for Makepad."
             ),
+            layout="portal",
         ),
         encoding="utf-8",
     )
@@ -544,6 +852,7 @@ def main() -> None:
                 "Interactive shadcn/ui Workspace Settings Block built in Rust with Makepad Kit "
                 "(all 12 v0.1 controls, validation, controlled switches and modal rollback)."
             ),
+            layout="settings",
         ),
         encoding="utf-8",
     )
@@ -588,12 +897,23 @@ def main() -> None:
     web_js = replace_exact(
         web_js,
         "this.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
-        "this.flush_pending_mouse_move();\nthis.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
-        "web.js rAF mousemove flush",
+        "this.flush_pending_inputs();\nthis.to_wasm.ToWasmAnimationFrame({time:time/1000.0,in_a_row});",
+        "web.js rAF input flush",
     )
     web_js = replace_exact(
         web_js,
         "FromWasmRequestAnimationFrameAt(args){",
+        "is_browser_shortcut(event){\n"
+        "const k=(event.key||\"\").toLowerCase(),cmd=Boolean(event.ctrlKey||event.metaKey);\n"
+        "if([\"f5\",\"f11\",\"f12\"].includes(k))return true;\n"
+        "if(event.altKey&&!cmd&&[\"arrowleft\",\"arrowright\"].includes(k))return true;\n"
+        "if(event.metaKey&&event.altKey&&[\"i\",\"j\",\"c\",\"u\"].includes(k))return true;\n"
+        "if(!cmd)return false;\n"
+        "if(event.shiftKey&&[\"i\",\"j\",\"c\",\"m\"].includes(k))return true;\n"
+        "if(event.altKey)return false;\n"
+        "if(k===\"p\"&&event.shiftKey)return false;\n"
+        "return[\"r\",\"l\",\"t\",\"w\",\"n\",\"q\",\"h\",\"d\",\"j\",\"u\",\"f\",\"g\",\"p\",\"+\",\"-\",\"=\",\"_\",\"0\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\",\"[\",\"]\"].includes(k);\n"
+        "}\n"
         "flush_pending_mouse_move(){\n"
         "if(this.pending_mouse_move){\n"
         "const m=this.pending_mouse_move;\n"
@@ -601,8 +921,19 @@ def main() -> None:
         "this.to_wasm.ToWasmMouseMove(m);\n"
         "}\n"
         "}\n"
+        "flush_pending_wheel(){\n"
+        "if(this.pending_wheel){\n"
+        "const w=this.pending_wheel;\n"
+        "this.pending_wheel=null;\n"
+        "this.to_wasm.ToWasmScroll(w);\n"
+        "}\n"
+        "}\n"
+        "flush_pending_inputs(){\n"
+        "this.flush_pending_mouse_move();\n"
+        "this.flush_pending_wheel();\n"
+        "}\n"
         "FromWasmRequestAnimationFrameAt(args){",
-        "web.js flush_pending_mouse_move helper",
+        "web.js browser shortcut & coalesced input helpers",
     )
     web_js = replace_exact(
         web_js,
@@ -632,7 +963,7 @@ def main() -> None:
         "this.handlers.on_mouse_down=e=>{\n"
         "this.resume_audio_from_gesture();\n"
         "e.preventDefault();\n"
-        "this.flush_pending_mouse_move();\n"
+        "this.flush_pending_inputs();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)|(1<<e.button);\n"
         "this.focus_keyboard_input();\n"
         "this.to_wasm.ToWasmMouseDown({mouse:mouse_to_wasm_wmouse(e)});\n"
@@ -642,7 +973,7 @@ def main() -> None:
         "}\n"
         "this.handlers.on_mouse_up=e=>{\n"
         "e.preventDefault();\n"
-        "this.flush_pending_mouse_move();\n"
+        "this.flush_pending_inputs();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)&~(1<<e.button);\n"
         "this.to_wasm.ToWasmMouseUp({mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
@@ -651,7 +982,7 @@ def main() -> None:
         "if(document.body.scrollTop!==0)document.body.scrollTop=0;\n"
         "if(document.body.scrollLeft!==0)document.body.scrollLeft=0;\n"
         "if(((this.mouse_buttons_down||0)&1)!==0&&typeof e.buttons===\"number\"&&(e.buttons&1)===0){\n"
-        "this.flush_pending_mouse_move();\n"
+        "this.flush_pending_inputs();\n"
         "this.mouse_buttons_down&=~1;\n"
         "this.to_wasm.ToWasmMouseUp({mouse:{...mouse_to_wasm_wmouse(e),button:0}});\n"
         "this.do_wasm_pump();\n"
@@ -661,6 +992,7 @@ def main() -> None:
         "}\n"
         "this.handlers.on_mouse_out=e=>{\n"
         "this.pending_mouse_move=null;\n"
+        "this.flush_pending_wheel();\n"
         "this.to_wasm.ToWasmMouseMove({was_out:true,mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
         "}",
@@ -668,9 +1000,42 @@ def main() -> None:
     )
     web_js = replace_exact(
         web_js,
-        "this.to_wasm.ToWasmScroll({",
-        "this.flush_pending_mouse_move();\nthis.to_wasm.ToWasmScroll({",
-        "web.js wheel mousemove flush",
+        "this.to_wasm.ToWasmScroll({\n"
+        "x:e.pageX,\n"
+        "y:e.pageY,\n"
+        "modifiers:pack_key_modifier(e),\n"
+        "is_touch:!last_was_wheel,\n"
+        "scroll_x:e.deltaX*fac,\n"
+        "scroll_y:e.deltaY*fac,\n"
+        "time:e.timeStamp/1000.0,\n"
+        "});\n"
+        "this.do_wasm_pump();\n"
+        "};\n"
+        "canvas.addEventListener('wheel',e=>this.handlers.on_mouse_wheel(e))",
+        "const wmod=pack_key_modifier(e),wtouch=!last_was_wheel,sx=e.deltaX*fac,sy=e.deltaY*fac,wt=e.timeStamp/1000.0;\n"
+        "if(this.pending_wheel&&(this.pending_wheel.modifiers!==wmod||this.pending_wheel.is_touch!==wtouch)){\n"
+        "this.flush_pending_inputs();\n"
+        "this.do_wasm_pump();\n"
+        "}\n"
+        "if(this.pending_wheel){\n"
+        "this.pending_wheel.x=e.pageX;\n"
+        "this.pending_wheel.y=e.pageY;\n"
+        "this.pending_wheel.scroll_x+=sx;\n"
+        "this.pending_wheel.scroll_y+=sy;\n"
+        "this.pending_wheel.time=wt;\n"
+        "}else{\n"
+        "this.pending_wheel={x:e.pageX,y:e.pageY,modifiers:wmod,is_touch:wtouch,scroll_x:sx,scroll_y:sy,time:wt};\n"
+        "}\n"
+        "this.FromWasmRequestAnimationFrame();\n"
+        "};\n"
+        "canvas.addEventListener('wheel',e=>this.handlers.on_mouse_wheel(e),{passive:false})",
+        "web.js per-rAF wheel coalescing",
+    )
+    web_js = replace_exact(
+        web_js,
+        "this.handlers.on_keydown=e=>{",
+        "this.handlers.on_keydown=e=>{\nif(this.is_browser_shortcut(e))return;",
+        "web.js legacy keydown browser shortcut bypass",
     )
     web_js = replace_exact(
         web_js,
@@ -721,19 +1086,46 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
+        "if(this.enabled&&event.key!==\"Tab\")this.rawKey(event,down);",
+        "if(this.enabled&&event.key!==\"Tab\"&&!this.app.is_browser_shortcut?.(event))this.rawKey(event,down);",
+        "a11y.js canvas browser shortcut bypass",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
         "window.addEventListener(\"focus\",()=>this.syncFocus());",
         "for(const[type,down]of[[\"keydown\",true],[\"keyup\",false]]){\n"
         "window.addEventListener(type,event=>{\n"
-        "if(this.enabled&&event.key!==\"Tab\"&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
+        "if(this.enabled&&event.key!==\"Tab\"&&!this.app.is_browser_shortcut?.(event)&&(event.target===document.body||event.target===document.documentElement))this.rawKey(event,down);\n"
         "});\n"
         "}\n"
         "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
+        "window.addEventListener(\"resize\",()=>this.syncGeometry());\n"
         "document.addEventListener(\"selectionchange\",()=>{\n"
         "if(!this.enabled||this.syncing)return;\n"
         "const el=this.elements.get(this.focus);\n"
         "if(el&&document.activeElement===el&&this.isText(this.nodes.get(this.focus)))this.select(this.focus);\n"
         "});",
         "a11y.js body fallback rawKey and selectionchange caret sync",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
+        "syncGeometry(){\n"
+        "if(!this.enabled)return;\n"
+        "const r=this.app.canvas.getBoundingClientRect();\n"
+        "Object.assign(this.layer.style,{left:`${r.left + window.scrollX}px`,\n"
+        "top:`${r.top + window.scrollY}px`,width:`${r.width}px`,height:`${r.height}px`});\n"
+        "}",
+        "syncGeometry(){\n"
+        "if(!this.enabled)return;\n"
+        "const r=this.app.canvas.getBoundingClientRect();\n"
+        "this.canvasRect=r;\n"
+        "const lx=r.left+window.scrollX,ty=r.top+window.scrollY;\n"
+        "if(this._lx!==lx||this._ty!==ty||this._w!==r.width||this._h!==r.height){\n"
+        "this._lx=lx;this._ty=ty;this._w=r.width;this._h=r.height;\n"
+        "Object.assign(this.layer.style,{left:`${lx}px`,top:`${ty}px`,width:`${r.width}px`,height:`${r.height}px`});\n"
+        "}\n"
+        "}",
+        "a11y.js cached canvasRect geometry",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -764,6 +1156,12 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
+        "key(id,event,down){\nevent.stopPropagation();",
+        "key(id,event,down){\nif(this.app.is_browser_shortcut?.(event))return;\nevent.stopPropagation();",
+        "a11y.js element key browser shortcut bypass",
+    )
+    a11y_js = replace_exact(
+        a11y_js,
         "if(event.key===\"Tab\"||event.isComposing)return;\n"
         "const text=this.isText(node),modifier=event.ctrlKey||event.metaKey||event.altKey;",
         "if(event.key===\"Tab\"||event.isComposing)return;\n"
@@ -775,7 +1173,7 @@ def main() -> None:
         "if(r===\"menu\")hasMenu=true;\n"
         "else if(r===\"listbox\")hasListbox=true;\n"
         "}\n"
-        "if(hasMenu||(hasListbox&&(!text||[\"ArrowUp\",\"ArrowDown\",\"Enter\",\"Escape\"].includes(event.key)))||((roleName===\"combo_box\"||roleName===\"spin_button\")&&!modifier&&[\"ArrowUp\",\"ArrowDown\"].includes(event.key))){\n"
+        "if(hasMenu||(hasListbox&&(!text||[\"ArrowUp\",\"ArrowDown\",\"Enter\",\"Escape\"].includes(event.key)))||([\"combo_box\",\"spin_button\",\"search_field\"].includes(roleName)&&!modifier&&[\"ArrowUp\",\"ArrowDown\"].includes(event.key))){\n"
         "this.rawKey(event,down);\n"
         "return;\n"
         "}",
@@ -811,12 +1209,17 @@ def main() -> None:
         "}",
         "position(node){\n"
         "const el=this.elements.get(node.id),parent=this.nodes.get(this.parents.get(node.id));\n"
-        "if(this.isText(node))el.style.padding=node.bounds.w>22&&node.bounds.h>18?(this.multiline(node)?\"9px 11px\":\"0 11px\"):\"0\";\n"
-        "Object.assign(el.style,{left:`${node.bounds.x - (parent?.bounds.x || 0)}px`,\n"
-        "top:`${node.bounds.y - (parent?.bounds.y || 0)}px`,\n"
-        "width:`${Math.max(0, node.bounds.w)}px`,height:`${Math.max(0, node.bounds.h)}px`});\n"
+        "const lx=node.bounds.x-(parent?.bounds.x||0),ty=node.bounds.y-(parent?.bounds.y||0),w=Math.max(0,node.bounds.w),h=Math.max(0,node.bounds.h);\n"
+        "if(this.isText(node)){\n"
+        "const pad=w>22&&h>18?(this.multiline(node)?\"9px 11px\":\"0 11px\"):\"0\";\n"
+        "if(el._pad!==pad){el._pad=pad;el.style.padding=pad;}\n"
+        "}\n"
+        "if(el._lx!==lx||el._ty!==ty||el._w!==w||el._h!==h){\n"
+        "el._lx=lx;el._ty=ty;el._w=w;el._h=h;\n"
+        "el.style.left=`${lx}px`;el.style.top=`${ty}px`;el.style.width=`${w}px`;el.style.height=`${h}px`;\n"
+        "}\n"
         "}",
-        "a11y.js zero padding when text node is clipped off-screen",
+        "a11y.js diff-guarded position and clipped padding",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -839,8 +1242,8 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "this.syncGeometry();\nthis.syncing=true;",
-        "this.gestureFocus=null;\nthis.syncGeometry();\nthis.syncing=true;",
-        "a11y.js clear gestureFocus on apply",
+        "this.gestureFocus=null;\nif(!this.canvasRect)this.syncGeometry();\nthis.syncing=true;",
+        "a11y.js clear gestureFocus and avoid forced syncGeometry reflow on apply",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -860,17 +1263,19 @@ def main() -> None:
         "}",
         "focusTextAtPoint(clientX,clientY){\n"
         "if(!this.enabled)return;\n"
-        "const cr=this.app.canvas.getBoundingClientRect();\n"
+        "const cr=this.canvasRect||this.app.canvas.getBoundingClientRect();\n"
         "const px=clientX-cr.left,py=clientY-cr.top;\n"
-        "let modalRoot=null,dialogRoot=null,hasListbox=false;\n"
+        "let modalRoot=null,dialogRoot=null,hasListbox=false,hasExpandedPicker=false;\n"
         "for(const[id,node]of this.nodes){\n"
         "if(this.has(node,\"hidden\"))continue;\n"
         "const role=this.codec.roles[node.role];\n"
         "if(role===\"menu\")return;\n"
         "if(role===\"listbox\")hasListbox=true;\n"
+        "if(role===\"group\"&&this.has(node,\"has_popup\")&&this.has(node,\"expanded\"))hasExpandedPicker=true;\n"
         "if(this.has(node,\"modal\"))modalRoot=id;\n"
         "else if(role===\"dialog\"&&node.bounds.w>0&&node.bounds.h>0)dialogRoot=id;\n"
         "}\n"
+        "if(hasExpandedPicker&&dialogRoot===null)return;\n"
         "const activeScope=dialogRoot!==null?dialogRoot:modalRoot;\n"
         "const inModal=id=>{\n"
         "if(activeScope===null)return true;\n"
@@ -911,9 +1316,17 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
-        "rawKey(event,down){",
-        "rawKey(event,down){\nthis.app.flush_pending_mouse_move?.();",
-        "a11y.js rawKey mousemove flush",
+        "rawKey(event,down){\n"
+        "if(down)event.preventDefault();",
+        "rawKey(event,down){\n"
+        "if(this.app.is_browser_shortcut?.(event))return;\n"
+        "this.app.flush_pending_inputs?.();\n"
+        "const k=(event.key||\"\").toLowerCase(),cmd=Boolean(event.ctrlKey||event.metaKey);\n"
+        "if(down&&![\"Shift\",\"Control\",\"Alt\",\"Meta\",\"CapsLock\"].includes(event.key)&&("
+        "[\" \",\"ArrowUp\",\"ArrowDown\",\"ArrowLeft\",\"ArrowRight\",\"PageUp\",\"PageDown\",\"Home\",\"End\",\"Backspace\",\"Escape\"].includes(event.key)"
+        "||(cmd&&[\"k\",\"s\",\"z\",\"y\",\"p\",\"e\"].includes(k))"
+        "))event.preventDefault();",
+        "a11y.js rawKey selective preventDefault and input flush",
     )
     a11y_js_path.write_text(a11y_js, encoding="utf-8")
 

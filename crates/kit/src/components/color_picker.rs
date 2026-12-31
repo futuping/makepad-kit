@@ -5,13 +5,13 @@
 //! HEX / `rgb(...)` / `rgba(...)` draft. Continuous pointer drags (`cx.claim_finger_drag`) on the
 //! SV square, Hue bar, or Alpha bar emit `PreviewChanged` only and commit strictly once on
 //! release; `Escape`, finger cancel, partial HEX (`#256`, `#2563`), or out-of-range channels
-//! never pollute the committed color.
+//! never pollute the committed color. Coordinates floating popup via `AnchoredPopupController`.
 
 use crate::{
     components::{
         host::{
-            lift_sweep_lock_for_area, pass_id_for_area, place_anchored_overlay,
-            restore_sweep_lock_for_area, CapturedOpener, KitHost,
+            draw_centered_single_line, AnchoredPopupController, DrawKitPopupSurface, KitHost,
+            PopupDrawSpec, PopupLifecycleOutcome,
         },
         text_input::KitTextInputWidgetExt,
     },
@@ -33,6 +33,13 @@ enum ActiveColorDrag {
     AlphaBar,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ColorFooterHover {
+    ZeroAlpha,
+    Cancel,
+    Apply,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum KitColorPickerAction {
     #[default]
@@ -50,11 +57,6 @@ script_mod! {
 
     mod.kit.DrawKitColorSwatchBase = #(DrawKitColorSwatch::script_component(vm))
     set_type_default() do #(DrawKitColorSwatch::script_shader(vm)){
-        ..mod.draw.DrawQuad
-    }
-
-    mod.kit.DrawKitColorPopupCardBase = #(DrawKitColorPopupCard::script_component(vm))
-    set_type_default() do #(DrawKitColorPopupCard::script_shader(vm)){
         ..mod.draw.DrawQuad
     }
 
@@ -116,34 +118,10 @@ script_mod! {
         draw_popup +: {
             bg_color: uniform(p.popover)
             stroke_color: uniform(p.popover_stroke)
-            vertex: fn() {
-                self.vertex_pos = self.clip_and_transform_vertex(
-                    self.rect_pos - vec2(10.0, 8.0),
-                    self.rect_size + vec2(20.0, 20.0)
-                )
-            }
-            pixel: fn() {
-                let q = self.pos * (self.rect_size + vec2(20.0, 20.0)) - vec2(10.0, 8.0)
-                let dpi = max(self.draw_pass.dpi_factor, 0.001)
-                let r = 10.0
-                let half = self.rect_size * 0.5
-                let d = abs(q - half) - half + vec2(r)
-                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
-
-                let ds = abs(q - vec2(0.0, 3.0) - half) - half + vec2(r)
-                let sdist = length(max(ds, vec2(0.0))) + min(max(ds.x, ds.y), 0.0) - r
-                let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 8.0, 0.0, 1.0), 2.0) * 0.12
-
-                let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
-                let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
-                let card = Pal.premul(self.bg_color) * inside
-                    + Pal.premul(self.stroke_color) * (outside - inside)
-                let shadow = vec4(0.0, 0.0, 0.0, shadow_a) * (1.0 - outside)
-                return card + shadow
-            }
         }
 
         draw_sv +: {
+            open_t: 1.0
             stroke_color: uniform(p.popover_stroke)
             pixel: fn() {
                 let uv = clamp(self.pos, vec2(0.0), vec2(1.0))
@@ -153,20 +131,21 @@ script_mod! {
                 let q = self.pos * self.rect_size
                 let sdf = Sdf2d.viewport(q)
                 sdf.box(0.5, 0.5, self.rect_size.x - 1.0, self.rect_size.y - 1.0, 7.0)
-                sdf.fill(vec4(col, 1.0))
-                sdf.stroke(self.stroke_color, 1.0)
+                sdf.fill(vec4(col, self.open_t))
+                sdf.stroke(vec4(self.stroke_color.rgb, self.stroke_color.a * self.open_t), 1.0)
 
                 let cx_pt = clamp(self.sat_val, 0.0, 1.0) * self.rect_size.x
                 let cy_pt = (1.0 - clamp(self.val_val, 0.0, 1.0)) * self.rect_size.y
                 sdf.circle(cx_pt, cy_pt, 5.5)
-                sdf.stroke(vec4(0.0, 0.0, 0.0, 0.55), 2.5)
+                sdf.stroke(vec4(0.0, 0.0, 0.0, 0.55 * self.open_t), 2.5)
                 sdf.circle(cx_pt, cy_pt, 5.5)
-                sdf.stroke(vec4(1.0, 1.0, 1.0, 0.98), 1.5)
+                sdf.stroke(vec4(1.0, 1.0, 1.0, 0.98 * self.open_t), 1.5)
                 return sdf.result
             }
         }
 
         draw_hue +: {
+            open_t: 1.0
             pixel: fn() {
                 let t = clamp(self.pos.x, 0.0, 1.0) * 6.0
                 let r = clamp(abs(t - 3.0) - 1.0, 0.0, 1.0)
@@ -175,17 +154,18 @@ script_mod! {
                 let q = self.pos * self.rect_size
                 let sdf = Sdf2d.viewport(q)
                 sdf.box(0.5, 0.5, self.rect_size.x - 1.0, self.rect_size.y - 1.0, 6.5)
-                sdf.fill(vec4(r, g, b, 1.0))
+                sdf.fill(vec4(r, g, b, self.open_t))
 
                 let tx = clamp(self.hue_norm, 0.0, 1.0) * (self.rect_size.x - 10.0) + 5.0
                 sdf.circle(tx, self.rect_size.y * 0.5, 5.5)
-                sdf.fill(vec4(1.0, 1.0, 1.0, 1.0))
-                sdf.stroke(vec4(0.1, 0.1, 0.12, 0.75), 1.5)
+                sdf.fill(vec4(1.0, 1.0, 1.0, self.open_t))
+                sdf.stroke(vec4(0.1, 0.1, 0.12, 0.75 * self.open_t), 1.5)
                 return sdf.result
             }
         }
 
         draw_alpha +: {
+            open_t: 1.0
             stroke_color: uniform(p.popover_stroke)
             pixel: fn() {
                 let q = self.pos * self.rect_size
@@ -195,45 +175,56 @@ script_mod! {
                 let col = mix(checker, self.rgb_color.rgb, a)
                 let sdf = Sdf2d.viewport(q)
                 sdf.box(0.5, 0.5, self.rect_size.x - 1.0, self.rect_size.y - 1.0, 6.5)
-                sdf.fill(vec4(col, 1.0))
-                sdf.stroke(self.stroke_color, 1.0)
+                sdf.fill(vec4(col, self.open_t))
+                sdf.stroke(vec4(self.stroke_color.rgb, self.stroke_color.a * self.open_t), 1.0)
 
                 let tx = clamp(self.alpha_val, 0.0, 1.0) * (self.rect_size.x - 10.0) + 5.0
                 sdf.circle(tx, self.rect_size.y * 0.5, 5.5)
-                sdf.fill(vec4(1.0, 1.0, 1.0, 1.0))
-                sdf.stroke(vec4(0.1, 0.1, 0.12, 0.75), 1.5)
+                sdf.fill(vec4(1.0, 1.0, 1.0, self.open_t))
+                sdf.stroke(vec4(0.1, 0.1, 0.12, 0.75 * self.open_t), 1.5)
                 return sdf.result
             }
         }
 
         draw_pill_btn +: {
+            open_t: 1.0
             primary_bg: uniform(p.primary)
-            outline_bg: uniform(p.secondary)
-            stroke_color: uniform(p.popover_stroke)
+            primary_hover_bg: uniform(p.primary_hover)
+            outline_bg: uniform(p.outline)
+            outline_hover_bg: uniform(p.outline_hover)
+            stroke_color: uniform(p.outline_stroke)
             pixel: fn() {
                 let sdf = Sdf2d.viewport(self.pos * self.rect_size)
                 sdf.box(0.5, 0.5, self.rect_size.x - 1.0, self.rect_size.y - 1.0, 7.0)
                 if self.is_primary > 0.5 {
-                    sdf.fill(self.primary_bg)
+                    let bg = mix(self.primary_bg, self.primary_hover_bg, self.hovered)
+                    sdf.fill(vec4(bg.rgb, bg.a * self.open_t))
                 } else {
-                    sdf.fill(self.outline_bg)
-                    sdf.stroke(self.stroke_color, 1.0)
+                    let bg = mix(self.outline_bg, self.outline_hover_bg, self.hovered)
+                    sdf.fill(vec4(bg.rgb, bg.a * self.open_t))
+                    sdf.stroke(vec4(self.stroke_color.rgb, self.stroke_color.a * self.open_t), 1.0)
                 }
                 return sdf.result
             }
         }
 
         draw_popup_text +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.foreground
-            text_style: theme.font_regular {
-                font_size: 9.5
+            text_style: mod.kit.medium{
+                font_size: 9.25
+                line_spacing: 1.0
             }
         }
 
         draw_primary_btn_text +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.primary_ink
-            text_style: theme.font_bold {
-                font_size: 9.5
+            text_style: mod.kit.medium{
+                font_size: 9.25
+                line_spacing: 1.0
             }
         }
 
@@ -301,16 +292,11 @@ pub struct DrawKitColorSwatch {
 
 #[derive(Script, ScriptHook)]
 #[repr(C)]
-pub struct DrawKitColorPopupCard {
-    #[deref]
-    draw_super: DrawQuad,
-}
-
-#[derive(Script, ScriptHook)]
-#[repr(C)]
 pub struct DrawKitColorSvSquare {
     #[deref]
     draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     pure_hue: Vec4f,
     #[live]
@@ -324,6 +310,8 @@ pub struct DrawKitColorSvSquare {
 pub struct DrawKitColorHueBar {
     #[deref]
     draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     hue_norm: f32,
 }
@@ -333,6 +321,8 @@ pub struct DrawKitColorHueBar {
 pub struct DrawKitColorAlphaBar {
     #[deref]
     draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     rgb_color: Vec4f,
     #[live(1.0)]
@@ -344,8 +334,12 @@ pub struct DrawKitColorAlphaBar {
 pub struct DrawKitColorPillBtn {
     #[deref]
     draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     is_primary: f32,
+    #[live]
+    hovered: f32,
 }
 
 #[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
@@ -360,7 +354,7 @@ pub struct KitColorPicker {
     #[live]
     draw_swatch: DrawKitColorSwatch,
     #[live]
-    draw_popup: DrawKitColorPopupCard,
+    draw_popup: DrawKitPopupSurface,
     #[live]
     draw_sv: DrawKitColorSvSquare,
     #[live]
@@ -388,7 +382,7 @@ pub struct KitColorPicker {
     #[rust]
     state: ColorPickerState,
     #[rust]
-    draw_list: Option<DrawList2d>,
+    popup: AnchoredPopupController,
     #[rust]
     seeded: bool,
     #[rust]
@@ -396,15 +390,9 @@ pub struct KitColorPicker {
     #[rust]
     runtime_required: bool,
     #[rust]
-    locked: bool,
-    #[rust]
-    overlay_dirty: bool,
-    #[rust]
     active_drag: Option<ActiveColorDrag>,
     #[rust]
-    swatch_rect: Rect,
-    #[rust]
-    popup_rect: Rect,
+    hovered_btn: Option<ColorFooterHover>,
     #[rust]
     sv_rect: Rect,
     #[rust]
@@ -417,15 +405,11 @@ pub struct KitColorPicker {
     cancel_btn_rect: Rect,
     #[rust]
     apply_btn_rect: Rect,
-    #[rust]
-    opener: CapturedOpener,
-    #[rust]
-    last_pass_id: Option<DrawPassId>,
 }
 
 impl ScriptHook for KitColorPicker {
     fn on_after_new(&mut self, vm: &mut ScriptVm) {
-        self.draw_list = Some(DrawList2d::script_new(vm));
+        self.popup.init_new(vm);
     }
 
     fn on_after_apply(
@@ -457,12 +441,7 @@ impl ScriptHook for KitColorPicker {
             self.runtime_required = self.required;
         }
         self.sync_chrome(cx);
-    }
-}
-
-impl Drop for KitColorPicker {
-    fn drop(&mut self) {
-        self.locked = false;
+        self.popup.redraw(cx);
     }
 }
 
@@ -484,16 +463,18 @@ impl WidgetNode for KitColorPicker {
     }
 
     fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
-        if !visible && self.state.is_popup_open() {
-            self.close_popup(cx, false);
+        if !visible {
+            if self.state.is_popup_open() {
+                self.close_popup_inner(cx, false, false);
+            }
+            self.popup
+                .clear_swallow_and_lock(cx, self.draw_backdrop.area());
         }
         self.view.set_visible(cx, visible);
     }
 
     fn redraw(&mut self, cx: &mut Cx) {
-        if let Some(dl) = &self.draw_list {
-            dl.redraw(cx);
-        }
+        self.popup.redraw(cx);
         self.view.redraw(cx);
     }
 
@@ -531,6 +512,16 @@ impl KitColorPicker {
         self.state.is_popup_open()
     }
 
+    pub fn popup_rect(&self) -> Option<Rect> {
+        let r = self.popup.popup_rect();
+        (self.state.is_popup_open() && r.size.x > 0.0 && r.size.y > 0.0).then_some(r)
+    }
+
+    pub fn anchor_rect(&self) -> Option<Rect> {
+        let r = self.popup.anchor_rect();
+        (self.state.is_popup_open() && r.size.x > 0.0 && r.size.y > 0.0).then_some(r)
+    }
+
     pub fn input(&self, cx: &mut Cx) -> crate::components::text_input::KitTextInputRef {
         self.view.kit_text_input(cx, ids!(control_row.input))
     }
@@ -539,7 +530,7 @@ impl KitColorPicker {
         self.enabled = enabled;
         self.runtime_enabled = enabled;
         if !enabled && self.state.is_popup_open() {
-            self.close_popup(cx, false);
+            self.close_popup_inner(cx, false, false);
         }
         self.sync_chrome(cx);
         self.redraw(cx);
@@ -559,33 +550,46 @@ impl KitColorPicker {
         self.redraw(cx);
     }
 
+    fn anchor_area(&self, cx: &mut Cx) -> Area {
+        let a = self.view.widget(cx, ids!(control_row)).area();
+        if a.is_empty() {
+            self.view.area()
+        } else {
+            a
+        }
+    }
+
     pub fn open_popup(&mut self, cx: &mut Cx) {
         if !self.enabled || self.state.is_popup_open() {
             return;
         }
-        self.opener = CapturedOpener::capture(cx);
+        let anchor_area = self.anchor_area(cx);
+        let fallback_area = self.view.area();
         self.active_drag = None;
+        self.hovered_btn = None;
         self.state.open_popup();
-        self.overlay_dirty = true;
-        self.redraw(cx);
-        cx.redraw_all();
+        self.popup.open(cx, anchor_area, fallback_area);
+        self.view.redraw(cx);
     }
 
     pub fn close_popup(&mut self, cx: &mut Cx, restore_focus: bool) {
+        self.close_popup_inner(cx, restore_focus, false);
+    }
+
+    fn close_popup_inner(&mut self, cx: &mut Cx, restore_focus: bool, swallow_until_up: bool) {
         if !self.state.is_popup_open() {
             return;
         }
         self.active_drag = None;
+        self.hovered_btn = None;
         self.state.close_popup();
-        if std::mem::take(&mut self.locked) {
-            cx.sweep_unlock(self.draw_backdrop.area());
-        }
-        if restore_focus {
-            let mut opener = std::mem::take(&mut self.opener);
-            opener.restore(cx);
-        }
-        self.redraw(cx);
-        cx.redraw_all();
+        self.popup.close(
+            cx,
+            self.draw_backdrop.area(),
+            restore_focus,
+            swallow_until_up,
+        );
+        self.view.redraw(cx);
     }
 
     pub fn cancel_preview(&mut self, cx: &mut Cx) {
@@ -644,14 +648,6 @@ impl KitColorPicker {
             )
         };
         self.view.label(cx, ids!(caption_lbl)).set_text(cx, &status);
-    }
-
-    fn take_lock(&mut self, cx: &mut Cx) {
-        let area = self.draw_backdrop.area();
-        if self.state.is_popup_open() && !self.locked && area.is_valid(cx) {
-            cx.sweep_lock(area);
-            self.locked = true;
-        }
     }
 
     fn apply_pointer_drag(&mut self, cx: &mut Cx, kind: ActiveColorDrag, pt: Vec2d) {
@@ -714,6 +710,7 @@ impl Widget for KitColorPicker {
         makepad_platform::a11y::set_string(&mut node.name, name);
         let val = self.state.committed().format_auto_hex();
         makepad_platform::a11y::set_string(&mut node.value, &val);
+        node.states.insert(a11y_tree::States::HAS_POPUP);
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states
             .set(a11y_tree::States::EXPANDED, self.state.is_popup_open());
@@ -724,6 +721,31 @@ impl Widget for KitColorPicker {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        let anchor_area = self.anchor_area(cx);
+        let backdrop_area = self.draw_backdrop.area();
+        match self.popup.poll_lifecycle(
+            cx,
+            event,
+            self.state.is_popup_open(),
+            self.visible(),
+            anchor_area,
+            backdrop_area,
+        ) {
+            PopupLifecycleOutcome::AnchorLost => {
+                if self.active_drag.take().is_some() {
+                    let _ = self.state.cancel_preview();
+                    self.sync_input_from_state(cx);
+                    self.sync_chrome(cx);
+                }
+                self.close_popup_inner(cx, false, false);
+                return;
+            }
+            PopupLifecycleOutcome::SwallowingRelease | PopupLifecycleOutcome::PassOuterScroll => {
+                return;
+            }
+            PopupLifecycleOutcome::Continue => {}
+        }
+
         if !self.enabled {
             return;
         }
@@ -739,30 +761,29 @@ impl Widget for KitColorPicker {
         let composing = inp.is_composing();
 
         if self.state.is_popup_open() {
+            if let Event::Scroll(se) = event {
+                if self.popup.popup_rect().contains(se.abs) {
+                    se.handled_x.set(true);
+                    se.handled_y.set(true);
+                    return;
+                }
+            }
+
             if let Event::KeyDown(ke) = event {
                 if !composing {
                     match ke.key_code {
                         KeyCode::Escape if !ke.is_repeat => {
-                            let _ = crate::components::host::KitHost::claim_dialog_escape(
-                                cx,
-                                self.last_pass_id,
-                            );
+                            let _ = KitHost::claim_dialog_escape(cx, self.popup.last_pass_id());
                             let _ = claim_escape(cx);
                             self.active_drag = None;
                             let restored = self.state.cancel_preview();
-                            self.state.close_popup();
                             self.sync_input_from_state(cx);
                             self.sync_chrome(cx);
-                            if std::mem::take(&mut self.locked) {
-                                cx.sweep_unlock(self.draw_backdrop.area());
-                            }
-                            let mut opener = std::mem::take(&mut self.opener);
-                            opener.restore(cx);
+                            self.close_popup_inner(cx, true, false);
                             cx.widget_action(
                                 self.widget_uid(),
                                 KitColorPickerAction::Cancelled(restored),
                             );
-                            cx.redraw_all();
                             return;
                         }
                         KeyCode::ArrowLeft | KeyCode::ArrowRight => {
@@ -798,12 +819,14 @@ impl Widget for KitColorPicker {
                         }
                         KeyCode::ReturnKey | KeyCode::NumpadEnter if !ke.is_repeat => {
                             if let Some(committed) = self.state.commit_preview() {
+                                self.sync_input_from_state(cx);
+                                self.sync_chrome(cx);
                                 cx.widget_action(
                                     self.widget_uid(),
                                     KitColorPickerAction::Committed(committed),
                                 );
                             }
-                            self.close_popup(cx, true);
+                            self.close_popup_inner(cx, true, false);
                             return;
                         }
                         _ => {}
@@ -811,9 +834,39 @@ impl Widget for KitColorPicker {
                 }
             }
 
-            match event.hits(cx, self.draw_backdrop.area()) {
+            match self.popup.hits(cx, event, backdrop_area) {
+                Hit::FingerHoverIn(fe) | Hit::FingerHoverOver(fe) => {
+                    let next_btn = if self.zero_alpha_btn_rect.contains(fe.abs) {
+                        Some(ColorFooterHover::ZeroAlpha)
+                    } else if self.cancel_btn_rect.contains(fe.abs) {
+                        Some(ColorFooterHover::Cancel)
+                    } else if self.apply_btn_rect.contains(fe.abs) {
+                        Some(ColorFooterHover::Apply)
+                    } else {
+                        None
+                    };
+                    if self.sv_rect.contains(fe.abs) {
+                        cx.set_cursor(MouseCursor::Crosshair);
+                    } else if self.hue_rect.contains(fe.abs)
+                        || self.alpha_rect.contains(fe.abs)
+                        || next_btn.is_some()
+                    {
+                        cx.set_cursor(MouseCursor::Hand);
+                    } else {
+                        cx.set_cursor(MouseCursor::Default);
+                    }
+                    if self.hovered_btn != next_btn {
+                        self.hovered_btn = next_btn;
+                        self.popup.redraw(cx);
+                    }
+                }
+                Hit::FingerHoverOut(_) => {
+                    if self.hovered_btn.take().is_some() {
+                        self.popup.redraw(cx);
+                    }
+                }
                 Hit::FingerDown(fe) if fe.is_primary_hit() => {
-                    if !self.popup_rect.contains(fe.abs) {
+                    if !self.popup.popup_rect().contains(fe.abs) {
                         let restored = self.state.cancel_preview();
                         self.sync_input_from_state(cx);
                         self.sync_chrome(cx);
@@ -821,7 +874,7 @@ impl Widget for KitColorPicker {
                             self.widget_uid(),
                             KitColorPickerAction::Cancelled(restored),
                         );
-                        self.close_popup(cx, true);
+                        self.close_popup_inner(cx, false, true);
                         return;
                     }
                     if self.sv_rect.contains(fe.abs) {
@@ -869,7 +922,7 @@ impl Widget for KitColorPicker {
                             self.widget_uid(),
                             KitColorPickerAction::Cancelled(restored),
                         );
-                        self.close_popup(cx, true);
+                        self.close_popup_inner(cx, false, true);
                         return;
                     }
                     if self.apply_btn_rect.contains(fe.abs) {
@@ -881,7 +934,7 @@ impl Widget for KitColorPicker {
                                 KitColorPickerAction::Committed(committed),
                             );
                         }
-                        self.close_popup(cx, true);
+                        self.close_popup_inner(cx, false, true);
                         return;
                     }
                 }
@@ -909,11 +962,24 @@ impl Widget for KitColorPicker {
                 }
                 _ => {}
             }
+
+            if matches!(
+                event,
+                Event::MouseDown(_)
+                    | Event::MouseMove(_)
+                    | Event::MouseUp(_)
+                    | Event::Scroll(_)
+                    | Event::TouchUpdate(_)
+            ) {
+                return;
+            }
         } else {
-            if let Hit::FingerDown(fe) = event.hits(cx, self.draw_swatch.area()) {
-                if fe.is_primary_hit() {
-                    self.open_popup(cx);
-                    return;
+            if cx.sweep_lock_area().is_none() {
+                if let Hit::FingerUp(fe) = event.hits(cx, self.draw_swatch.area()) {
+                    if fe.is_primary_hit() && !fe.cancelled && fe.is_over {
+                        self.open_popup(cx);
+                        return;
+                    }
                 }
             }
             if let Event::KeyDown(ke) = event {
@@ -930,12 +996,6 @@ impl Widget for KitColorPicker {
                 }
             }
         }
-
-        let lifted = if self.state.is_popup_open() {
-            lift_sweep_lock_for_area(cx, self.draw_backdrop.area(), &mut self.locked)
-        } else {
-            None
-        };
 
         let inner_actions = cx.capture_actions(|cx| {
             self.view.handle_event(cx, event, scope);
@@ -956,19 +1016,13 @@ impl Widget for KitColorPicker {
             .is_some();
 
         cx.extend_actions(inner_actions);
-        restore_sweep_lock_for_area(
-            cx,
-            self.draw_backdrop.area(),
-            self.state.is_popup_open(),
-            lifted,
-        );
 
         if let Some(txt) = draft_changed {
             self.state.set_draft_text(txt);
         }
         if open_clicked {
             if self.state.is_popup_open() {
-                self.close_popup(cx, true);
+                self.close_popup_inner(cx, true, false);
             } else {
                 self.open_popup(cx);
             }
@@ -980,12 +1034,10 @@ impl Widget for KitColorPicker {
     }
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let pass_id = cx.inside_pass().then(|| cx.current_pass_id());
-        self.last_pass_id = pass_id.or_else(|| pass_id_for_area(cx.cx, self.view.area()));
-
+        self.popup.update_pass_id(cx, self.view.area());
         let _ = self.view.draw_walk(cx, scope, walk);
 
-        // Draw live inline 32x32 checkerboard + alpha color swatch inside `swatch_slot`:
+        // Draw live inline 32×32 checkerboard + alpha color swatch inside `swatch_slot`:
         let slot_area = self
             .view
             .widget(cx.cx, ids!(control_row.swatch_slot))
@@ -1000,73 +1052,27 @@ impl Widget for KitColorPicker {
                 1.0,
             );
             self.draw_swatch.alpha_val = p.alpha_f32();
-            self.swatch_rect = slot_rect;
-            self.draw_swatch.draw_abs(cx, self.swatch_rect);
+            self.draw_swatch.draw_abs(cx, slot_rect);
         }
 
-        let Some(mut draw_list) = self.draw_list.take() else {
-            return DrawStep::done();
-        };
-
-        let pass_size = {
-            let s = cx.current_pass_size();
-            if s.x > 0.0 && s.y > 0.0 {
-                s
-            } else {
-                dvec2(800.0, 600.0)
-            }
-        };
-
-        if !self.state.is_popup_open() {
-            if self.overlay_dirty {
-                self.overlay_dirty = false;
-                if cx.has_overlay() {
-                    draw_list.begin_popup_overlay(cx);
-                } else {
-                    draw_list.begin_always(cx);
-                }
-                cx.begin_root_turtle(pass_size, Layout::default());
-                cx.end_pass_sized_turtle();
-                draw_list.end(cx);
-            }
-            self.draw_list = Some(draw_list);
-            return DrawStep::done();
-        }
-
-        self.overlay_dirty = true;
         let popup_w = PK.color_popup_width_px;
         let popup_h = 236.0;
-        let anchor_area = self.view.widget(cx.cx, ids!(control_row)).area();
-        let anchor_rect = KitHost::resolved_area_rect(cx.cx, anchor_area)
-            .unwrap_or_else(|| anchor_area.rect(cx.cx));
-        let placed = place_anchored_overlay(
-            anchor_rect,
-            dvec2(popup_w, popup_h),
-            pass_size,
-            8.0,
-            4.0,
-            Placement::new(Side::Bottom, PlaceAlign::Start),
-            false,
-        );
-        self.popup_rect = placed.rect;
-
-        if cx.has_overlay() {
-            draw_list.begin_popup_overlay(cx);
-        } else {
-            draw_list.begin_always(cx);
-        }
-        cx.begin_root_turtle(pass_size, Layout::default());
-
-        self.draw_backdrop.draw_abs(
+        let anchor_area = self.anchor_area(cx.cx);
+        let Some((draw_list, visual_rect, open_t)) = self.popup.begin_draw_popup(
             cx,
-            Rect {
-                pos: dvec2(0.0, 0.0),
-                size: pass_size,
+            self.state.is_popup_open(),
+            PopupDrawSpec {
+                anchor_area,
+                popup_size: dvec2(popup_w, popup_h),
+                placement: Placement::new(Side::Bottom, PlaceAlign::Start),
             },
-        );
-        self.draw_popup.draw_abs(cx, self.popup_rect);
+            &mut self.draw_backdrop,
+            &mut self.draw_popup,
+        ) else {
+            return DrawStep::done();
+        };
 
-        let p0 = self.popup_rect.pos;
+        let p0 = visual_rect.pos;
         let pad = 12.0;
         let inner_w = popup_w - pad * 2.0;
 
@@ -1078,6 +1084,7 @@ impl Widget for KitColorPicker {
             pos: dvec2(p0.x + pad, p0.y + pad),
             size: dvec2(inner_w, 118.0),
         };
+        self.draw_sv.open_t = open_t;
         self.draw_sv.pure_hue = vec4(
             (pure.r as f32) / 255.0,
             (pure.g as f32) / 255.0,
@@ -1092,6 +1099,7 @@ impl Widget for KitColorPicker {
             pos: dvec2(p0.x + pad, p0.y + pad + 128.0),
             size: dvec2(inner_w, 14.0),
         };
+        self.draw_hue.open_t = open_t;
         self.draw_hue.hue_norm = (hue_deg / 360.0).clamp(0.0, 1.0) as f32;
         self.draw_hue.draw_abs(cx, self.hue_rect);
 
@@ -1099,6 +1107,7 @@ impl Widget for KitColorPicker {
             pos: dvec2(p0.x + pad, p0.y + pad + 150.0),
             size: dvec2(inner_w, 14.0),
         };
+        self.draw_alpha.open_t = open_t;
         self.draw_alpha.rgb_color = vec4(
             (prev.r as f32) / 255.0,
             (prev.g as f32) / 255.0,
@@ -1108,11 +1117,11 @@ impl Widget for KitColorPicker {
         self.draw_alpha.alpha_val = prev.alpha_f32();
         self.draw_alpha.draw_abs(cx, self.alpha_rect);
 
-        // Footer buttons inside popup (`α=0%/100%`, `Cancel`, `Apply`):
+        // Footer buttons inside popup (`α -> 0%/100%`, `Cancel`, `Apply`):
         let btn_y = p0.y + pad + 178.0;
         self.zero_alpha_btn_rect = Rect {
             pos: dvec2(p0.x + pad, btn_y),
-            size: dvec2(76.0, 28.0),
+            size: dvec2(78.0, 28.0),
         };
         self.cancel_btn_rect = Rect {
             pos: dvec2(p0.x + popup_w - pad - 134.0, btn_y),
@@ -1123,10 +1132,28 @@ impl Widget for KitColorPicker {
             size: dvec2(64.0, 28.0),
         };
 
+        self.draw_pill_btn.open_t = open_t;
         self.draw_pill_btn.is_primary = 0.0;
+        self.draw_pill_btn.hovered = if self.hovered_btn == Some(ColorFooterHover::ZeroAlpha) {
+            1.0
+        } else {
+            0.0
+        };
         self.draw_pill_btn.draw_abs(cx, self.zero_alpha_btn_rect);
+
+        self.draw_pill_btn.hovered = if self.hovered_btn == Some(ColorFooterHover::Cancel) {
+            1.0
+        } else {
+            0.0
+        };
         self.draw_pill_btn.draw_abs(cx, self.cancel_btn_rect);
+
         self.draw_pill_btn.is_primary = 1.0;
+        self.draw_pill_btn.hovered = if self.hovered_btn == Some(ColorFooterHover::Apply) {
+            1.0
+        } else {
+            0.0
+        };
         self.draw_pill_btn.draw_abs(cx, self.apply_btn_rect);
 
         let a_toggle_lbl = if prev.alpha_permille == 0 {
@@ -1134,27 +1161,45 @@ impl Widget for KitColorPicker {
         } else {
             "α -> 0%"
         };
-        self.draw_popup_text.draw_abs(
+        let base_pop_col = self.draw_popup_text.color;
+        let base_pri_col = self.draw_primary_btn_text.color;
+        self.draw_popup_text.color = Vec4f {
+            w: base_pop_col.w * open_t,
+            ..base_pop_col
+        };
+        self.draw_primary_btn_text.color = Vec4f {
+            w: base_pri_col.w * open_t,
+            ..base_pri_col
+        };
+        draw_centered_single_line(
             cx,
-            dvec2(self.zero_alpha_btn_rect.pos.x + 11.0, btn_y + 7.5),
+            &mut self.draw_popup_text,
+            self.zero_alpha_btn_rect,
             a_toggle_lbl,
+            0.5,
+            4.0,
         );
-        self.draw_popup_text.draw_abs(
+        draw_centered_single_line(
             cx,
-            dvec2(self.cancel_btn_rect.pos.x + 13.0, btn_y + 7.5),
+            &mut self.draw_popup_text,
+            self.cancel_btn_rect,
             "Cancel",
+            0.5,
+            4.0,
         );
-        self.draw_primary_btn_text.draw_abs(
+        draw_centered_single_line(
             cx,
-            dvec2(self.apply_btn_rect.pos.x + 15.0, btn_y + 7.5),
+            &mut self.draw_primary_btn_text,
+            self.apply_btn_rect,
             "Apply",
+            0.5,
+            4.0,
         );
+        self.draw_popup_text.color = base_pop_col;
+        self.draw_primary_btn_text.color = base_pri_col;
 
-        cx.end_pass_sized_turtle();
-        draw_list.end(cx);
-        self.draw_list = Some(draw_list);
-        self.take_lock(cx.cx);
-
+        let backdrop_area = self.draw_backdrop.area();
+        self.popup.end_draw_popup(cx, draw_list, backdrop_area);
         DrawStep::done()
     }
 }
@@ -1170,6 +1215,14 @@ impl KitColorPickerRef {
 
     pub fn is_popup_open(&self) -> bool {
         self.borrow().is_some_and(|w| w.is_popup_open())
+    }
+
+    pub fn popup_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|w| w.popup_rect())
+    }
+
+    pub fn anchor_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|w| w.anchor_rect())
     }
 
     pub fn set_enabled(&self, cx: &mut Cx, enabled: bool) {

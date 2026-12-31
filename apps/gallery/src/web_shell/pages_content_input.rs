@@ -246,6 +246,7 @@ pub fn script_mod(vm: &mut ScriptVm) {
 
 fn self_script_noop() {}
 
+#[cfg(any(feature = "feedback", feature = "dropzone"))]
 #[derive(Default)]
 pub struct ContentInputPagesState {
     #[cfg(feature = "feedback")]
@@ -258,6 +259,7 @@ pub struct ContentInputPagesState {
     fdp_parity_verified: bool,
 }
 
+#[cfg(any(feature = "feedback", feature = "dropzone"))]
 impl ContentInputPagesState {
     pub fn init(&mut self, cx: &mut Cx, ui: &WidgetRef) {
         #[cfg(feature = "feedback")]

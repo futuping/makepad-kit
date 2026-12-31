@@ -4,13 +4,14 @@
 //! clamping `Jan 31 -> Feb 28/29`, zero timezone day shifts), separates editable text draft from
 //! committed date(s), supports host `WeekStart`, `DateDisplayFormat`, `min_date`/`max_date`,
 //! `disabled_dates`, `DateRangeCrossPolicy`, full keyboard 6×7 calendar grid navigation, layered
-//! `Escape` rollback, and `CapturedOpener` focus restoration.
+//! `Escape` rollback, post-layout `AnchoredPopupController` tracking, and `CapturedOpener` focus
+//! restoration.
 
 use crate::{
     components::{
         host::{
-            lift_sweep_lock_for_area, pass_id_for_area, place_anchored_overlay,
-            restore_sweep_lock_for_area, CapturedOpener, KitHost,
+            draw_centered_single_line, AnchoredPopupController, DrawKitPopupSurface, KitHost,
+            PopupDrawSpec, PopupLifecycleOutcome,
         },
         text_input::KitTextInputWidgetExt,
     },
@@ -40,11 +41,6 @@ script_mod! {
     use mod.prelude.widgets_internal.*
     use mod.widgets.*
     let p = mod.kit.palette
-
-    mod.kit.DrawKitDatePopupCardBase = #(DrawKitDatePopupCard::script_component(vm))
-    set_type_default() do #(DrawKitDatePopupCard::script_shader(vm)){
-        ..mod.draw.DrawQuad
-    }
 
     mod.kit.DrawKitDateCellBase = #(DrawKitDateCell::script_component(vm))
     set_type_default() do #(DrawKitDateCell::script_shader(vm)){
@@ -80,81 +76,86 @@ script_mod! {
         draw_popup +: {
             bg_color: uniform(p.popover)
             stroke_color: uniform(p.popover_stroke)
-            vertex: fn() {
-                self.vertex_pos = self.clip_and_transform_vertex(
-                    self.rect_pos - vec2(10.0, 8.0),
-                    self.rect_size + vec2(20.0, 20.0)
-                )
-            }
-            pixel: fn() {
-                let q = self.pos * (self.rect_size + vec2(20.0, 20.0)) - vec2(10.0, 8.0)
-                let dpi = max(self.draw_pass.dpi_factor, 0.001)
-                let r = 10.0
-                let half = self.rect_size * 0.5
-                let d = abs(q - half) - half + vec2(r)
-                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
-
-                let ds = abs(q - vec2(0.0, 3.0) - half) - half + vec2(r)
-                let sdist = length(max(ds, vec2(0.0))) + min(max(ds.x, ds.y), 0.0) - r
-                let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 8.0, 0.0, 1.0), 2.0) * 0.12
-
-                let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
-                let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
-                let card = Pal.premul(self.bg_color) * inside
-                    + Pal.premul(self.stroke_color) * (outside - inside)
-                let shadow = vec4(0.0, 0.0, 0.0, shadow_a) * (1.0 - outside)
-                return card + shadow
-            }
         }
 
         draw_cell +: {
+            open_t: 1.0
             primary_bg: uniform(p.primary)
             range_bg: uniform(p.secondary)
-            hover_bg: uniform(p.ghost_hover)
+            hover_bg: uniform(p.popover_hover)
+            outline_stroke: uniform(p.popover_stroke)
+            chevron_color: uniform(p.foreground)
             ring_color: uniform(p.ring)
             pixel: fn() {
                 let sdf = Sdf2d.viewport(self.pos * self.rect_size)
                 sdf.box(1.0, 1.0, self.rect_size.x - 2.0, self.rect_size.y - 2.0, 7.0)
                 if self.selected > 0.5 {
-                    sdf.fill(self.primary_bg)
+                    sdf.fill(vec4(self.primary_bg.rgb, self.primary_bg.a * self.open_t))
                 } else if self.in_range > 0.5 {
-                    sdf.fill(self.range_bg)
+                    sdf.fill(vec4(self.range_bg.rgb, self.range_bg.a * self.open_t))
                 } else if self.hovered > 0.5 && self.disabled < 0.5 {
-                    sdf.fill(self.hover_bg)
+                    sdf.fill(vec4(self.hover_bg.rgb, self.hover_bg.a * self.open_t))
+                }
+                if abs(self.nav_dir) > 0.5 {
+                    sdf.stroke(vec4(self.outline_stroke.rgb, self.outline_stroke.a * self.open_t), 1.0)
+                    let cx = self.rect_size.x * 0.5
+                    let cy = self.rect_size.y * 0.5
+                    if self.nav_dir < 0.0 {
+                        sdf.move_to(cx + 1.8, cy - 4.0)
+                        sdf.line_to(cx - 2.2, cy)
+                        sdf.line_to(cx + 1.8, cy + 4.0)
+                    } else {
+                        sdf.move_to(cx - 1.8, cy - 4.0)
+                        sdf.line_to(cx + 2.2, cy)
+                        sdf.line_to(cx - 1.8, cy + 4.0)
+                    }
+                    sdf.stroke(vec4(self.chevron_color.rgb, self.chevron_color.a * self.open_t), 1.5)
                 }
                 if self.focused > 0.5 {
                     sdf.box(1.5, 1.5, self.rect_size.x - 3.0, self.rect_size.y - 3.0, 6.5)
-                    sdf.stroke(self.ring_color, 1.5)
+                    sdf.stroke(vec4(self.ring_color.rgb, self.ring_color.a * self.open_t), 1.5)
                 }
                 return sdf.result
             }
         }
 
         draw_title +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.foreground
-            text_style: theme.font_bold {
-                font_size: 10.2
+            text_style: mod.kit.semibold{
+                font_size: 10.0
+                line_spacing: 1.0
             }
         }
 
         draw_weekday +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.muted
-            text_style: theme.font_regular {
+            text_style: mod.kit.medium{
                 font_size: 9.0
+                line_spacing: 1.0
             }
         }
 
         draw_day +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.foreground
-            text_style: theme.font_regular {
-                font_size: 9.8
+            text_style: mod.kit.regular{
+                font_size: 9.75
+                line_spacing: 1.0
             }
         }
 
         draw_selected_day +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.primary_ink
-            text_style: theme.font_bold {
-                font_size: 9.8
+            text_style: mod.kit.medium{
+                font_size: 9.75
+                line_spacing: 1.0
             }
         }
 
@@ -221,16 +222,11 @@ script_mod! {
 
 #[derive(Script, ScriptHook)]
 #[repr(C)]
-pub struct DrawKitDatePopupCard {
-    #[deref]
-    draw_super: DrawQuad,
-}
-
-#[derive(Script, ScriptHook)]
-#[repr(C)]
 pub struct DrawKitDateCell {
     #[deref]
     draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     selected: f32,
     #[live]
@@ -241,6 +237,8 @@ pub struct DrawKitDateCell {
     hovered: f32,
     #[live]
     disabled: f32,
+    #[live]
+    nav_dir: f32,
 }
 
 #[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
@@ -253,7 +251,7 @@ pub struct KitDatePicker {
     #[live]
     draw_backdrop: DrawQuad,
     #[live]
-    draw_popup: DrawKitDatePopupCard,
+    draw_popup: DrawKitPopupSurface,
     #[live]
     draw_cell: DrawKitDateCell,
     #[live]
@@ -291,7 +289,7 @@ pub struct KitDatePicker {
     #[rust]
     state: DatePickerState,
     #[rust]
-    draw_list: Option<DrawList2d>,
+    popup: AnchoredPopupController,
     #[rust]
     seeded: bool,
     #[rust]
@@ -305,30 +303,22 @@ pub struct KitDatePicker {
     #[rust]
     runtime_monday_first: bool,
     #[rust]
-    locked: bool,
-    #[rust]
-    overlay_dirty: bool,
-    #[rust]
     pending_range_start: Option<CalendarDate>,
     #[rust]
     hovered_date: Option<CalendarDate>,
     #[rust]
-    popup_rect: Rect,
+    hovered_nav: Option<i8>,
     #[rust]
     prev_btn_rect: Rect,
     #[rust]
     next_btn_rect: Rect,
     #[rust]
     cell_rects: Vec<(CalendarGridCell, Rect)>,
-    #[rust]
-    opener: CapturedOpener,
-    #[rust]
-    last_pass_id: Option<DrawPassId>,
 }
 
 impl ScriptHook for KitDatePicker {
     fn on_after_new(&mut self, vm: &mut ScriptVm) {
-        self.draw_list = Some(DrawList2d::script_new(vm));
+        self.popup.init_new(vm);
     }
 
     fn on_after_apply(
@@ -398,12 +388,7 @@ impl ScriptHook for KitDatePicker {
             });
         }
         self.sync_chrome(cx);
-    }
-}
-
-impl Drop for KitDatePicker {
-    fn drop(&mut self) {
-        self.locked = false;
+        self.popup.redraw(cx);
     }
 }
 
@@ -425,16 +410,18 @@ impl WidgetNode for KitDatePicker {
     }
 
     fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
-        if !visible && self.state.is_popup_open() {
-            self.close_popup(cx, false);
+        if !visible {
+            if self.state.is_popup_open() {
+                self.close_popup_inner(cx, false, false);
+            }
+            self.popup
+                .clear_swallow_and_lock(cx, self.draw_backdrop.area());
         }
         self.view.set_visible(cx, visible);
     }
 
     fn redraw(&mut self, cx: &mut Cx) {
-        if let Some(dl) = &self.draw_list {
-            dl.redraw(cx);
-        }
+        self.popup.redraw(cx);
         self.view.redraw(cx);
     }
 
@@ -472,6 +459,16 @@ impl KitDatePicker {
         self.state.is_popup_open()
     }
 
+    pub fn popup_rect(&self) -> Option<Rect> {
+        let r = self.popup.popup_rect();
+        (self.state.is_popup_open() && r.size.x > 0.0 && r.size.y > 0.0).then_some(r)
+    }
+
+    pub fn anchor_rect(&self) -> Option<Rect> {
+        let r = self.popup.anchor_rect();
+        (self.state.is_popup_open() && r.size.x > 0.0 && r.size.y > 0.0).then_some(r)
+    }
+
     pub fn input(&self, cx: &mut Cx) -> crate::components::text_input::KitTextInputRef {
         self.view.kit_text_input(cx, ids!(control_row.input))
     }
@@ -480,7 +477,7 @@ impl KitDatePicker {
         self.enabled = enabled;
         self.runtime_enabled = enabled;
         if !enabled && self.state.is_popup_open() {
-            self.close_popup(cx, false);
+            self.close_popup_inner(cx, false, false);
         }
         self.sync_chrome(cx);
         self.redraw(cx);
@@ -543,34 +540,48 @@ impl KitDatePicker {
         self.redraw(cx);
     }
 
+    fn anchor_area(&self, cx: &mut Cx) -> Area {
+        let a = self.view.widget(cx, ids!(control_row)).area();
+        if a.is_empty() {
+            self.view.area()
+        } else {
+            a
+        }
+    }
+
     pub fn open_popup(&mut self, cx: &mut Cx) {
         if !self.enabled || self.state.is_popup_open() {
             return;
         }
-        self.opener = CapturedOpener::capture(cx);
+        let anchor_area = self.anchor_area(cx);
+        let fallback_area = self.view.area();
         self.pending_range_start = None;
+        self.hovered_date = None;
+        self.hovered_nav = None;
         self.state.open_popup();
-        self.overlay_dirty = true;
-        self.redraw(cx);
-        cx.redraw_all();
+        self.popup.open(cx, anchor_area, fallback_area);
+        self.view.redraw(cx);
     }
 
     pub fn close_popup(&mut self, cx: &mut Cx, restore_focus: bool) {
+        self.close_popup_inner(cx, restore_focus, false);
+    }
+
+    fn close_popup_inner(&mut self, cx: &mut Cx, restore_focus: bool, swallow_until_up: bool) {
         if !self.state.is_popup_open() {
             return;
         }
         self.state.close_popup();
         self.pending_range_start = None;
         self.hovered_date = None;
-        if std::mem::take(&mut self.locked) {
-            cx.sweep_unlock(self.draw_backdrop.area());
-        }
-        if restore_focus {
-            let mut opener = std::mem::take(&mut self.opener);
-            opener.restore(cx);
-        }
-        self.redraw(cx);
-        cx.redraw_all();
+        self.hovered_nav = None;
+        self.popup.close(
+            cx,
+            self.draw_backdrop.area(),
+            restore_focus,
+            swallow_until_up,
+        );
+        self.view.redraw(cx);
     }
 
     pub fn page_months(&mut self, cx: &mut Cx, delta_months: i32) -> CalendarDate {
@@ -640,31 +651,26 @@ impl KitDatePicker {
         }
     }
 
-    fn take_lock(&mut self, cx: &mut Cx) {
-        let area = self.draw_backdrop.area();
-        if self.state.is_popup_open() && !self.locked && area.is_valid(cx) {
-            cx.sweep_lock(area);
-            self.locked = true;
-        }
-    }
-
-    fn activate_calendar_date(&mut self, cx: &mut Cx, date: CalendarDate) {
+    fn activate_calendar_date(&mut self, cx: &mut Cx, date: CalendarDate, from_pointer: bool) {
         if self.range_mode {
             if let Some(start) = self.pending_range_start.take() {
                 match self.state.commit_range(start, date) {
                     Ok(range) => {
                         self.sync_inputs_from_state(cx);
                         self.sync_chrome(cx);
-                        if std::mem::take(&mut self.locked) {
-                            cx.sweep_unlock(self.draw_backdrop.area());
-                        }
-                        let mut opener = std::mem::take(&mut self.opener);
-                        opener.restore(cx);
+                        self.hovered_date = None;
+                        self.hovered_nav = None;
+                        self.popup.close(
+                            cx,
+                            self.draw_backdrop.area(),
+                            !from_pointer,
+                            from_pointer,
+                        );
                         cx.widget_action(
                             self.widget_uid(),
                             KitDatePickerAction::RangeCommitted(range),
                         );
-                        cx.redraw_all();
+                        self.view.redraw(cx);
                     }
                     Err(err) => {
                         self.sync_chrome(cx);
@@ -690,16 +696,15 @@ impl KitDatePicker {
                 Ok(valid) => {
                     self.sync_inputs_from_state(cx);
                     self.sync_chrome(cx);
-                    if std::mem::take(&mut self.locked) {
-                        cx.sweep_unlock(self.draw_backdrop.area());
-                    }
-                    let mut opener = std::mem::take(&mut self.opener);
-                    opener.restore(cx);
+                    self.hovered_date = None;
+                    self.hovered_nav = None;
+                    self.popup
+                        .close(cx, self.draw_backdrop.area(), !from_pointer, from_pointer);
                     cx.widget_action(
                         self.widget_uid(),
                         KitDatePickerAction::Committed(Some(valid)),
                     );
-                    cx.redraw_all();
+                    self.view.redraw(cx);
                 }
                 Err(err) => {
                     self.sync_chrome(cx);
@@ -753,6 +758,7 @@ impl Widget for KitDatePicker {
             "Date picker"
         };
         makepad_platform::a11y::set_string(&mut node.name, name);
+        node.states.insert(a11y_tree::States::HAS_POPUP);
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states
             .set(a11y_tree::States::EXPANDED, self.state.is_popup_open());
@@ -763,6 +769,26 @@ impl Widget for KitDatePicker {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        let anchor_area = self.anchor_area(cx);
+        let backdrop_area = self.draw_backdrop.area();
+        match self.popup.poll_lifecycle(
+            cx,
+            event,
+            self.state.is_popup_open(),
+            self.visible(),
+            anchor_area,
+            backdrop_area,
+        ) {
+            PopupLifecycleOutcome::AnchorLost => {
+                self.close_popup_inner(cx, false, false);
+                return;
+            }
+            PopupLifecycleOutcome::SwallowingRelease | PopupLifecycleOutcome::PassOuterScroll => {
+                return;
+            }
+            PopupLifecycleOutcome::Continue => {}
+        }
+
         if !self.enabled {
             return;
         }
@@ -770,28 +796,30 @@ impl Widget for KitDatePicker {
         let end_inp = self.view.kit_text_input(cx, ids!(control_row.end_input));
         let composing = inp.is_composing() || (self.range_mode && end_inp.is_composing());
 
-        // 1. Open popup keyboard handling & layered Escape:
         if self.state.is_popup_open() {
+            if let Event::Scroll(se) = event {
+                if self.popup.popup_rect().contains(se.abs) {
+                    se.handled_x.set(true);
+                    se.handled_y.set(true);
+                    return;
+                }
+            }
+
             if let Event::KeyDown(ke) = event {
                 if !composing {
                     match ke.key_code {
                         KeyCode::Escape if !ke.is_repeat => {
-                            let _ = crate::components::host::KitHost::claim_dialog_escape(
-                                cx,
-                                self.last_pass_id,
-                            );
+                            let _ = KitHost::claim_dialog_escape(cx, self.popup.last_pass_id());
                             let _ = claim_escape(cx);
                             self.state.cancel_and_restore();
                             self.pending_range_start = None;
+                            self.hovered_date = None;
+                            self.hovered_nav = None;
                             self.sync_inputs_from_state(cx);
                             self.sync_chrome(cx);
-                            if std::mem::take(&mut self.locked) {
-                                cx.sweep_unlock(self.draw_backdrop.area());
-                            }
-                            let mut opener = std::mem::take(&mut self.opener);
-                            opener.restore(cx);
+                            self.popup.close(cx, backdrop_area, true, false);
                             cx.widget_action(self.widget_uid(), KitDatePickerAction::Cancelled);
-                            cx.redraw_all();
+                            self.view.redraw(cx);
                             return;
                         }
                         KeyCode::ArrowLeft => {
@@ -840,7 +868,7 @@ impl Widget for KitDatePicker {
                             if !ke.is_repeat =>
                         {
                             let cursor = self.state.focused_cursor();
-                            self.activate_calendar_date(cx, cursor);
+                            self.activate_calendar_date(cx, cursor, false);
                             return;
                         }
                         _ => {}
@@ -848,48 +876,72 @@ impl Widget for KitDatePicker {
                 }
             }
 
-            // Pointer hits on floating calendar popup & click-away backdrop:
-            match event.hits(cx, self.draw_backdrop.area()) {
+            // Pointer hits on floating calendar popup & click-away backdrop (using `hits_with_sweep_area`!):
+            match self.popup.hits(cx, event, backdrop_area) {
                 Hit::FingerHoverIn(fe) | Hit::FingerHoverOver(fe) => {
+                    let next_nav = if self.prev_btn_rect.contains(fe.abs) {
+                        Some(-1)
+                    } else if self.next_btn_rect.contains(fe.abs) {
+                        Some(1)
+                    } else {
+                        None
+                    };
                     let next_hover = self
                         .cell_rects
                         .iter()
-                        .find(|(_, r)| r.contains(fe.abs))
+                        .find(|(c, r)| !c.is_disabled && r.contains(fe.abs))
                         .map(|(c, _)| c.date);
-                    if self.hovered_date != next_hover {
+                    if next_nav.is_some() || next_hover.is_some() {
+                        cx.set_cursor(MouseCursor::Hand);
+                    } else {
+                        cx.set_cursor(MouseCursor::Default);
+                    }
+                    if self.hovered_date != next_hover || self.hovered_nav != next_nav {
                         self.hovered_date = next_hover;
-                        self.redraw(cx);
+                        self.hovered_nav = next_nav;
+                        self.popup.redraw(cx);
                     }
                 }
                 Hit::FingerHoverOut(_) => {
-                    if self.hovered_date.take().is_some() {
-                        self.redraw(cx);
+                    if self.hovered_date.take().is_some() || self.hovered_nav.take().is_some() {
+                        self.popup.redraw(cx);
                     }
                 }
                 Hit::FingerDown(fe) if fe.is_primary_hit() => {
-                    if !self.popup_rect.contains(fe.abs) {
-                        self.close_popup(cx, true);
+                    if !self.popup.popup_rect().contains(fe.abs) {
+                        self.close_popup_inner(cx, false, true);
                         return;
                     }
                     if self.prev_btn_rect.contains(fe.abs) {
                         self.state.page_months(-1);
-                        self.redraw(cx);
+                        self.popup.redraw(cx);
                         return;
                     }
                     if self.next_btn_rect.contains(fe.abs) {
                         self.state.page_months(1);
-                        self.redraw(cx);
+                        self.popup.redraw(cx);
                         return;
                     }
                     if let Some((cell, _)) =
                         self.cell_rects.iter().find(|(_, r)| r.contains(fe.abs))
                     {
                         let clicked_date = cell.date;
-                        self.activate_calendar_date(cx, clicked_date);
+                        self.activate_calendar_date(cx, clicked_date, true);
                         return;
                     }
                 }
                 _ => {}
+            }
+
+            if matches!(
+                event,
+                Event::MouseDown(_)
+                    | Event::MouseMove(_)
+                    | Event::MouseUp(_)
+                    | Event::Scroll(_)
+                    | Event::TouchUpdate(_)
+            ) {
+                return;
             }
         } else if let Event::KeyDown(ke) = event {
             // Escape while focused inside draft input restores committed text & clears error:
@@ -914,12 +966,6 @@ impl Widget for KitDatePicker {
                 return;
             }
         }
-
-        let lifted = if self.state.is_popup_open() {
-            lift_sweep_lock_for_area(cx, self.draw_backdrop.area(), &mut self.locked)
-        } else {
-            None
-        };
 
         let inner_actions = cx.capture_actions(|cx| {
             self.view.handle_event(cx, event, scope);
@@ -953,12 +999,6 @@ impl Widget for KitDatePicker {
                     .is_some());
 
         cx.extend_actions(inner_actions);
-        restore_sweep_lock_for_area(
-            cx,
-            self.draw_backdrop.area(),
-            self.state.is_popup_open(),
-            lifted,
-        );
 
         if let Some(txt) = draft_changed {
             self.state.set_draft_text(txt);
@@ -968,7 +1008,7 @@ impl Widget for KitDatePicker {
         }
         if trig_clicked {
             if self.state.is_popup_open() {
-                self.close_popup(cx, true);
+                self.close_popup_inner(cx, true, false);
             } else {
                 self.open_popup(cx);
             }
@@ -980,123 +1020,97 @@ impl Widget for KitDatePicker {
     }
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let pass_id = cx.inside_pass().then(|| cx.current_pass_id());
-        self.last_pass_id = pass_id.or_else(|| pass_id_for_area(cx.cx, self.view.area()));
-
+        self.popup.update_pass_id(cx, self.view.area());
         let _ = self.view.draw_walk(cx, scope, walk);
 
-        let Some(mut draw_list) = self.draw_list.take() else {
-            return DrawStep::done();
-        };
-
-        let pass_size = {
-            let s = cx.current_pass_size();
-            if s.x > 0.0 && s.y > 0.0 {
-                s
-            } else {
-                dvec2(800.0, 600.0)
-            }
-        };
-
-        if !self.state.is_popup_open() {
-            if self.overlay_dirty {
-                self.overlay_dirty = false;
-                if cx.has_overlay() {
-                    draw_list.begin_popup_overlay(cx);
-                } else {
-                    draw_list.begin_always(cx);
-                }
-                cx.begin_root_turtle(pass_size, Layout::default());
-                cx.end_pass_sized_turtle();
-                draw_list.end(cx);
-            }
-            self.draw_list = Some(draw_list);
-            return DrawStep::done();
-        }
-
-        self.overlay_dirty = true;
-        let anchor_area = self.view.widget(cx.cx, ids!(control_row)).area();
-        let anchor_rect = KitHost::resolved_area_rect(cx.cx, anchor_area)
-            .unwrap_or_else(|| anchor_area.rect(cx.cx));
-
+        let anchor_area = self.anchor_area(cx.cx);
         let popup_w = PK.calendar_width_px;
         let popup_h = 266.0;
-        let placed = place_anchored_overlay(
-            anchor_rect,
-            dvec2(popup_w, popup_h),
-            pass_size,
-            8.0,
-            4.0,
-            Placement::new(Side::Bottom, PlaceAlign::Start),
-            false,
-        );
-        self.popup_rect = placed.rect;
-
-        if cx.has_overlay() {
-            draw_list.begin_popup_overlay(cx);
-        } else {
-            draw_list.begin_always(cx);
-        }
-        cx.begin_root_turtle(pass_size, Layout::default());
-
-        self.draw_backdrop.draw_abs(
+        let Some((draw_list, visual_rect, open_t)) = self.popup.begin_draw_popup(
             cx,
-            Rect {
-                pos: dvec2(0.0, 0.0),
-                size: pass_size,
+            self.state.is_popup_open(),
+            PopupDrawSpec {
+                anchor_area,
+                popup_size: dvec2(popup_w, popup_h),
+                placement: Placement::new(Side::Bottom, PlaceAlign::Start),
             },
-        );
-        self.draw_popup.draw_abs(cx, self.popup_rect);
+            &mut self.draw_backdrop,
+            &mut self.draw_popup,
+        ) else {
+            return DrawStep::done();
+        };
 
-        let p0 = self.popup_rect.pos;
+        let p0 = visual_rect.pos;
         let pad = 12.0;
 
         // Month navigation header (`‹   Month YYYY   ›`):
         self.prev_btn_rect = Rect {
             pos: dvec2(p0.x + pad, p0.y + 10.0),
-            size: dvec2(26.0, 26.0),
+            size: dvec2(28.0, 28.0),
         };
         self.next_btn_rect = Rect {
-            pos: dvec2(p0.x + popup_w - pad - 26.0, p0.y + 10.0),
-            size: dvec2(26.0, 26.0),
+            pos: dvec2(p0.x + popup_w - pad - 28.0, p0.y + 10.0),
+            size: dvec2(28.0, 28.0),
         };
+        self.draw_cell.open_t = open_t;
         self.draw_cell.selected = 0.0;
         self.draw_cell.in_range = 0.0;
         self.draw_cell.focused = 0.0;
-        self.draw_cell.hovered = 1.0;
         self.draw_cell.disabled = 0.0;
+        self.draw_cell.hovered = if self.hovered_nav == Some(-1) {
+            1.0
+        } else {
+            0.0
+        };
+        self.draw_cell.nav_dir = -1.0;
         self.draw_cell.draw_abs(cx, self.prev_btn_rect);
+
+        self.draw_cell.hovered = if self.hovered_nav == Some(1) {
+            1.0
+        } else {
+            0.0
+        };
+        self.draw_cell.nav_dir = 1.0;
         self.draw_cell.draw_abs(cx, self.next_btn_rect);
+        self.draw_cell.nav_dir = 0.0;
 
         let (vy, vm) = self.state.visible_year_month();
         let header_title = format!("{} {:04}", CalendarDate::month_name(vm), vy);
-        self.draw_title
-            .draw_abs(cx, dvec2(p0.x + pad + 44.0, p0.y + 16.0), &header_title);
-        self.draw_title.draw_abs(
+        let base_title_col = self.draw_title.color;
+        self.draw_title.color = Vec4f {
+            w: base_title_col.w * open_t,
+            ..base_title_col
+        };
+        let title_rect = Rect {
+            pos: dvec2(p0.x + pad + 32.0, p0.y + 10.0),
+            size: dvec2((popup_w - 2.0 * pad - 64.0).max(1.0), 28.0),
+        };
+        draw_centered_single_line(
             cx,
-            dvec2(
-                self.prev_btn_rect.pos.x + 9.0,
-                self.prev_btn_rect.pos.y + 5.0,
-            ),
-            "<",
+            &mut self.draw_title,
+            title_rect,
+            &header_title,
+            0.5,
+            4.0,
         );
-        self.draw_title.draw_abs(
-            cx,
-            dvec2(
-                self.next_btn_rect.pos.x + 9.0,
-                self.next_btn_rect.pos.y + 5.0,
-            ),
-            ">",
-        );
+        self.draw_title.color = base_title_col;
 
         // Weekday column headers:
         let cell_w = (popup_w - pad * 2.0) / 7.0;
         let headers = self.state.week_start().headers();
+        let base_weekday_col = self.draw_weekday.color;
+        self.draw_weekday.color = Vec4f {
+            w: base_weekday_col.w * open_t,
+            ..base_weekday_col
+        };
         for (col, h_lbl) in headers.iter().enumerate() {
-            let hx = p0.x + pad + (col as f64) * cell_w + 9.0;
-            self.draw_weekday
-                .draw_abs(cx, dvec2(hx, p0.y + 46.0), h_lbl);
+            let h_rect = Rect {
+                pos: dvec2(p0.x + pad + (col as f64) * cell_w, p0.y + 42.0),
+                size: dvec2(cell_w, 20.0),
+            };
+            draw_centered_single_line(cx, &mut self.draw_weekday, h_rect, h_lbl, 0.5, 0.0);
         }
+        self.draw_weekday.color = base_weekday_col;
 
         // 6×7 Calendar day grid:
         let grid = self.state.build_month_grid();
@@ -1105,7 +1119,8 @@ impl Widget for KitDatePicker {
         let grid_top = p0.y + 66.0;
         let cell_h = 31.0;
         let base_day_color = self.draw_day.color;
-        let muted_day_color = self.draw_weekday.color;
+        let base_sel_color = self.draw_selected_day.color;
+        let muted_day_color = base_weekday_col;
 
         for (idx, cell) in grid.iter().copied().enumerate() {
             let row = idx / 7;
@@ -1131,38 +1146,36 @@ impl Widget for KitDatePicker {
             self.draw_cell.draw_abs(cx, r);
 
             let day_str = format!("{}", cell.date.day);
-            let tx = if cell.date.day >= 10 {
-                r.pos.x + (cell_w - 14.0) * 0.5
-            } else {
-                r.pos.x + (cell_w - 7.5) * 0.5
-            };
             if sel {
-                self.draw_selected_day
-                    .draw_abs(cx, dvec2(tx, r.pos.y + 8.5), &day_str);
+                self.draw_selected_day.color = Vec4f {
+                    w: base_sel_color.w * open_t,
+                    ..base_sel_color
+                };
+                draw_centered_single_line(cx, &mut self.draw_selected_day, r, &day_str, 0.5, 0.0);
             } else {
                 self.draw_day.color = if !cell.in_visible_month || cell.is_disabled {
                     vec4(
                         muted_day_color.x,
                         muted_day_color.y,
                         muted_day_color.z,
-                        0.55,
+                        0.55 * open_t,
                     )
                 } else {
-                    base_day_color
+                    Vec4f {
+                        w: base_day_color.w * open_t,
+                        ..base_day_color
+                    }
                 };
-                self.draw_day
-                    .draw_abs(cx, dvec2(tx, r.pos.y + 8.5), &day_str);
+                draw_centered_single_line(cx, &mut self.draw_day, r, &day_str, 0.5, 0.0);
             }
 
             self.cell_rects.push((cell, r));
         }
         self.draw_day.color = base_day_color;
+        self.draw_selected_day.color = base_sel_color;
 
-        cx.end_pass_sized_turtle();
-        draw_list.end(cx);
-        self.draw_list = Some(draw_list);
-        self.take_lock(cx.cx);
-
+        let backdrop_area = self.draw_backdrop.area();
+        self.popup.end_draw_popup(cx, draw_list, backdrop_area);
         DrawStep::done()
     }
 }
@@ -1178,6 +1191,14 @@ impl KitDatePickerRef {
 
     pub fn is_popup_open(&self) -> bool {
         self.borrow().is_some_and(|w| w.is_popup_open())
+    }
+
+    pub fn popup_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|w| w.popup_rect())
+    }
+
+    pub fn anchor_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|w| w.anchor_rect())
     }
 
     pub fn set_enabled(&self, cx: &mut Cx, enabled: bool) {

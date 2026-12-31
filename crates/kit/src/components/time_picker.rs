@@ -4,13 +4,13 @@
 //! guarantees exact 12-hour / 24-hour roundtrip across `00:00` (`12:00 AM`), `12:00` (`12:00 PM`),
 //! and `23:59` (`11:59 PM`), explicitly resolves `15m` step vs `23:59` end-of-day via
 //! `TimeEndOfDayPolicy`, rejects invalid drafts without overwriting committed values, and
-//! restores committed text & opener focus on `Escape`.
+//! coordinates floating slot popups via `AnchoredPopupController`.
 
 use crate::{
     components::{
         host::{
-            lift_sweep_lock_for_area, pass_id_for_area, place_anchored_overlay,
-            restore_sweep_lock_for_area, CapturedOpener, KitHost,
+            draw_centered_single_line, AnchoredPopupController, DrawKitPopupSurface, KitHost,
+            PopupDrawSpec, PopupLifecycleOutcome,
         },
         text_input::KitTextInputWidgetExt,
     },
@@ -41,11 +41,6 @@ script_mod! {
     use mod.prelude.widgets_internal.*
     use mod.widgets.*
     let p = mod.kit.palette
-
-    mod.kit.DrawKitTimePopupCardBase = #(DrawKitTimePopupCard::script_component(vm))
-    set_type_default() do #(DrawKitTimePopupCard::script_shader(vm)){
-        ..mod.draw.DrawQuad
-    }
 
     mod.kit.DrawKitTimeRowBase = #(DrawKitTimeRow::script_component(vm))
     set_type_default() do #(DrawKitTimeRow::script_shader(vm)){
@@ -80,66 +75,48 @@ script_mod! {
         draw_popup +: {
             bg_color: uniform(p.popover)
             stroke_color: uniform(p.popover_stroke)
-            vertex: fn() {
-                self.vertex_pos = self.clip_and_transform_vertex(
-                    self.rect_pos - vec2(10.0, 8.0),
-                    self.rect_size + vec2(20.0, 20.0)
-                )
-            }
-            pixel: fn() {
-                let q = self.pos * (self.rect_size + vec2(20.0, 20.0)) - vec2(10.0, 8.0)
-                let dpi = max(self.draw_pass.dpi_factor, 0.001)
-                let r = 10.0
-                let half = self.rect_size * 0.5
-                let d = abs(q - half) - half + vec2(r)
-                let dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r
-
-                let ds = abs(q - vec2(0.0, 3.0) - half) - half + vec2(r)
-                let sdist = length(max(ds, vec2(0.0))) + min(max(ds.x, ds.y), 0.0) - r
-                let shadow_a = pow(clamp(1.0 - max(sdist, 0.0) / 8.0, 0.0, 1.0), 2.0) * 0.12
-
-                let outside = clamp(0.5 - dist * dpi, 0.0, 1.0)
-                let inside = clamp(0.5 - (dist + 1.0) * dpi, 0.0, 1.0)
-                let card = Pal.premul(self.bg_color) * inside
-                    + Pal.premul(self.stroke_color) * (outside - inside)
-                let shadow = vec4(0.0, 0.0, 0.0, shadow_a) * (1.0 - outside)
-                return card + shadow
-            }
         }
 
         draw_row +: {
-            selected_bg: uniform(p.secondary)
-            hover_bg: uniform(p.ghost_hover)
-            ring_color: uniform(p.ring)
+            open_t: 1.0
+            hover_bg: uniform(p.popover_hover)
+            check_color: uniform(p.foreground)
             pixel: fn() {
                 let sdf = Sdf2d.viewport(self.pos * self.rect_size)
-                sdf.box(0.5, 0.5, self.rect_size.x - 1.0, self.rect_size.y - 1.0, 7.0)
-                if self.selected > 0.5 {
-                    sdf.fill(self.selected_bg)
-                } else if self.highlighted > 0.5 {
-                    sdf.fill(self.hover_bg)
-                }
                 if self.highlighted > 0.5 {
-                    sdf.stroke(self.ring_color, 1.0)
+                    sdf.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, 8.0)
+                    sdf.fill(vec4(self.hover_bg.rgb, self.hover_bg.a * self.open_t))
+                }
+                if self.selected > 0.5 {
+                    let cx = self.rect_size.x - 16.0
+                    let cy = self.rect_size.y * 0.5
+                    sdf.move_to(cx - 4.2, cy + 0.2)
+                    sdf.line_to(cx - 1.3, cy + 3.1)
+                    sdf.line_to(cx + 4.4, cy - 3.0)
+                    sdf.stroke(vec4(self.check_color.rgb, self.check_color.a * self.open_t), 1.55)
                 }
                 return sdf.result
             }
         }
 
         draw_thumb +: {
-            thumb_color: uniform(p.separator)
+            thumb_color: uniform(p.muted)
             pixel: fn() {
                 let sdf = Sdf2d.viewport(self.pos * self.rect_size)
-                sdf.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, 2.5)
-                sdf.fill(self.thumb_color)
+                let r = min(self.rect_size.x, self.rect_size.y) * 0.5
+                sdf.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, r)
+                sdf.fill(vec4(self.thumb_color.rgb, self.thumb_color.a * 0.38))
                 return sdf.result
             }
         }
 
         draw_slot_text +: {
+            ink_centered: false
+            color_dither: 0.0
             color: p.foreground
-            text_style: theme.font_regular {
-                font_size: 10.0
+            text_style: mod.kit.regular{
+                font_size: 10.5
+                line_spacing: 1.0
             }
         }
 
@@ -201,16 +178,11 @@ script_mod! {
 
 #[derive(Script, ScriptHook)]
 #[repr(C)]
-pub struct DrawKitTimePopupCard {
-    #[deref]
-    draw_super: DrawQuad,
-}
-
-#[derive(Script, ScriptHook)]
-#[repr(C)]
 pub struct DrawKitTimeRow {
     #[deref]
     draw_super: DrawQuad,
+    #[live(1.0)]
+    open_t: f32,
     #[live]
     selected: f32,
     #[live]
@@ -227,7 +199,7 @@ pub struct KitTimePicker {
     #[live]
     draw_backdrop: DrawQuad,
     #[live]
-    draw_popup: DrawKitTimePopupCard,
+    draw_popup: DrawKitPopupSurface,
     #[live]
     draw_row: DrawKitTimeRow,
     #[live]
@@ -259,7 +231,7 @@ pub struct KitTimePicker {
     #[rust]
     state: TimePickerState,
     #[rust]
-    draw_list: Option<DrawList2d>,
+    popup: AnchoredPopupController,
     #[rust]
     seeded: bool,
     #[rust]
@@ -277,24 +249,16 @@ pub struct KitTimePicker {
     #[rust]
     runtime_include_end: bool,
     #[rust]
-    locked: bool,
-    #[rust]
-    overlay_dirty: bool,
-    #[rust]
     scroll_top_index: usize,
     #[rust]
-    popup_rect: Rect,
+    wheel_remainder_y: f64,
     #[rust]
     row_rects: Vec<(LocalTime, Rect)>,
-    #[rust]
-    opener: CapturedOpener,
-    #[rust]
-    last_pass_id: Option<DrawPassId>,
 }
 
 impl ScriptHook for KitTimePicker {
     fn on_after_new(&mut self, vm: &mut ScriptVm) {
-        self.draw_list = Some(DrawList2d::script_new(vm));
+        self.popup.init_new(vm);
     }
 
     fn on_after_apply(
@@ -356,12 +320,7 @@ impl ScriptHook for KitTimePicker {
             self.runtime_include_end = self.include_end_of_day;
         }
         self.sync_chrome(cx);
-    }
-}
-
-impl Drop for KitTimePicker {
-    fn drop(&mut self) {
-        self.locked = false;
+        self.popup.redraw(cx);
     }
 }
 
@@ -383,16 +342,18 @@ impl WidgetNode for KitTimePicker {
     }
 
     fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
-        if !visible && self.state.is_popup_open() {
-            self.close_popup(cx, false);
+        if !visible {
+            if self.state.is_popup_open() {
+                self.close_popup_inner(cx, false, false);
+            }
+            self.popup
+                .clear_swallow_and_lock(cx, self.draw_backdrop.area());
         }
         self.view.set_visible(cx, visible);
     }
 
     fn redraw(&mut self, cx: &mut Cx) {
-        if let Some(dl) = &self.draw_list {
-            dl.redraw(cx);
-        }
+        self.popup.redraw(cx);
         self.view.redraw(cx);
     }
 
@@ -430,6 +391,16 @@ impl KitTimePicker {
         self.state.is_popup_open()
     }
 
+    pub fn popup_rect(&self) -> Option<Rect> {
+        let r = self.popup.popup_rect();
+        (self.state.is_popup_open() && r.size.x > 0.0 && r.size.y > 0.0).then_some(r)
+    }
+
+    pub fn anchor_rect(&self) -> Option<Rect> {
+        let r = self.popup.anchor_rect();
+        (self.state.is_popup_open() && r.size.x > 0.0 && r.size.y > 0.0).then_some(r)
+    }
+
     pub fn input(&self, cx: &mut Cx) -> crate::components::text_input::KitTextInputRef {
         self.view.kit_text_input(cx, ids!(control_row.input))
     }
@@ -438,7 +409,7 @@ impl KitTimePicker {
         self.enabled = enabled;
         self.runtime_enabled = enabled;
         if !enabled && self.state.is_popup_open() {
-            self.close_popup(cx, false);
+            self.close_popup_inner(cx, false, false);
         }
         self.sync_chrome(cx);
         self.redraw(cx);
@@ -475,11 +446,22 @@ impl KitTimePicker {
         self.redraw(cx);
     }
 
+    fn anchor_area(&self, cx: &mut Cx) -> Area {
+        let a = self.view.widget(cx, ids!(control_row)).area();
+        if a.is_empty() {
+            self.view.area()
+        } else {
+            a
+        }
+    }
+
     pub fn open_popup(&mut self, cx: &mut Cx) {
         if !self.enabled || self.state.is_popup_open() {
             return;
         }
-        self.opener = CapturedOpener::capture(cx);
+        let anchor_area = self.anchor_area(cx);
+        let fallback_area = self.view.area();
+        self.wheel_remainder_y = 0.0;
         self.state.open_popup();
         let slots = self.state.generate_slots();
         if let Some(hl) = self.state.highlighted_slot() {
@@ -488,25 +470,27 @@ impl KitTimePicker {
                 self.scroll_top_index = pos.saturating_sub(2).min(max_top);
             }
         }
-        self.overlay_dirty = true;
-        self.redraw(cx);
-        cx.redraw_all();
+        self.popup.open(cx, anchor_area, fallback_area);
+        self.view.redraw(cx);
     }
 
     pub fn close_popup(&mut self, cx: &mut Cx, restore_focus: bool) {
+        self.close_popup_inner(cx, restore_focus, false);
+    }
+
+    fn close_popup_inner(&mut self, cx: &mut Cx, restore_focus: bool, swallow_until_up: bool) {
         if !self.state.is_popup_open() {
             return;
         }
         self.state.close_popup();
-        if std::mem::take(&mut self.locked) {
-            cx.sweep_unlock(self.draw_backdrop.area());
-        }
-        if restore_focus {
-            let mut opener = std::mem::take(&mut self.opener);
-            opener.restore(cx);
-        }
-        self.redraw(cx);
-        cx.redraw_all();
+        self.wheel_remainder_y = 0.0;
+        self.popup.close(
+            cx,
+            self.draw_backdrop.area(),
+            restore_focus,
+            swallow_until_up,
+        );
+        self.view.redraw(cx);
     }
 
     fn sync_input_from_state(&self, cx: &mut Cx) {
@@ -565,14 +549,6 @@ impl KitTimePicker {
         }
     }
 
-    fn take_lock(&mut self, cx: &mut Cx) {
-        let area = self.draw_backdrop.area();
-        if self.state.is_popup_open() && !self.locked && area.is_valid(cx) {
-            cx.sweep_lock(area);
-            self.locked = true;
-        }
-    }
-
     fn move_highlight_by(&mut self, delta: isize) {
         let slots = self.state.generate_slots();
         if slots.is_empty() {
@@ -589,6 +565,22 @@ impl KitTimePicker {
             self.scroll_top_index = next_idx;
         } else if next_idx >= self.scroll_top_index + VISIBLE_SLOT_ROWS {
             self.scroll_top_index = next_idx + 1 - VISIBLE_SLOT_ROWS;
+        }
+    }
+
+    fn scroll_slots_by_pixels(&mut self, cx: &mut Cx, delta_y: f64) {
+        let slots = self.state.generate_slots();
+        let max_top = slots.len().saturating_sub(VISIBLE_SLOT_ROWS);
+        let row_h = PK.time_row_height_px.max(1.0);
+        self.wheel_remainder_y += delta_y;
+        let steps = (self.wheel_remainder_y / row_h).trunc() as isize;
+        if steps != 0 {
+            self.wheel_remainder_y -= (steps as f64) * row_h;
+            let next = (self.scroll_top_index as isize + steps).clamp(0, max_top as isize) as usize;
+            if next != self.scroll_top_index {
+                self.scroll_top_index = next;
+                self.popup.redraw(cx);
+            }
         }
     }
 
@@ -620,6 +612,7 @@ impl Widget for KitTimePicker {
             "Time picker"
         };
         makepad_platform::a11y::set_string(&mut node.name, name);
+        node.states.insert(a11y_tree::States::HAS_POPUP);
         node.states.set(a11y_tree::States::DISABLED, !self.enabled);
         node.states
             .set(a11y_tree::States::EXPANDED, self.state.is_popup_open());
@@ -630,6 +623,26 @@ impl Widget for KitTimePicker {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        let anchor_area = self.anchor_area(cx);
+        let backdrop_area = self.draw_backdrop.area();
+        match self.popup.poll_lifecycle(
+            cx,
+            event,
+            self.state.is_popup_open(),
+            self.visible(),
+            anchor_area,
+            backdrop_area,
+        ) {
+            PopupLifecycleOutcome::AnchorLost => {
+                self.close_popup_inner(cx, false, false);
+                return;
+            }
+            PopupLifecycleOutcome::SwallowingRelease | PopupLifecycleOutcome::PassOuterScroll => {
+                return;
+            }
+            PopupLifecycleOutcome::Continue => {}
+        }
+
         if !self.enabled {
             return;
         }
@@ -637,55 +650,58 @@ impl Widget for KitTimePicker {
         let composing = inp.is_composing();
 
         if self.state.is_popup_open() {
+            if let Event::Scroll(se) = event {
+                if self.popup.popup_rect().contains(se.abs) {
+                    // Note: Makepad's `ScrollEvent.scroll.y` is positive when scrolling down.
+                    self.scroll_slots_by_pixels(cx, se.scroll.y);
+                    se.handled_x.set(true);
+                    se.handled_y.set(true);
+                    return;
+                }
+            }
+
             if let Event::KeyDown(ke) = event {
                 if !composing {
                     match ke.key_code {
                         KeyCode::Escape if !ke.is_repeat => {
-                            let _ = crate::components::host::KitHost::claim_dialog_escape(
-                                cx,
-                                self.last_pass_id,
-                            );
+                            let _ = KitHost::claim_dialog_escape(cx, self.popup.last_pass_id());
                             let _ = claim_escape(cx);
                             self.state.cancel_and_restore();
                             self.sync_input_from_state(cx);
                             self.sync_chrome(cx);
-                            if std::mem::take(&mut self.locked) {
-                                cx.sweep_unlock(self.draw_backdrop.area());
-                            }
-                            let mut opener = std::mem::take(&mut self.opener);
-                            opener.restore(cx);
+                            self.popup.close(cx, backdrop_area, true, false);
                             cx.widget_action(self.widget_uid(), KitTimePickerAction::Cancelled);
-                            cx.redraw_all();
+                            self.view.redraw(cx);
                             return;
                         }
                         KeyCode::ArrowUp => {
                             self.move_highlight_by(-1);
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                             return;
                         }
                         KeyCode::ArrowDown => {
                             self.move_highlight_by(1);
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                             return;
                         }
                         KeyCode::PageUp => {
                             self.move_highlight_by(-(VISIBLE_SLOT_ROWS as isize));
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                             return;
                         }
                         KeyCode::PageDown => {
                             self.move_highlight_by(VISIBLE_SLOT_ROWS as isize);
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                             return;
                         }
                         KeyCode::Home => {
                             self.move_highlight_by(-10_000);
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                             return;
                         }
                         KeyCode::End => {
                             self.move_highlight_by(10_000);
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                             return;
                         }
                         KeyCode::ReturnKey | KeyCode::NumpadEnter | KeyCode::Space
@@ -695,16 +711,12 @@ impl Widget for KitTimePicker {
                                 if let Ok(valid) = self.state.commit_time(hl) {
                                     self.sync_input_from_state(cx);
                                     self.sync_chrome(cx);
-                                    if std::mem::take(&mut self.locked) {
-                                        cx.sweep_unlock(self.draw_backdrop.area());
-                                    }
-                                    let mut opener = std::mem::take(&mut self.opener);
-                                    opener.restore(cx);
+                                    self.popup.close(cx, backdrop_area, true, false);
                                     cx.widget_action(
                                         self.widget_uid(),
                                         KitTimePickerAction::Committed(Some(valid)),
                                     );
-                                    cx.redraw_all();
+                                    self.view.redraw(cx);
                                 }
                             }
                             return;
@@ -714,38 +726,27 @@ impl Widget for KitTimePicker {
                 }
             }
 
-            match event.hits(cx, self.draw_backdrop.area()) {
+            match self.popup.hits(cx, event, backdrop_area) {
                 Hit::FingerScroll(fs) => {
-                    if self.popup_rect.contains(fs.abs) {
-                        let slots = self.state.generate_slots();
-                        let max_top = slots.len().saturating_sub(VISIBLE_SLOT_ROWS);
-                        let step = if fs.scroll.y < -1.0 {
-                            1isize
-                        } else if fs.scroll.y > 1.0 {
-                            -1isize
-                        } else {
-                            0
-                        };
-                        if step != 0 {
-                            self.scroll_top_index = (self.scroll_top_index as isize + step)
-                                .clamp(0, max_top as isize)
-                                as usize;
-                            self.redraw(cx);
-                        }
+                    if self.popup.popup_rect().contains(fs.abs) {
+                        self.scroll_slots_by_pixels(cx, -fs.scroll.y);
                     }
                 }
                 Hit::FingerHoverIn(fe) | Hit::FingerHoverOver(fe) => {
                     if let Some((slot, _)) = self.row_rects.iter().find(|(_, r)| r.contains(fe.abs))
                     {
+                        cx.set_cursor(MouseCursor::Hand);
                         if self.state.highlighted_slot() != Some(*slot) {
                             self.state.set_highlighted_slot(Some(*slot));
-                            self.redraw(cx);
+                            self.popup.redraw(cx);
                         }
+                    } else {
+                        cx.set_cursor(MouseCursor::Default);
                     }
                 }
                 Hit::FingerDown(fe) if fe.is_primary_hit() => {
-                    if !self.popup_rect.contains(fe.abs) {
-                        self.close_popup(cx, true);
+                    if !self.popup.popup_rect().contains(fe.abs) {
+                        self.close_popup_inner(cx, false, true);
                         return;
                     }
                     if let Some((slot, _)) = self.row_rects.iter().find(|(_, r)| r.contains(fe.abs))
@@ -754,21 +755,28 @@ impl Widget for KitTimePicker {
                         if let Ok(valid) = self.state.commit_time(chosen) {
                             self.sync_input_from_state(cx);
                             self.sync_chrome(cx);
-                            if std::mem::take(&mut self.locked) {
-                                cx.sweep_unlock(self.draw_backdrop.area());
-                            }
-                            let mut opener = std::mem::take(&mut self.opener);
-                            opener.restore(cx);
+                            self.popup.close(cx, backdrop_area, false, true);
                             cx.widget_action(
                                 self.widget_uid(),
                                 KitTimePickerAction::Committed(Some(valid)),
                             );
-                            cx.redraw_all();
+                            self.view.redraw(cx);
                         }
                         return;
                     }
                 }
                 _ => {}
+            }
+
+            if matches!(
+                event,
+                Event::MouseDown(_)
+                    | Event::MouseMove(_)
+                    | Event::MouseUp(_)
+                    | Event::Scroll(_)
+                    | Event::TouchUpdate(_)
+            ) {
+                return;
             }
         } else if let Event::KeyDown(ke) = event {
             if ke.key_code == KeyCode::Escape
@@ -793,12 +801,6 @@ impl Widget for KitTimePicker {
             }
         }
 
-        let lifted = if self.state.is_popup_open() {
-            lift_sweep_lock_for_area(cx, self.draw_backdrop.area(), &mut self.locked)
-        } else {
-            None
-        };
-
         let inner_actions = cx.capture_actions(|cx| {
             self.view.handle_event(cx, event, scope);
         });
@@ -822,12 +824,6 @@ impl Widget for KitTimePicker {
             .is_some();
 
         cx.extend_actions(inner_actions);
-        restore_sweep_lock_for_area(
-            cx,
-            self.draw_backdrop.area(),
-            self.state.is_popup_open(),
-            lifted,
-        );
 
         if let Some(txt) = draft_changed {
             self.state.set_draft_text(txt);
@@ -846,7 +842,7 @@ impl Widget for KitTimePicker {
         }
         if trig_clicked {
             if self.state.is_popup_open() {
-                self.close_popup(cx, true);
+                self.close_popup_inner(cx, true, false);
             } else {
                 self.open_popup(cx);
             }
@@ -858,83 +854,36 @@ impl Widget for KitTimePicker {
     }
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let pass_id = cx.inside_pass().then(|| cx.current_pass_id());
-        self.last_pass_id = pass_id.or_else(|| pass_id_for_area(cx.cx, self.view.area()));
-
+        self.popup.update_pass_id(cx, self.view.area());
         let _ = self.view.draw_walk(cx, scope, walk);
 
-        let Some(mut draw_list) = self.draw_list.take() else {
-            return DrawStep::done();
-        };
-
-        let pass_size = {
-            let s = cx.current_pass_size();
-            if s.x > 0.0 && s.y > 0.0 {
-                s
-            } else {
-                dvec2(800.0, 600.0)
-            }
-        };
-
-        if !self.state.is_popup_open() {
-            if self.overlay_dirty {
-                self.overlay_dirty = false;
-                if cx.has_overlay() {
-                    draw_list.begin_popup_overlay(cx);
-                } else {
-                    draw_list.begin_always(cx);
-                }
-                cx.begin_root_turtle(pass_size, Layout::default());
-                cx.end_pass_sized_turtle();
-                draw_list.end(cx);
-            }
-            self.draw_list = Some(draw_list);
-            return DrawStep::done();
-        }
-
-        self.overlay_dirty = true;
         let slots = self.state.generate_slots();
         let vis_count = slots.len().clamp(1, VISIBLE_SLOT_ROWS);
         let row_h = PK.time_row_height_px;
-        let pad = 6.0;
+        let pad = 4.0;
         let popup_w = PK.time_popup_width_px;
         let popup_h = pad * 2.0 + (vis_count as f64) * row_h;
+        let anchor_area = self.anchor_area(cx.cx);
 
-        let anchor_area = self.view.widget(cx.cx, ids!(control_row)).area();
-        let anchor_rect = KitHost::resolved_area_rect(cx.cx, anchor_area)
-            .unwrap_or_else(|| anchor_area.rect(cx.cx));
-        let placed = place_anchored_overlay(
-            anchor_rect,
-            dvec2(popup_w, popup_h),
-            pass_size,
-            8.0,
-            4.0,
-            Placement::new(Side::Bottom, PlaceAlign::Start),
-            false,
-        );
-        self.popup_rect = placed.rect;
-
-        if cx.has_overlay() {
-            draw_list.begin_popup_overlay(cx);
-        } else {
-            draw_list.begin_always(cx);
-        }
-        cx.begin_root_turtle(pass_size, Layout::default());
-
-        self.draw_backdrop.draw_abs(
+        let Some((draw_list, visual_rect, open_t)) = self.popup.begin_draw_popup(
             cx,
-            Rect {
-                pos: dvec2(0.0, 0.0),
-                size: pass_size,
+            self.state.is_popup_open(),
+            PopupDrawSpec {
+                anchor_area,
+                popup_size: dvec2(popup_w, popup_h),
+                placement: Placement::new(Side::Bottom, PlaceAlign::Start),
             },
-        );
-        self.draw_popup.draw_abs(cx, self.popup_rect);
+            &mut self.draw_backdrop,
+            &mut self.draw_popup,
+        ) else {
+            return DrawStep::done();
+        };
 
         let max_top = slots.len().saturating_sub(VISIBLE_SLOT_ROWS);
         self.scroll_top_index = self.scroll_top_index.min(max_top);
 
         self.row_rects.clear();
-        let p0 = self.popup_rect.pos;
+        let p0 = visual_rect.pos;
         let row_w = popup_w
             - pad * 2.0
             - if slots.len() > VISIBLE_SLOT_ROWS {
@@ -943,6 +892,12 @@ impl Widget for KitTimePicker {
                 0.0
             };
         let fmt_kind = self.state.clock_format();
+        let base_slot_col = self.draw_slot_text.color;
+        self.draw_slot_text.color = Vec4f {
+            w: base_slot_col.w * open_t,
+            ..base_slot_col
+        };
+        self.draw_row.open_t = open_t;
 
         for (i, slot) in slots
             .iter()
@@ -961,15 +916,15 @@ impl Widget for KitTimePicker {
             self.draw_row.highlighted = if is_hl { 1.0 } else { 0.0 };
             self.draw_row.draw_abs(cx, r);
 
-            let text = if is_sel {
-                format!("{}   ✓", slot.format_with(fmt_kind))
-            } else {
-                slot.format_with(fmt_kind)
+            let text = slot.format_with(fmt_kind);
+            let text_r = Rect {
+                pos: r.pos,
+                size: dvec2((r.size.x - 24.0).max(1.0), r.size.y),
             };
-            self.draw_slot_text
-                .draw_abs(cx, dvec2(r.pos.x + 10.0, r.pos.y + 7.5), &text);
+            draw_centered_single_line(cx, &mut self.draw_slot_text, text_r, &text, 0.0, 10.0);
             self.row_rects.push((slot, r));
         }
+        self.draw_slot_text.color = base_slot_col;
 
         if slots.len() > VISIBLE_SLOT_ROWS {
             let track_h = (VISIBLE_SLOT_ROWS as f64) * row_h;
@@ -983,17 +938,14 @@ impl Widget for KitTimePicker {
             self.draw_thumb.draw_abs(
                 cx,
                 Rect {
-                    pos: dvec2(p0.x + popup_w - pad - 5.0, thumb_y),
-                    size: dvec2(4.5, thumb_h),
+                    pos: dvec2(p0.x + popup_w - pad - 4.5, thumb_y),
+                    size: dvec2(3.5, thumb_h),
                 },
             );
         }
 
-        cx.end_pass_sized_turtle();
-        draw_list.end(cx);
-        self.draw_list = Some(draw_list);
-        self.take_lock(cx.cx);
-
+        let backdrop_area = self.draw_backdrop.area();
+        self.popup.end_draw_popup(cx, draw_list, backdrop_area);
         DrawStep::done()
     }
 }
@@ -1010,6 +962,14 @@ impl KitTimePickerRef {
 
     pub fn is_popup_open(&self) -> bool {
         self.borrow().is_some_and(|w| w.is_popup_open())
+    }
+
+    pub fn popup_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|w| w.popup_rect())
+    }
+
+    pub fn anchor_rect(&self) -> Option<Rect> {
+        self.borrow().and_then(|w| w.anchor_rect())
     }
 
     pub fn set_enabled(&self, cx: &mut Cx, enabled: bool) {

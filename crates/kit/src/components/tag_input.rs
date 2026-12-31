@@ -92,8 +92,8 @@ script_mod! {
             height: Fit
             flow: Right{ wrap: true }
             align: Align{ y: 0.5 }
-            padding: Inset{ left: 6.0 right: 6.0 top: 4.0 bottom: 4.0 }
-            spacing: 6.0
+            padding: Inset{ left: 5.0 right: 6.0 top: 4.0 bottom: 4.0 }
+            spacing: 5.0
             clip_x: false
             clip_y: false
             draw_bg +: {
@@ -119,8 +119,12 @@ script_mod! {
 
             input := mod.kit.KitTextInputSm{
                 width: 176.0
+                height: 24.0
                 a11y_name: "Tag text input"
                 empty_text: "Add tag..."
+                inner +: {
+                    padding: Inset{ left: 4.0 right: 6.0 top: 0.0 bottom: 0.0 }
+                }
                 draw_chrome +: {
                     fill_color: uniform(#0000)
                     fill_disabled: uniform(#0000)

@@ -166,6 +166,43 @@ script_mod! {
     }
 }
 
+#[cfg(feature = "forms")]
+mod portal_search_dsl {
+    use makepad_kit::prelude::*;
+    script_mod! {
+        use mod.prelude.widgets_internal.*
+        use mod.widgets.*
+        use mod.kit.*
+
+        mod.web.PortalSearchBox = mod.kit.KitSearchInput{
+            width: Fill
+            height: 30.0
+            draw_chrome +: { border_radius: 8.0 }
+        }
+    }
+}
+
+#[cfg(not(feature = "forms"))]
+mod portal_search_dsl {
+    use makepad_kit::prelude::*;
+    script_mod! {
+        use mod.prelude.widgets_internal.*
+        use mod.widgets.*
+        use mod.kit.*
+
+        mod.web.PortalSearchBox = mod.kit.KitTextInputSm{
+            width: Fill
+            height: 30.0
+            draw_chrome +: { border_radius: 8.0 }
+        }
+    }
+}
+
+pub fn register_widgets(vm: &mut ScriptVm) {
+    self::script_mod(vm);
+    portal_search_dsl::script_mod(vm);
+}
+
 #[derive(Clone, Debug, Default)]
 pub enum WebNavAction {
     #[default]

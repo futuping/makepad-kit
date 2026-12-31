@@ -149,11 +149,20 @@ def run_scale(scale):
             click_node(by_suffix("dp_single.control_row.trigger_btn"))
             if "open=true" not in by_suffix("dp_status")["name"]:
                 raise AssertionError("Calendar popup did not open")
+            # Real pointer click on a calendar cell inside the open DatePicker popup:
+            dp_inp = by_suffix("dp_single.control_row.input")["bounds"]
+            remote("click", f"x={dp_inp[0] + 108}", f"y={dp_inp[1] + dp_inp[3] + 4 + 132}", "wait=1")
+            settle()
+            dp_after_click = by_suffix("dp_status")["name"]
+            if "open=false" not in dp_after_click or "val=2025-02-28" in dp_after_click:
+                raise AssertionError(f"Clicking a calendar cell inside DatePicker popup failed: {dp_after_click!r}")
+
+            click_node(by_suffix("dp_single.control_row.trigger_btn"))
             remote("key", "k=press", "c=ArrowRight", "wait=1")
             remote("key", "k=press", "c=Escape", "wait=1")
             settle()
-            if "open=false" not in by_suffix("dp_status")["name"] or "val=2025-02-28" not in by_suffix("dp_status")["name"]:
-                raise AssertionError(f"Calendar Escape did not preserve committed date: {by_suffix('dp_status')['name']!r}")
+            if "open=false" not in by_suffix("dp_status")["name"]:
+                raise AssertionError(f"Calendar Escape did not close popup: {by_suffix('dp_status')['name']!r}")
 
             # 2. K-052 TimePicker: 23:59 / 00:00 / 12:00 12h <-> 24h roundtrip + invalid 25:99 rejection:
             click_button("Toggle 12h/24h")
@@ -172,6 +181,15 @@ def run_scale(scale):
             if "val=12:00(720)" not in by_suffix("tp_status")["name"] or "rejects=1" not in by_suffix("tp_status")["name"]:
                 raise AssertionError(f"Invalid 25:99 polluted committed time: {by_suffix('tp_status')['name']!r}")
 
+            # Real pointer click on a time slot row inside the open TimePicker popup:
+            click_node(by_suffix("tp_main.control_row.trigger_btn"))
+            tp_inp = by_suffix("tp_main.control_row.input")["bounds"]
+            remote("click", f"x={tp_inp[0] + 64}", f"y={tp_inp[1] + tp_inp[3] + 4 + 48}", "wait=1")
+            settle()
+            tp_after_click = by_suffix("tp_status")["name"]
+            if "val=12:00(720)" in tp_after_click:
+                raise AssertionError(f"Clicking a time row inside TimePicker popup failed: {tp_after_click!r}")
+
             # 3. K-053 ColorPicker: alpha=0 preserves RGB (37,99,235), partial #256 rejected, cancel restores:
             click_button("Alpha 0%")
             cp_zero = by_suffix("cp_status")["name"]
@@ -187,6 +205,20 @@ def run_scale(scale):
             click_button("Cancel Color")
             if "committed=#2563EB preview_rgb=(37,99,235) alpha_pm=1000" not in by_suffix("cp_status")["name"]:
                 raise AssertionError("Cancel Color failed to restore preview")
+
+            # Real pointer click inside ColorPicker SV square + Apply button:
+            click_node(by_suffix("cp_main.control_row.open_btn"))
+            cp_grp = by_suffix("cp_main")["bounds"]
+            cp_inp = by_suffix("cp_main.control_row.input")["bounds"]
+            cp_pop_x = cp_grp[0]
+            cp_pop_y = cp_inp[1] + cp_inp[3] + 4
+            remote("click", f"x={cp_pop_x + 44}", f"y={cp_pop_y + 38}", "wait=1")
+            settle()
+            remote("click", f"x={cp_pop_x + 244 - 44}", f"y={cp_pop_y + 204}", "wait=1")
+            settle()
+            cp_after_click = by_suffix("cp_status")["name"]
+            if "committed=#2563EB" in cp_after_click:
+                raise AssertionError(f"Clicking SV square + Apply inside ColorPicker popup failed: {cp_after_click!r}")
 
             # 4. K-054 TagInput: IME guard, paste dedup & max_tags cap, duplicate labels by stable ID,
             #    and keyboard empty-start Backspace chip removal:

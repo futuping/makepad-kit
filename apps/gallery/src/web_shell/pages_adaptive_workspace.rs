@@ -294,16 +294,6 @@ pub struct AdaptiveWorkspaceBlockState {
     skel_epoch: u64,
 }
 
-#[cfg(not(all(
-    feature = "forms",
-    feature = "feedback",
-    feature = "adaptive",
-    feature = "pickers",
-    feature = "dropzone"
-)))]
-#[derive(Default)]
-pub struct AdaptiveWorkspaceBlockState;
-
 #[cfg(all(
     feature = "forms",
     feature = "feedback",

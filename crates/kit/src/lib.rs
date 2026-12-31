@@ -390,6 +390,7 @@ pub mod prelude {
 pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
     theme::install(vm);
     navigation::install(vm.cx_mut());
+    components::host::popup_controller::script_mod(vm);
     components::label::script_mod(vm);
     components::icon::script_mod(vm);
     components::divider::script_mod(vm);
@@ -8764,5 +8765,317 @@ mod tests {
         root.handle_event(&mut cx, &drop_ev, &mut Scope::empty());
         assert_eq!(inner.accepted_files().len(), 3);
         assert_eq!(outer.accepted_files().len(), 0);
+    }
+
+    #[cfg(feature = "pickers")]
+    #[test]
+    fn centered_scrolled_pickers_align_zero_offset_and_accept_pointer_clicks_without_click_through()
+    {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let value = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+
+                    View{
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        scroller := ScrollYView{
+                            width: Fill
+                            height: Fill
+                            flow: Down
+                            align: Align{ x: 0.5 }
+                            padding: Inset{ top: 140.0 bottom: 320.0 left: 24.0 right: 24.0 }
+                            col := View{
+                                width: 520.0
+                                height: Fit
+                                flow: Down
+                                spacing: 14.0
+                                clip_x: false
+                                clip_y: false
+
+                                dp := KitDatePicker{
+                                    label: "Release date"
+                                    value_iso: "2026-03-15"
+                                }
+                                tp := KitTimePicker{
+                                    label: "Cutoff time"
+                                    value_24h: "09:30"
+                                }
+                                cp := KitColorPicker{
+                                    label: "Accent color"
+                                    value_hex: "#2563EB"
+                                }
+                                trap_btn := KitButton{
+                                    width: Fill
+                                    height: 220.0
+                                    text: "Underlying trap button"
+                                }
+                                View{ width: Fill height: 480.0 }
+                            }
+                        }
+                        host := KitHost{}
+                    }
+                });
+                WidgetRef::script_from_value(vm, value)
+            });
+
+            let mut hw = HeadlessWindow::new(&mut cx, dvec2(1200.0, 800.0));
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            // Scroll the centered `ScrollYView` down by 60px (mirroring `center_scroll` on Web):
+            root.view(&cx, ids!(scroller))
+                .set_scroll_pos(&mut cx, dvec2(0.0, 60.0));
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            let expected_center_x = (1200.0 - 520.0) * 0.5;
+            let trap_btn = root.button(&cx, ids!(trap_btn));
+
+            // 1. KitDatePicker: real click on trigger button -> zero X offset -> real click on calendar cell!
+            let dp = root.kit_date_picker(&cx, ids!(dp));
+            let dp_trig_rect = crate::components::host::resolved_area_rect(
+                &cx,
+                root.widget(&cx, ids!(dp.control_row.trigger_btn)).area(),
+            )
+            .expect("resolved dp trigger rect");
+            assert!(
+                dp_trig_rect.pos.x > expected_center_x + 400.0,
+                "trigger must be horizontally centered ({dp_trig_rect:?})"
+            );
+            let dp_trig_pt = dp_trig_rect.pos + dp_trig_rect.size * 0.5;
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(dp_trig_pt, 1.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(dp_trig_pt, 1.05), &mut Scope::empty());
+            });
+            hw.draw(&mut cx, &mut root, 2.0);
+            let nf = next_frame_event(&mut cx, 1, 1.25);
+            root.handle_event(&mut cx, &nf, &mut Scope::empty());
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            assert!(dp.is_popup_open());
+            let dp_anchor = dp.anchor_rect().expect("dp anchor rect");
+            let dp_popup = dp.popup_rect().expect("dp popup rect");
+            assert!(
+                (dp_anchor.pos.x - expected_center_x).abs() < 1.0,
+                "dp anchor_rect must include Align{{x: 0.5}} shift, got {dp_anchor:?}"
+            );
+            assert!(
+                (dp_popup.pos.x - dp_anchor.pos.x).abs() < 1.0,
+                "dp popup_rect X must align with centered anchor_rect ({dp_popup:?} vs {dp_anchor:?})"
+            );
+            assert!(
+                (dp_popup.pos.y - (dp_anchor.pos.y + dp_anchor.size.y + 4.0)).abs() < 1.5,
+                "dp popup_rect Y must sit 4px below scrolled anchor_rect ({dp_popup:?} vs {dp_anchor:?})"
+            );
+
+            // Click a real calendar day cell near the middle of the 6x7 grid (overlapping `trap_btn`!):
+            let cell_click = dvec2(dp_popup.pos.x + 120.0, dp_popup.pos.y + 145.0);
+            let acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(cell_click, 2.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(cell_click, 2.05), &mut Scope::empty());
+            });
+            assert!(
+                !dp.is_popup_open(),
+                "clicking a date cell must commit and close"
+            );
+            assert_ne!(
+                dp.committed(),
+                Some(CalendarDate::try_new(2026, 3, 15).unwrap()),
+                "clicking a different calendar cell must update committed date"
+            );
+            assert!(
+                !trap_btn.clicked(&acts),
+                "closing DatePicker on cell click must never leak MouseUp to underlying trap_btn"
+            );
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            // 2. KitTimePicker: real click on trigger -> zero X offset -> real click on time slot!
+            let tp = root.kit_time_picker(&cx, ids!(tp));
+            let tp_trig_rect = crate::components::host::resolved_area_rect(
+                &cx,
+                root.widget(&cx, ids!(tp.control_row.trigger_btn)).area(),
+            )
+            .expect("resolved tp trigger rect");
+            let tp_trig_pt = tp_trig_rect.pos + tp_trig_rect.size * 0.5;
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(tp_trig_pt, 3.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(tp_trig_pt, 3.05), &mut Scope::empty());
+            });
+            hw.draw(&mut cx, &mut root, 2.0);
+            let nf = next_frame_event(&mut cx, 2, 3.25);
+            root.handle_event(&mut cx, &nf, &mut Scope::empty());
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            assert!(tp.is_popup_open());
+            let tp_anchor = tp.anchor_rect().expect("tp anchor rect");
+            let tp_popup = tp.popup_rect().expect("tp popup rect");
+            assert!(
+                (tp_popup.pos.x - tp_anchor.pos.x).abs() < 1.0,
+                "tp popup_rect X must align with centered anchor_rect ({tp_popup:?} vs {tp_anchor:?})"
+            );
+            let slot_click = dvec2(tp_popup.pos.x + 60.0, tp_popup.pos.y + 52.0);
+            let acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(slot_click, 4.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(slot_click, 4.05), &mut Scope::empty());
+            });
+            assert!(
+                !tp.is_popup_open(),
+                "clicking a time slot must commit and close"
+            );
+            assert_ne!(
+                tp.committed(),
+                Some(LocalTime::try_from_hm(9, 30).unwrap()),
+                "clicking a different time row must update committed time"
+            );
+            assert!(
+                !trap_btn.clicked(&acts),
+                "closing TimePicker on row click must never leak MouseUp to underlying trap_btn"
+            );
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            // 3. KitColorPicker: real click on Swatch button -> zero X offset -> drag SV + click Apply!
+            let cp = root.kit_color_picker(&cx, ids!(cp));
+            let initial_color = cp.committed();
+            let cp_open_rect = crate::components::host::resolved_area_rect(
+                &cx,
+                root.widget(&cx, ids!(cp.control_row.open_btn)).area(),
+            )
+            .expect("resolved cp open_btn rect");
+            let cp_open_pt = cp_open_rect.pos + cp_open_rect.size * 0.5;
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(cp_open_pt, 5.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(cp_open_pt, 5.05), &mut Scope::empty());
+            });
+            hw.draw(&mut cx, &mut root, 2.0);
+            let nf = next_frame_event(&mut cx, 3, 5.25);
+            root.handle_event(&mut cx, &nf, &mut Scope::empty());
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            assert!(cp.is_popup_open());
+            let cp_anchor = cp.anchor_rect().expect("cp anchor rect");
+            let cp_popup = cp.popup_rect().expect("cp popup rect");
+            assert!(
+                (cp_popup.pos.x - cp_anchor.pos.x).abs() < 1.0,
+                "cp popup_rect X must align with centered anchor_rect ({cp_popup:?} vs {cp_anchor:?})"
+            );
+
+            // Drag inside SV square and release, then click Apply button at bottom-right of popup:
+            let sv_start = dvec2(cp_popup.pos.x + 40.0, cp_popup.pos.y + 40.0);
+            let sv_end = dvec2(cp_popup.pos.x + 180.0, cp_popup.pos.y + 24.0);
+            let _ = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(sv_start, 6.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_move(sv_end, 6.03), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(sv_end, 6.06), &mut Scope::empty());
+            });
+            assert_ne!(
+                cp.committed(),
+                initial_color,
+                "dragging SV square inside open ColorPicker popup must commit new color on release"
+            );
+            let apply_pt = dvec2(
+                cp_popup.pos.x + cp_popup.size.x - 12.0 - 32.0,
+                cp_popup.pos.y + 12.0 + 178.0 + 14.0,
+            );
+            let acts = cx.capture_actions(|cx| {
+                root.handle_event(cx, &mouse_down(apply_pt, 7.0), &mut Scope::empty());
+                root.handle_event(cx, &mouse_up(apply_pt, 7.05), &mut Scope::empty());
+            });
+            assert!(
+                !cp.is_popup_open(),
+                "clicking Apply button must close ColorPicker"
+            );
+            assert!(
+                !trap_btn.clicked(&acts),
+                "Apply button MouseUp must never click through onto underlying trap_btn"
+            );
+
+            // Programmatically opening a second picker in the same window pass must supersede
+            // and auto-close the previously open picker so two popups never fight over sweep_lock:
+            dp.open_popup(&mut cx);
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert!(dp.is_popup_open());
+            tp.open_popup(&mut cx);
+            let nf_sup = next_frame_event(&mut cx, 2, 8.0);
+            root.handle_event(&mut cx, &nf_sup, &mut Scope::empty());
+            hw.draw(&mut cx, &mut root, 2.0);
+            assert!(
+                !dp.is_popup_open() && tp.is_popup_open(),
+                "opening TimePicker in the same pass must auto-close DatePicker"
+            );
+            tp.close_popup(&mut cx);
+        });
+    }
+
+    #[cfg(feature = "pickers")]
+    #[test]
+    fn tag_input_chips_and_inline_input_are_vertically_centered_with_symmetric_margins() {
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let value = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+
+                    View{
+                        width: 520.0
+                        height: Fit
+                        padding: 20.0
+                        tags := KitTagInput{
+                            label: "Project topics & owners"
+                        }
+                    }
+                });
+                WidgetRef::script_from_value(vm, value)
+            });
+
+            let tags = root.kit_tag_input(&cx, ids!(tags));
+            tags.set_tags(
+                &mut cx,
+                vec![
+                    TagItem::new("t-makepad", "Makepad"),
+                    TagItem::new("t-rust", "Rust"),
+                ],
+            );
+
+            let mut hw = HeadlessWindow::new(&mut cx, dvec2(640.0, 240.0));
+            hw.draw(&mut cx, &mut root, 2.0);
+
+            let frame_r = root.widget(&cx, ids!(tags.frame)).area().rect(&cx);
+            let chip0_r = root.widget(&cx, ids!(tags.frame.chip_0)).area().rect(&cx);
+            let chip1_r = root.widget(&cx, ids!(tags.frame.chip_1)).area().rect(&cx);
+            let rm0_r = root
+                .widget(&cx, ids!(tags.frame.chip_0.chip_rm))
+                .area()
+                .rect(&cx);
+            let inp_r = root.widget(&cx, ids!(tags.frame.input)).area().rect(&cx);
+
+            assert!(
+                (frame_r.size.y - 32.0).abs() < 0.05,
+                "single-row KitTagInput frame height must match 32px h-8 standard, got {frame_r:?}"
+            );
+            let top_gap = chip0_r.pos.y - frame_r.pos.y;
+            let bot_gap = (frame_r.pos.y + frame_r.size.y) - (chip0_r.pos.y + chip0_r.size.y);
+            assert!(
+                (top_gap - 4.0).abs() < 0.05 && (bot_gap - 4.0).abs() < 0.05,
+                "chip top/bottom margins must be symmetric 4.0px/4.0px, got top={top_gap} bottom={bot_gap}"
+            );
+            let frame_mid_y = frame_r.pos.y + frame_r.size.y * 0.5;
+            for (name, r) in [
+                ("chip_0", chip0_r),
+                ("chip_1", chip1_r),
+                ("chip_rm", rm0_r),
+                ("input", inp_r),
+            ] {
+                let mid_y = r.pos.y + r.size.y * 0.5;
+                assert!(
+                    (mid_y - frame_mid_y).abs() < 0.05,
+                    "{name} vertical center ({mid_y}) must match frame center ({frame_mid_y})"
+                );
+            }
+        });
     }
 }

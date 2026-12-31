@@ -451,6 +451,8 @@ impl KitDialog {
         if KitHost::has_open_menu_in_pass(cx, self.last_pass_id) {
             KitHost::close_any_menu_in_pass(cx, self.last_pass_id, false, false);
         }
+        #[cfg(feature = "pickers")]
+        super::host::popup_controller::supersede_active_popups_in_pass(self.last_pass_id);
         self.opener = captured.unwrap_or_else(|| CapturedOpener::capture(cx));
 
         self.is_open = true;
@@ -493,6 +495,8 @@ impl KitDialog {
         if KitHost::has_open_menu_in_pass(cx, self.last_pass_id) {
             KitHost::close_any_menu_in_pass(cx, self.last_pass_id, false, false);
         }
+        #[cfg(feature = "pickers")]
+        super::host::popup_controller::supersede_active_popups_in_pass(self.last_pass_id);
         self.is_open = false;
         self.open = false;
         if let Some(tok) = &self.alive_token {

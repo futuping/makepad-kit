@@ -273,6 +273,7 @@ pub fn register_scripts(vm: &mut ScriptVm) {
     md_script::script_mod(vm);
 }
 
+#[cfg(any(feature = "workbench", feature = "inspector", feature = "rich-text"))]
 #[derive(Default)]
 pub struct InspectorPagesState {
     #[cfg(feature = "workbench")]
@@ -295,8 +296,10 @@ pub struct InspectorPagesState {
     ip_stale_discarded: usize,
 }
 
+#[cfg(any(feature = "workbench", feature = "inspector", feature = "rich-text"))]
 impl InspectorPagesState {
     pub fn init(&mut self, cx: &mut Cx, ui: &WidgetRef) {
+        let _ = (&mut *cx, ui);
         #[cfg(feature = "workbench")]
         {
             self.ir_reject_next = false;
@@ -340,6 +343,7 @@ impl InspectorPagesState {
         ui: &WidgetRef,
         actions: &Actions,
     ) -> Option<String> {
+        let _ = (&mut *cx, ui, actions);
         #[cfg(feature = "workbench")]
         {
             let ir = ui.kit_inline_rename(cx, ids!(ir_hero));

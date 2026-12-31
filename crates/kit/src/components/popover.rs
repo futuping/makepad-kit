@@ -97,11 +97,6 @@ script_mod! {
     use mod.widgets.*
     let p = mod.kit.palette
 
-    mod.kit.DrawKitPopoverCardBase = #(DrawKitPopoverCard::script_component(vm))
-    set_type_default() do #(DrawKitPopoverCard::script_shader(vm)){
-        ..mod.draw.DrawQuad
-    }
-
     mod.kit.KitPopoverBase = #(KitPopover::register_widget(vm))
     mod.kit.KitPopover = set_type_default() do mod.kit.KitPopoverBase{
         width: Fit
@@ -214,13 +209,6 @@ script_mod! {
             }
         }
     }
-}
-
-#[derive(Script, ScriptHook)]
-#[repr(C)]
-pub struct DrawKitPopoverCard {
-    #[deref]
-    draw_super: DrawQuad,
 }
 
 #[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
