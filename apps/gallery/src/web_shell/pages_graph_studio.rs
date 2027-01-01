@@ -129,6 +129,7 @@ script_mod! {
                     gs_graph := KitNodeGraph{
                         width: Fill
                         height: Fill
+                        wheel_pan_only_when_focused: true
                         a11y_name: "Graph Studio main DAG canvas"
                     }
                 }

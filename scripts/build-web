@@ -1200,6 +1200,7 @@ def main() -> None:
         "if(this.wheel_glide){\n"
         "if(sx!==0&&this.wheel_glide.rem_x*sx<0)this.wheel_glide.rem_x=0;\n"
         "if(sy!==0&&this.wheel_glide.rem_y*sy<0)this.wheel_glide.rem_y=0;\n"
+        "if(((this.canvas.clientWidth>=840)&&((e.clientX<240)!==(this.wheel_glide.x<240)))||Math.hypot(e.clientX-this.wheel_glide.x,e.clientY-this.wheel_glide.y)>28){this.wheel_glide.rem_x=0;this.wheel_glide.rem_y=0;}\n"
         "this.wheel_glide.x=e.clientX;this.wheel_glide.y=e.clientY;this.wheel_glide.modifiers=0;\n"
         "this.wheel_glide.rem_x+=sx;this.wheel_glide.rem_y+=sy;this.wheel_glide.time=wt;\n"
         "}else{\n"
@@ -1208,7 +1209,8 @@ def main() -> None:
         "}\n"
         "this.FromWasmRequestAnimationFrame();\n"
         "};\n"
-        "window.addEventListener('wheel',e=>{if(this.is_app_pointer_target(e))this.handlers.on_mouse_wheel(e);},{passive:false})",
+        "window.addEventListener('wheel',e=>{if(this.is_app_pointer_target(e))this.handlers.on_mouse_wheel(e);},{passive:false});\n"
+        "for(const navEv of['hashchange','popstate'])window.addEventListener(navEv,()=>{this.wheel_glide=null;this.pending_wheel=null;});",
         "web.js per-rAF wheel coalescing & discrete wheel smooth glide",
     )
     web_js = replace_exact(
@@ -1360,6 +1362,10 @@ def main() -> None:
         "this.scrollProxy.addEventListener(\"scroll\",()=>{\n"
         "if(!this.enabled||this._syncingProxy)return;\n"
         "const cur=this.scrollProxy.scrollTop;\n"
+        "if(this._expectedProxyTop!==null&&this._expectedProxyTop!==undefined&&performance.now()<(this._expectedProxyUntil||0)&&Math.abs(cur-this._expectedProxyTop)<=1.0){\n"
+        "this._expectedProxyTop=null;this._lastProxyTop=cur;return;\n"
+        "}\n"
+        "this._expectedProxyTop=null;\n"
         "const dy=cur-(this._lastProxyTop||0);\n"
         "this._lastProxyTop=cur;\n"
         "if(Math.abs(dy)<0.05)return;\n"
@@ -1894,9 +1900,12 @@ def main() -> None:
         "const needResync=performance.now()>=(this._proxyActiveUntil||0)&&Math.abs(this.scrollProxy.scrollTop-curScroll)>1.0;\n"
         "if(this._spacerH!==totalH||needResync){\n"
         "this._syncingProxy=true;\n"
+        "const beforeTop=this.scrollProxy.scrollTop;\n"
         "if(this._spacerH!==totalH){this._spacerH=totalH;this.scrollSpacer.style.height=`${totalH}px`;}\n"
-        "if(needResync||this.scrollProxy.scrollTop>maxScroll+0.5)this.scrollProxy.scrollTop=curScroll;\n"
-        "this._lastProxyTop=this.scrollProxy.scrollTop;\n"
+        "if(needResync||this.scrollProxy.scrollTop>maxScroll+0.5){this.scrollProxy.scrollTop=curScroll;}\n"
+        "const afterTop=this.scrollProxy.scrollTop;\n"
+        "this._lastProxyTop=afterTop;\n"
+        "if(Math.abs(afterTop-beforeTop)>0.01){this._expectedProxyTop=afterTop;this._expectedProxyUntil=performance.now()+60;}\n"
         "this._syncingProxy=false;\n"
         "}\n"
         "}\n"

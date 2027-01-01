@@ -353,6 +353,8 @@ pub struct KitNodeGraph {
     pub enabled: bool,
     #[live(true)]
     pub wheel_pan_enabled: bool,
+    #[live(false)]
+    pub wheel_pan_only_when_focused: bool,
     #[live(0.10)]
     pub min_zoom: f64,
     #[live(4.00)]
@@ -390,6 +392,8 @@ pub struct KitNodeGraph {
     #[rust]
     runtime_enabled: bool,
     #[rust]
+    runtime_wheel_pan_only_when_focused: bool,
+    #[rust]
     runtime_min_zoom: f64,
     #[rust]
     runtime_max_zoom: f64,
@@ -407,6 +411,7 @@ impl ScriptHook for KitNodeGraph {
             self.seeded = true;
             self.runtime_visible = self.visible;
             self.runtime_enabled = self.enabled;
+            self.runtime_wheel_pan_only_when_focused = self.wheel_pan_only_when_focused;
             self.runtime_min_zoom = self.min_zoom;
             self.runtime_max_zoom = self.max_zoom;
             self.default_camera =
@@ -415,12 +420,14 @@ impl ScriptHook for KitNodeGraph {
         } else if apply.is_reload() {
             self.visible = self.runtime_visible;
             self.enabled = self.runtime_enabled;
+            self.wheel_pan_only_when_focused = self.runtime_wheel_pan_only_when_focused;
             self.min_zoom = self.runtime_min_zoom;
             self.max_zoom = self.runtime_max_zoom;
             self.camera_state = self.camera_state.sanitized(self.min_zoom, self.max_zoom);
         } else {
             self.runtime_visible = self.visible;
             self.runtime_enabled = self.enabled;
+            self.runtime_wheel_pan_only_when_focused = self.wheel_pan_only_when_focused;
             self.runtime_min_zoom = self.min_zoom;
             self.runtime_max_zoom = self.max_zoom;
             self.camera_state = self.camera_state.sanitized(self.min_zoom, self.max_zoom);
@@ -1250,12 +1257,12 @@ impl Widget for KitNodeGraph {
                 }
             }
             Event::Scroll(se) if self.enabled => {
-                let live_rect = self.live_screen_rect(cx);
-                let in_bounds = se.abs.x >= live_rect.x
-                    && se.abs.x <= live_rect.x + live_rect.w
-                    && se.abs.y >= live_rect.y
-                    && se.abs.y <= live_rect.y + live_rect.h;
-                if !in_bounds || cx.sweep_lock_area().is_some() {
+                let surf = self.draw_surface.area();
+                if (se.handled_x.get() && se.handled_y.get())
+                    || !surf.is_valid(cx)
+                    || !surf.clipped_rect(cx).contains(se.abs)
+                    || cx.sweep_lock_area().is_some()
+                {
                     return;
                 }
                 if se.modifiers.logo || se.modifiers.control {
@@ -1270,7 +1277,10 @@ impl Widget for KitNodeGraph {
                     );
                     se.handled_x.set(true);
                     se.handled_y.set(true);
-                } else if self.wheel_pan_enabled {
+                } else if self.wheel_pan_enabled
+                    && (!self.wheel_pan_only_when_focused
+                        || cx.has_key_focus(self.draw_surface.area()))
+                {
                     self.apply_viewport_command_and_emit(
                         cx,
                         ViewportCommand::PanBy {

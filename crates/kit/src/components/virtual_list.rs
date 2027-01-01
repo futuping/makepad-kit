@@ -7,7 +7,7 @@
 //! stationary across 10k roundtrips, head/tail insertions, late height growth, and font/width
 //! changes, isolates recycled row views from stale selection/error/focus leakage, and provides a
 //! built-in empty-state slot so `--no-default-features --features data` compiles solo.
-use crate::{makepad_widgets::*, navigation};
+use crate::{components::host::resolved_area_rect, makepad_widgets::*, navigation};
 pub use makepad_kit_model::{
     FenwickHeights, MountedVirtualRow, ScrollAnchor, VirtualListError, VirtualListMetrics,
     VirtualListState, VirtualRowSpec, VirtualWindow,
@@ -706,6 +706,8 @@ pub struct KitVirtualList {
     #[rust]
     last_viewport_rect: Rect,
     #[rust]
+    drawn_surface_pos: DVec2,
+    #[rust]
     last_thumb_rect: Option<Rect>,
     #[rust]
     scrollbar_drag: Option<(f64, f64)>,
@@ -1158,7 +1160,15 @@ impl Widget for KitVirtualList {
 
         // Wheel / trackpad scrolling inside the virtual list viewport.
         if let Event::Scroll(se) = event {
-            if !se.handled_y.get() && self.last_viewport_rect.contains(se.abs) {
+            let shift = resolved_area_rect(cx, surf)
+                .map_or(DVec2::default(), |r| r.pos - self.drawn_surface_pos);
+            let local_pt = se.abs - shift;
+            if !se.handled_y.get()
+                && cx.sweep_lock_area().is_none()
+                && surf.is_valid(cx)
+                && surf.clipped_rect(cx).contains(se.abs)
+                && self.last_viewport_rect.contains(local_pt)
+            {
                 let max_sy = self.state.max_scroll_y_px();
                 if max_sy > 0.5 && self.state.scroll_by(se.scroll.y) {
                     se.handled_y.set(true);
@@ -1375,6 +1385,7 @@ impl Widget for KitVirtualList {
             }
 
             self.draw_surface.end(cx);
+            self.drawn_surface_pos = self.draw_surface.area().rect(cx).pos;
             return DrawStep::done();
         }
 
@@ -1479,6 +1490,7 @@ impl Widget for KitVirtualList {
 
         self.last_window = window;
         self.draw_surface.end(cx);
+        self.drawn_surface_pos = self.draw_surface.area().rect(cx).pos;
 
         if self.enabled {
             cx.add_nav_stop(

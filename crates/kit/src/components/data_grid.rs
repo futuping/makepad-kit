@@ -11,7 +11,10 @@
 //!   **ONLY `R42`**; concurrent row deletion or revision conflict rejects cleanly without writing
 //!   to whichever row moved into the old visual index.
 use crate::{
-    components::{table::truncate_single_line_with_ellipsis, text_input::KitTextInputWidgetRefExt},
+    components::{
+        host::resolved_area_rect, table::truncate_single_line_with_ellipsis,
+        text_input::KitTextInputWidgetRefExt,
+    },
     makepad_widgets::{
         makepad_draw::text::selection::{Cursor, Selection},
         *,
@@ -655,6 +658,8 @@ pub struct KitDataGrid {
     #[rust]
     last_body_rect: Rect,
     #[rust]
+    drawn_surface_pos: DVec2,
+    #[rust]
     last_v_thumb_rect: Option<Rect>,
     #[rust]
     last_h_thumb_rect: Option<Rect>,
@@ -897,6 +902,12 @@ impl KitDataGrid {
 
     /// Maps a window-space X coordinate inside the grid body/header to either a resize handle
     /// `Err(col_id)` (within `±resize_hit_half_px` of a column's right edge) or a column hit `Ok(col_id)`.
+    fn local_point(&self, cx: &Cx, abs_pt: DVec2) -> DVec2 {
+        let shift = resolved_area_rect(cx, self.draw_surface.area())
+            .map_or(DVec2::default(), |r| r.pos - self.drawn_surface_pos);
+        abs_pt - shift
+    }
+
     fn hit_column_at_x(
         &self,
         abs_x: f64,
@@ -1136,9 +1147,16 @@ impl Widget for KitDataGrid {
                     }
                     return;
                 }
-                if self.last_header_rect.contains(mm.abs) {
-                    if let Some(Err(_)) = self.hit_column_at_x(mm.abs.x, true) {
-                        cx.set_cursor(MouseCursor::ColResize);
+                let surf_area = self.draw_surface.area();
+                if cx.sweep_lock_area().is_none()
+                    && surf_area.is_valid(cx)
+                    && surf_area.clipped_rect(cx).contains(mm.abs)
+                {
+                    let local_mm = self.local_point(cx, mm.abs);
+                    if self.last_header_rect.contains(local_mm) {
+                        if let Some(Err(_)) = self.hit_column_at_x(local_mm.x, true) {
+                            cx.set_cursor(MouseCursor::ColResize);
+                        }
                     }
                 }
             }
@@ -1162,13 +1180,30 @@ impl Widget for KitDataGrid {
                 }
             }
             Event::Scroll(se) => {
-                let total_rect = self.draw_surface.area().rect(cx);
-                if total_rect.contains(se.abs) && !se.handled_y.get() {
-                    let nx = self.state.scroll_x_px() + se.scroll.x;
-                    let ny = self.state.scroll_y_px() + se.scroll.y;
+                let surf_area = self.draw_surface.area();
+                if surf_area.is_valid(cx)
+                    && surf_area.clipped_rect(cx).contains(se.abs)
+                    && cx.sweep_lock_area().is_none()
+                {
+                    let prev_x = self.state.scroll_x_px();
+                    let prev_y = self.state.scroll_y_px();
+                    let nx = if se.handled_x.get() {
+                        prev_x
+                    } else {
+                        prev_x + se.scroll.x
+                    };
+                    let ny = if se.handled_y.get() {
+                        prev_y
+                    } else {
+                        prev_y + se.scroll.y
+                    };
                     if self.state.scroll_to(nx, ny) {
-                        se.handled_y.set(true);
-                        se.handled_x.set(true);
+                        if (self.state.scroll_y_px() - prev_y).abs() > 0.05 {
+                            se.handled_y.set(true);
+                        }
+                        if (self.state.scroll_x_px() - prev_x).abs() > 0.05 {
+                            se.handled_x.set(true);
+                        }
                         self.redraw(cx);
                     }
                 }
@@ -1194,21 +1229,27 @@ impl Widget for KitDataGrid {
 
         // 3. Header click (sort OR column resize handle) & scrollbar thumb press
         if let Event::MouseDown(md) = event {
-            if md.button.is_primary() && cx.sweep_lock_area().is_none() {
-                if self.last_v_thumb_rect.is_some_and(|r| r.contains(md.abs)) {
+            let surf_area = self.draw_surface.area();
+            if md.button.is_primary()
+                && cx.sweep_lock_area().is_none()
+                && surf_area.is_valid(cx)
+                && surf_area.clipped_rect(cx).contains(md.abs)
+            {
+                let local_md = self.local_point(cx, md.abs);
+                if self.last_v_thumb_rect.is_some_and(|r| r.contains(local_md)) {
                     cx.claim_finger_drag(live_id!(mouse).into());
                     self.v_scroll_drag = Some((md.abs.y, self.state.scroll_y_px()));
                     self.redraw(cx);
                     return;
                 }
-                if self.last_h_thumb_rect.is_some_and(|r| r.contains(md.abs)) {
+                if self.last_h_thumb_rect.is_some_and(|r| r.contains(local_md)) {
                     cx.claim_finger_drag(live_id!(mouse).into());
                     self.h_scroll_drag = Some((md.abs.x, self.state.scroll_x_px()));
                     self.redraw(cx);
                     return;
                 }
-                if self.last_header_rect.contains(md.abs) {
-                    match self.hit_column_at_x(md.abs.x, true) {
+                if self.last_header_rect.contains(local_md) {
+                    match self.hit_column_at_x(local_md.x, true) {
                         Some(Err(col_id)) => {
                             if let Some((_, w)) = self.state.column_x_span(&col_id) {
                                 cx.claim_finger_drag(live_id!(mouse).into());
@@ -1246,7 +1287,7 @@ impl Widget for KitDataGrid {
 
         // 4. Mounted row pointer events (single click selects cell; double click opens cell editor)
         let editor_hit = self.state.edit_session().is_some()
-            && matches!(event, Event::MouseDown(md) if self.editor_input.area().rect(cx).contains(md.abs));
+            && matches!(event, Event::MouseDown(md) if self.editor_input.area().clipped_rect(cx).contains(md.abs));
         if !editor_hit {
             let rows_snapshot = self.active_rows.clone();
             let row_acts = cx.capture_actions(|cx| {
@@ -1655,6 +1696,7 @@ impl Widget for KitDataGrid {
         self.last_window = win;
         cx.end_turtle();
         self.draw_surface.end(cx);
+        self.drawn_surface_pos = self.draw_surface.area().rect(cx).pos;
         DrawStep::done()
     }
 }

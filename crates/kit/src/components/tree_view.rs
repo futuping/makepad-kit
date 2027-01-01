@@ -907,15 +907,21 @@ impl Widget for KitTreeView {
         }
 
         if let Event::Scroll(se) = event {
-            let local_pt = self.local_point(cx, se.abs);
-            if !se.handled_y.get() && self.last_viewport_rect.contains(local_pt) {
-                let max_sy = self.max_scroll_y();
-                if max_sy > 0.5 {
-                    let next = (self.scroll_y_px + se.scroll.y).clamp(0.0, max_sy);
-                    if (next - self.scroll_y_px).abs() > 0.1 {
-                        self.scroll_y_px = next;
-                        se.handled_y.set(true);
-                        self.redraw(cx);
+            if !se.handled_y.get()
+                && cx.sweep_lock_area().is_none()
+                && surf.is_valid(cx)
+                && surf.clipped_rect(cx).contains(se.abs)
+            {
+                let local_pt = self.local_point(cx, se.abs);
+                if self.last_viewport_rect.contains(local_pt) {
+                    let max_sy = self.max_scroll_y();
+                    if max_sy > 0.5 {
+                        let next = (self.scroll_y_px + se.scroll.y).clamp(0.0, max_sy);
+                        if (next - self.scroll_y_px).abs() > 0.1 {
+                            self.scroll_y_px = next;
+                            se.handled_y.set(true);
+                            self.redraw(cx);
+                        }
                     }
                 }
             }

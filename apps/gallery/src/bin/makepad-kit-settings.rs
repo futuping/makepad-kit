@@ -38,6 +38,7 @@ impl AppMain for App {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event) {
+        self.state.prepare_event(cx, &self.ui, event);
         self.ui.handle_event(cx, event, &mut Scope::empty());
         self.state.handle_event(cx, &self.ui, event);
         self.match_event(cx, event);

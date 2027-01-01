@@ -25,6 +25,7 @@ script_mod! {
                     cv_hero := KitCanvasViewport{
                         width: Fill
                         height: 276.0
+                        wheel_pan_only_when_focused: true
                         a11y_name: "Feature pipeline canvas viewport"
                     }
                     FlowView{
@@ -93,6 +94,7 @@ script_mod! {
                     gc_hero_viewport := KitCanvasViewport{
                         width: Fill
                         height: 244.0
+                        wheel_pan_only_when_focused: true
                         a11y_name: "Controlled canvas viewport"
                     }
                     FlowView{
@@ -155,6 +157,7 @@ script_mod! {
                     ng_hero := KitNodeGraph{
                         width: Fill
                         height: 304.0
+                        wheel_pan_only_when_focused: true
                         a11y_name: "Streaming DAG node graph"
                     }
                     FlowView{
@@ -202,6 +205,7 @@ script_mod! {
                         mm_graph := KitNodeGraph{
                             width: Fill
                             height: Fill
+                            wheel_pan_only_when_focused: true
                             a11y_name: "Minimap paired node graph"
                         }
                         FlowView{

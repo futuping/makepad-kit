@@ -840,6 +840,8 @@ pub struct PortalState {
     search_selected_index: usize,
     last_viewport_width: f64,
     scroll_goal_y: Option<(f64, f64)>,
+    scroll_latch_dirty: bool,
+    last_scroll_event_time: Option<f64>,
 
     #[cfg(feature = "forms")]
     pub(crate) ta_hero_submits: usize,
@@ -1454,14 +1456,16 @@ impl PortalState {
         if reset_scroll {
             self.active_toc = 0;
             self.scroll_goal_y = None;
+            self.scroll_latch_dirty = true;
             toc_rail
                 .web_nav_button(cx, ids!(toc_0))
                 .set_active(cx, true);
             for id in &toc_ids[1..] {
                 toc_rail.web_nav_button(cx, *id).set_active(cx, false);
             }
-            ui.view(cx, ids!(center_scroll))
-                .set_scroll_pos(cx, dvec2(0.0, 0.0));
+            let center = ui.view(cx, ids!(center_scroll));
+            center.set_scroll_pos(cx, dvec2(0.0, 0.0));
+            center.redraw(cx);
         }
 
         if self.last_viewport_width > 0.0 {
@@ -1580,6 +1584,7 @@ impl PortalState {
         let prev = self.active_page();
         self.close_page_overlays_on_leave(cx, ui, prev, target);
         cx.set_key_focus(Area::Empty);
+        self.scroll_latch_dirty = true;
         self.current_page = Some(target);
         self.active_toc = 0;
         if push_browser_url {
@@ -1659,6 +1664,82 @@ impl PortalState {
             .set_text(cx, &pill);
     }
 
+    fn is_over_left_sidebar(cx: &Cx, ui: &WidgetRef, abs: Vec2d) -> bool {
+        let sb = ui.view(cx, ids!(left_sidebar));
+        if !sb.visible() {
+            return false;
+        }
+        let scroll_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
+        (abs.x < 240.0 && abs.y >= 64.0)
+            || (scroll_area.is_valid(cx) && scroll_area.clipped_rect(cx).contains(abs))
+    }
+
+    fn release_scroll_latch_axis(
+        cx: &mut Cx,
+        ui: &WidgetRef,
+        se: &makepad_widgets::event::ScrollEvent,
+        owner: Area,
+        axis: Vec2Index,
+    ) {
+        if owner.is_empty() || !owner.is_valid(cx) {
+            return;
+        }
+        let header_area = ui.view(cx, ids!(top_header)).area();
+        let left_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
+        let center_area = ui.view(cx, ids!(center_scroll)).area();
+        let guard = [header_area, left_area, center_area]
+            .into_iter()
+            .find(|g| g.is_valid(cx) && g.draw_list_id() != owner.draw_list_id());
+        if let Some(g) = guard {
+            cx.sweep_lock(g);
+            let _ = cx.is_scroll_owner(se, owner, axis, false);
+            cx.sweep_unlock(g);
+        }
+    }
+
+    /// Pre-dispatch scroll-latch sanitizer called before `ui.handle_event`.
+    ///
+    /// Web/wheel `ScrollPhase::None` events otherwise latch `CxScrollLatch` for
+    /// `WHEEL_LATCH_TIMEOUT` (`500ms`) + smooth-glide duration (`~250ms`), which can trap
+    /// subsequent scrolls on a previously hovered pane (`left_sidebar_scroll` vs `center_scroll`),
+    /// a hidden page's inner scroller after navigation, or an inner scroller pinned at its limit.
+    pub fn prepare_event(&mut self, cx: &mut Cx, ui: &WidgetRef, event: &Event) {
+        let Event::Scroll(se) = event else {
+            return;
+        };
+        if cx.sweep_lock_area().is_some() || cx.fingers.blocked_scrolling_exception_area().is_some()
+        {
+            return;
+        }
+        let rested = self
+            .last_scroll_event_time
+            .is_none_or(|prev| se.time < prev || (se.time - prev) > 0.16);
+        self.last_scroll_event_time = Some(se.time);
+        let dirty = std::mem::take(&mut self.scroll_latch_dirty);
+        let owner_x = cx.scroll_owner(Vec2Index::X);
+        if !owner_x.is_empty()
+            && (dirty
+                || rested
+                || !owner_x.is_valid(cx)
+                || !owner_x.clipped_rect(cx).contains(se.abs))
+        {
+            Self::release_scroll_latch_axis(cx, ui, se, owner_x, Vec2Index::X);
+        }
+        let owner_y = cx.scroll_owner(Vec2Index::Y);
+        if owner_y.is_empty() {
+            return;
+        }
+        let left_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
+        let center_area = ui.view(cx, ids!(center_scroll)).area();
+        let over_left = Self::is_over_left_sidebar(cx, ui, se.abs);
+        let crossed_column = (owner_y == left_area) != over_left;
+        let is_inner_scroller = owner_y != center_area && owner_y != left_area;
+        let center_rested = owner_y == center_area && rested;
+        if dirty || !owner_y.is_valid(cx) || crossed_column || is_inner_scroller || center_rested {
+            Self::release_scroll_latch_axis(cx, ui, se, owner_y, Vec2Index::Y);
+        }
+    }
+
     pub fn handle_event(&mut self, cx: &mut Cx, ui: &WidgetRef, event: &Event) {
         if let Event::WindowGeomChange(geom) = event {
             self.last_viewport_width = geom.new_geom.inner_size.x;
@@ -1675,29 +1756,19 @@ impl PortalState {
                 && !se.modifiers.control
                 && !se.modifiers.logo
                 && cx.sweep_lock_area().is_none()
+                && cx.fingers.blocked_scrolling_exception_area().is_none()
+                && !Self::is_over_left_sidebar(cx, ui, se.abs)
             {
-                let over_left_sidebar = {
-                    let sb = ui.view(cx, ids!(left_sidebar));
-                    if !sb.visible() {
-                        false
-                    } else {
-                        let scroll_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
-                        (se.abs.x < 240.0 && se.abs.y >= 64.0)
-                            || (scroll_area.is_valid(cx)
-                                && scroll_area.clipped_rect(cx).contains(se.abs))
-                    }
-                };
-                if !over_left_sidebar {
-                    let center = ui.view(cx, ids!(center_scroll));
-                    if let Some(ext) = center.scroll_extent() {
-                        let max_y = ext.max().y;
-                        if max_y > 0.5 {
-                            let next_y = (ext.pos.y + se.scroll.y).clamp(0.0, max_y);
-                            if (next_y - ext.pos.y).abs() > 0.01 {
-                                self.scroll_goal_y = None;
-                                center.set_scroll_pos(cx, dvec2(0.0, next_y));
-                                se.handled_y.set(true);
-                            }
+                let center = ui.view(cx, ids!(center_scroll));
+                if let Some(ext) = center.scroll_extent() {
+                    let max_y = ext.max().y;
+                    if max_y > 0.5 {
+                        let next_y = (ext.pos.y + se.scroll.y).clamp(0.0, max_y);
+                        if (next_y - ext.pos.y).abs() > 0.01 {
+                            self.scroll_goal_y = None;
+                            center.set_scroll_pos(cx, dvec2(0.0, next_y));
+                            center.redraw(cx);
+                            se.handled_y.set(true);
                         }
                     }
                 }
@@ -2601,6 +2672,7 @@ mod tests {
                 time: 1.2,
                 phase: ScrollPhase::None,
             });
+            state.prepare_event(&mut cx, &ui, &sidebar_scroll);
             ui.handle_event(&mut cx, &sidebar_scroll, &mut Scope::empty());
             state.handle_event(&mut cx, &ui, &sidebar_scroll);
             let pos_after_sidebar = ui
@@ -2612,6 +2684,84 @@ mod tests {
             assert!(
                 (pos_after_sidebar - 180.0).abs() < 0.5,
                 "left-sidebar scroll must not move center_scroll, got {pos_after_sidebar}"
+            );
+
+            // Regression: immediate cross-column & post-navigation wheel sequence (< 500ms
+            // `WHEEL_LATCH_TIMEOUT`) must never deadlock `left_sidebar_scroll` or `center_scroll`
+            // after clicking a left-sidebar component and scrolling up/down once!
+            let center_immediate = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 110.0),
+                abs: dvec2(680.0, 420.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.25,
+                phase: ScrollPhase::None,
+            });
+            state.prepare_event(&mut cx, &ui, &center_immediate);
+            ui.handle_event(&mut cx, &center_immediate, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &center_immediate);
+            let pos_after_cross_to_center = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                (pos_after_cross_to_center - 290.0).abs() < 0.5,
+                "center_scroll must move immediately after left-sidebar scroll, got {pos_after_cross_to_center}"
+            );
+
+            let center_up = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, -90.0),
+                abs: dvec2(680.0, 420.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.30,
+                phase: ScrollPhase::None,
+            });
+            state.prepare_event(&mut cx, &ui, &center_up);
+            ui.handle_event(&mut cx, &center_up, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &center_up);
+            let pos_after_up = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                (pos_after_up - 200.0).abs() < 0.5,
+                "center_scroll must scroll back up cleanly, got {pos_after_up}"
+            );
+
+            let center_down_again = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 120.0),
+                abs: dvec2(680.0, 420.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.35,
+                phase: ScrollPhase::None,
+            });
+            state.prepare_event(&mut cx, &ui, &center_down_again);
+            ui.handle_event(&mut cx, &center_down_again, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &center_down_again);
+            let pos_after_down_again = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                (pos_after_down_again - 320.0).abs() < 0.5,
+                "center_scroll must continue scrolling after up/down cycle, got {pos_after_down_again}"
             );
 
             // Verify keyboard PageDown schedules smooth scroll goal when no widget holds key focus:
