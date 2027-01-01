@@ -1058,6 +1058,8 @@ pub fn collect_active_overlay_selection_regions(
             }
         }
         if lock_area.is_none() {
+            #[cfg(not(any(feature = "overlays", feature = "feedback")))]
+            floats.reserve(0);
             #[cfg(feature = "overlays")]
             if let Some(hc) = w.borrow::<crate::components::overlays_ext::KitHoverCard>() {
                 if let Some(spec) = hc.active_selection_region(w) {
