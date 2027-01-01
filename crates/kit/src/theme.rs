@@ -141,6 +141,14 @@ pub(crate) fn install(vm: &mut ScriptVm) {
 
 mod fonts {
     use crate::makepad_widgets::*;
+
+    // Progressive 3-tier disjoint Google `Noto Sans SC` (SIL OFL 1.1) fallback chain:
+    // - `NotoSansSC-Tier0.ttf` (~280 KiB gzipped): Top ~1,800 high-frequency Simplified &
+    //   Traditional Chinese characters + full CJK punctuation, prefetched concurrently with Wasm.
+    // - `NotoSansSC-Core.ttf` (~1.5 MiB gzipped): Remaining GB2312 L1+L2 + Big5 L1 + Kana/Bopomofo.
+    // - `NotoSansSC-Ext.ttf` (~4.3 MiB gzipped): All remaining `Noto Sans SC` glyphs (30,795 total).
+    // Vertical metrics (`hhea` 1005/-295 @ 1000 upem) match `Geist` 1:1 (`0.0px` baseline shift);
+    // `mod.kit.mono` applies `asc`/`desc` offsets to match `LiberationMono` (`0.83252 / -0.30029`).
     script_mod! {
         use mod.prelude.widgets.*
         use mod.text.*
@@ -149,30 +157,45 @@ mod fonts {
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-Regular.ttf")}
                 symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
+                cjk_tier0 := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Tier0.ttf") lazy: 1.0}
+                cjk_core := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Core.ttf") lazy: 1.0}
+                cjk_ext := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Ext.ttf") lazy: 1.0}
             }
         }
         mod.kit.medium = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-Medium.ttf")}
                 symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 500.0}
+                cjk_tier0 := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Tier0.ttf") lazy: 1.0}
+                cjk_core := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Core.ttf") lazy: 1.0}
+                cjk_ext := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Ext.ttf") lazy: 1.0}
             }
         }
         // Four horizontal phases per coverage texel. Used only by KitButton's mask shader.
         mod.kit.button_text = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/KitText-Medium.ttf")}
+                cjk_tier0 := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Tier0.ttf") lazy: 1.0}
+                cjk_core := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Core.ttf") lazy: 1.0}
+                cjk_ext := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Ext.ttf") lazy: 1.0}
             }
         }
         mod.kit.semibold = theme.font_regular{
             font_family: FontFamily{
                 latin := FontMember{res: crate_resource("self:resources/fonts/Geist-SemiBold.ttf")}
                 symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 600.0}
+                cjk_tier0 := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Tier0.ttf") lazy: 1.0}
+                cjk_core := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Core.ttf") lazy: 1.0}
+                cjk_ext := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Ext.ttf") lazy: 1.0}
             }
         }
         mod.kit.mono = theme.font_code{
             font_family: FontFamily{
                 mono_latin := FontMember{res: crate_resource("makepad_widgets:resources/LiberationMono-Regular.ttf") asc: 0.0 desc: 0.0}
                 mono_symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
+                mono_cjk_tier0 := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Tier0.ttf") asc: -0.17248047 desc: -0.00529297 lazy: 1.0}
+                mono_cjk_core := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Core.ttf") asc: -0.17248047 desc: -0.00529297 lazy: 1.0}
+                mono_cjk_ext := FontMember{res: crate_resource("self:resources/fonts/NotoSansSC-Ext.ttf") asc: -0.17248047 desc: -0.00529297 lazy: 1.0}
             }
         }
     }

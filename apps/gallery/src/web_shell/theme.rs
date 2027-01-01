@@ -131,21 +131,15 @@ script_mod! {
         }
     }
 
-    let code_font_family = FontFamily{
-        latin := FontMember{res: crate_resource("makepad_widgets:resources/LiberationMono-Regular.ttf") asc: 0.0 desc: 0.0}
-        symbols := FontMember{res: crate_resource("makepad_widgets:resources/jetbrains_mono_variable.ttf") asc: 0.0 desc: 0.0 weight: 400.0}
-    }
-
     mod.web_ui.CodeNums = Label{
         width: Fit
         padding: 0
         selectable: false
         draw_text +: {
             color: wp.code_lineno
-            text_style: theme.font_code{
+            text_style: mod.kit.mono{
                 font_size: 10.25
                 line_spacing: 1.55
-                font_family: code_font_family
             }
         }
     }
@@ -159,10 +153,9 @@ script_mod! {
         }
         draw_text +: {
             color: wp.code_fg
-            text_style: theme.font_code{
+            text_style: mod.kit.mono{
                 font_size: 10.25
                 line_spacing: 1.55
-                font_family: code_font_family
             }
         }
     }

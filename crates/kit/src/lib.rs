@@ -9,7 +9,7 @@ pub mod components;
 mod navigation;
 pub mod theme;
 
-/// Logical font asset paths bundled by `makepad-kit` for `cargo-makepad` Web/Desktop/Mobile packaging.
+/// Logical Latin & button font asset paths bundled by `makepad-kit` (preserved at 4 entries for backward compatibility).
 pub const KIT_FONT_ASSETS: [&str; 4] = [
     "makepad_kit/resources/fonts/Geist-Regular.ttf",
     "makepad_kit/resources/fonts/Geist-Medium.ttf",
@@ -17,9 +17,18 @@ pub const KIT_FONT_ASSETS: [&str; 4] = [
     "makepad_kit/resources/fonts/KitText-Medium.ttf",
 ];
 
+/// Progressive 3-tier disjoint Google `Noto Sans SC` font assets bundled by `makepad-kit`
+/// for zero-tofu (`☒`) CJK rendering across Web (Wasm/WebGL2) and Native Desktop.
+pub const KIT_CJK_FONT_ASSETS: [&str; 3] = [
+    "makepad_kit/resources/fonts/NotoSansSC-Tier0.ttf",
+    "makepad_kit/resources/fonts/NotoSansSC-Core.ttf",
+    "makepad_kit/resources/fonts/NotoSansSC-Ext.ttf",
+];
+
 /// Wraps Makepad's [`makepad_widgets::app_main!`] while declaring `makepad-kit`'s
-/// Geist and `KitText` font strikes in the `makepad.font-assets.v1` packaging manifest
-/// so `cargo makepad wasm/desktop/apple/android` bundles all Kit fonts automatically.
+/// Geist, `KitText`, and 3-tier Google `Noto Sans SC` font assets in the
+/// `makepad.font-assets.v1` packaging manifest so `cargo makepad wasm/desktop/apple/android`
+/// bundles all Kit Latin and CJK fonts automatically.
 #[macro_export]
 macro_rules! kit_app_main {
     ( $app:ident ) => {
@@ -30,6 +39,9 @@ macro_rules! kit_app_main {
                 "makepad_kit/resources/fonts/Geist-Medium.ttf",
                 "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
                 "makepad_kit/resources/fonts/KitText-Medium.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Tier0.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Core.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Ext.ttf",
             ]
         );
     };
@@ -41,6 +53,9 @@ macro_rules! kit_app_main {
                 "makepad_kit/resources/fonts/Geist-Medium.ttf",
                 "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
                 "makepad_kit/resources/fonts/KitText-Medium.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Tier0.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Core.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Ext.ttf",
                 $($asset),*
             ]
         );
@@ -53,6 +68,9 @@ macro_rules! kit_app_main {
                 "makepad_kit/resources/fonts/Geist-Medium.ttf",
                 "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
                 "makepad_kit/resources/fonts/KitText-Medium.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Tier0.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Core.ttf",
+                "makepad_kit/resources/fonts/NotoSansSC-Ext.ttf",
             ],
             configure: $configure
         );
@@ -455,7 +473,7 @@ pub mod prelude {
         },
     };
     pub use crate::makepad_widgets::*;
-    pub use crate::{kit_app_main, KIT_FONT_ASSETS};
+    pub use crate::{kit_app_main, KIT_CJK_FONT_ASSETS, KIT_FONT_ASSETS};
     #[cfg(feature = "graph")]
     pub use makepad_kit_model::{
         generate_benchmark_dag, GraphStudioHistoryEntry, GraphStudioNodeRow, GraphStudioWorkspace,
@@ -9873,6 +9891,91 @@ mod tests {
                     );
                 }
             });
+        });
+    }
+
+    #[test]
+    fn noto_sans_sc_three_tier_waterfall_covers_simplified_traditional_kana_and_rare_cjk_with_zero_baseline_shift(
+    ) {
+        assert_eq!(KIT_FONT_ASSETS.len(), 4);
+        assert_eq!(KIT_CJK_FONT_ASSETS.len(), 3);
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_kit);
+            let mut root = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.prelude.widgets.*
+                    use mod.widgets.*
+                    use mod.kit.*
+                    View{
+                        width: 720 height: 220 flow: Down spacing: 8
+                        row_reg := View{
+                            width: Fill height: 32 flow: Right spacing: 12
+                            en_reg := KitLabel{ text: "Geist UI 123" }
+                            zh_reg := KitLabel{ text: "你好哈哈测试，繁體輸入臺灣，こんにちは、筱龘镕" }
+                        }
+                        row_mono := View{
+                            width: Fill height: 32 flow: Right spacing: 12
+                            en_mono := Label{
+                                padding: 0
+                                text: "let x = 42;"
+                                draw_text +: { text_style: mod.kit.mono{ font_size: 10.25 line_spacing: 1.55 } }
+                            }
+                            zh_mono := Label{
+                                padding: 0
+                                text: "// 中文注释 繁體 筱龘镕"
+                                draw_text +: { text_style: mod.kit.mono{ font_size: 10.25 line_spacing: 1.55 } }
+                            }
+                        }
+                        inp := KitTextInput{
+                            width: 320
+                            text: "你好世界 · 繁體中文 · 筱龘镕"
+                        }
+                    }
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+
+            draw_headless(&mut cx, &mut root, 2.0);
+
+            for (en_id, zh_id, label) in [
+                (ids!(en_reg), ids!(zh_reg), "Geist + NotoSansSC"),
+                (ids!(en_mono), ids!(zh_mono), "LiberationMono + NotoSansSC"),
+            ] {
+                let en_node = inspect_node::<Label>(&cx, &root.widget(&cx, en_id));
+                let zh_node = inspect_node::<Label>(&cx, &root.widget(&cx, zh_id));
+                let en_line = &en_node.text.as_ref().unwrap().lines[0];
+                let zh_line = &zh_node.text.as_ref().unwrap().lines[0];
+                assert!(
+                    (en_line.baseline - zh_line.baseline).abs() <= 0.02,
+                    "{label} baseline shifted: en={} vs zh={}",
+                    en_line.baseline,
+                    zh_line.baseline
+                );
+                assert!(
+                    (en_line.rect.h - zh_line.rect.h).abs() <= 0.02,
+                    "{label} line height shifted: en={} vs zh={}",
+                    en_line.rect.h,
+                    zh_line.rect.h
+                );
+            }
+
+            let inp_w = root.widget(&cx, ids!(inp));
+            let inp_node = inspect_node::<KitTextInput>(&cx, &inp_w);
+            assert_eq!(inp_node.value, "你好世界 · 繁體中文 · 筱龘镕");
+            // After initial lazy-tier load (`cjk_tier0`, `cjk_core`, `cjk_ext`), re-laying out
+            // Simplified + Traditional + Kana + Rare CJK must produce zero new missing glyphs.
+            let fonts_rc =
+                cx.get_global::<std::rc::Rc<
+                    std::cell::RefCell<makepad_widgets::makepad_draw::text::fonts::Fonts>,
+                >>()
+                .clone();
+            let baseline_missing = fonts_rc.borrow().missing_glyphs();
+            inp_w.borrow_mut::<KitTextInput>().unwrap().set_text(
+                &mut cx,
+                "你好哈哈测试 · 繁體臺灣香港 · こんにちはカタカナ · 筱龘镕",
+            );
+            draw_headless(&mut cx, &mut root, 2.0);
+            assert_eq!(fonts_rc.borrow().missing_glyphs(), baseline_missing);
         });
     }
 }

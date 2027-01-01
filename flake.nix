@@ -98,6 +98,10 @@
               url = "https://raw.githubusercontent.com/google/fonts/87a44ad3d4535f7b3a5a715a08e8944f144afd06/ofl/geist/Geist%5Bwght%5D.ttf";
               hash = "sha256-c4lOBEjK6QqStsL4cyt7uay3uUxBi/9Vna1KGOHellk=";
             };
+            NOTO_SANS_SC_SOURCE = pkgs.fetchurl {
+              url = "https://raw.githubusercontent.com/google/fonts/87a44ad3d4535f7b3a5a715a08e8944f144afd06/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf";
+              hash = "sha256-owQYEaeMNhsd5Q+VPIBeAkSVHCHFvUEvcjLvDYma8No=";
+            };
             shellHook = ''
               python3 -c 'import fontTools; print("fontTools", fontTools.__version__)'
             '';

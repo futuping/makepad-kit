@@ -13,6 +13,7 @@ sharing one set of font, icon, CSS and JS runtime assets under `OUT_DIR` (defaul
 """
 
 import hashlib
+import json
 from pathlib import Path
 import os
 import re
@@ -888,6 +889,101 @@ def main() -> None:
             raise RuntimeError(f"Expected snippet for {label!r} not found in packaged JS runtime")
         return source.replace(old, new, 1)
 
+    # Build content-addressed SHA-256 manifest of all packaged font & icon resources so
+    # `window.caches` (`CacheStorage`) persists across `Ctrl+Shift+R` hard reloads and
+    # GitHub Pages `max-age=600` expirations while auto-invalidating on any asset change.
+    asset_hashes: dict[str, str] = {}
+    for res_dir_name in ("makepad_kit/resources", "makepad_widgets/resources"):
+        res_dir = OUT_DIR / res_dir_name
+        if res_dir.is_dir():
+            for asset_file in sorted(res_dir.rglob("*")):
+                if asset_file.is_file():
+                    rel_key = asset_file.relative_to(OUT_DIR).as_posix()
+                    asset_hashes[rel_key] = hashlib.sha256(asset_file.read_bytes()).hexdigest()[:16]
+    asset_hashes_json = json.dumps(asset_hashes, sort_keys=True, separators=(",", ":"))
+
+    asset_cache_runtime = (
+        f'const MAKEPAD_ASSET_HASHES={asset_hashes_json};\n'
+        'const MAKEPAD_ASSET_CACHE="makepad-kit-assets-v1";\n'
+        'const _mkAssetMem=new Map();\n'
+        'let _mkResT0,_mkResCore,_mkWakeExt=null,_mkExtUrgent=false;\n'
+        'const _mkTier0Done=new Promise(r=>{_mkResT0=r;});\n'
+        'const _mkCoreDone=new Promise(r=>{_mkResCore=r;});\n'
+        'function makepadExpediteExtCjk(){_mkExtUrgent=true;if(_mkWakeExt){const w=_mkWakeExt;_mkWakeExt=null;w();}}\n'
+        'function makepadMatchStaticAsset(url){\n'
+        'if(typeof url!=="string")return null;\n'
+        'const clean=url.split(/[?#]/,1)[0];\n'
+        'const m=/(?:^|\\/)(makepad_(?:kit|widgets)\\/resources\\/.+)$/.exec(clean);\n'
+        'if(!m)return null;\n'
+        'const rel=m[1];\n'
+        'return Object.prototype.hasOwnProperty.call(MAKEPAD_ASSET_HASHES,rel)?rel:null;\n'
+        '}\n'
+        'async function _mkOpenAssetCache(){\n'
+        'try{if(typeof caches!=="undefined"&&caches?.open)return await caches.open(MAKEPAD_ASSET_CACHE);}catch(_){}\n'
+        'return null;\n'
+        '}\n'
+        'function _mkCacheKey(rel){return new URL(`/__makepad_asset__/${rel}?v=${MAKEPAD_ASSET_HASHES[rel]}`,location.origin).href;}\n'
+        'function _mkFetchAsset(rel,fallbackUrl){\n'
+        'let entry=_mkAssetMem.get(rel);\n'
+        'if(entry)return entry;\n'
+        'const isT0=rel.endsWith("/NotoSansSC-Tier0.ttf");\n'
+        'const isCore=rel.endsWith("/NotoSansSC-Core.ttf");\n'
+        'const isExt=rel.endsWith("/NotoSansSC-Ext.ttf");\n'
+        'const markDone=()=>{if(isT0)_mkResT0();else if(isCore)_mkResCore();};\n'
+        'const promise=(async()=>{\n'
+        'const cache=await _mkOpenAssetCache();\n'
+        'const ckey=cache?_mkCacheKey(rel):null;\n'
+        'if(cache&&ckey){\n'
+        'try{const hit=await cache.match(ckey);if(hit){const buf=await hit.arrayBuffer();if(buf&&buf.byteLength>0){markDone();return buf;}}}catch(_){}\n'
+        '}\n'
+        'if(isCore){await _mkTier0Done;}\n'
+        'else if(isExt){await _mkCoreDone;if(!_mkExtUrgent)await new Promise(r=>{const t=setTimeout(()=>{_mkWakeExt=null;r();},600);_mkWakeExt=()=>{clearTimeout(t);r();};});}\n'
+        'const targetUrl=fallbackUrl||new URL("../"+rel,import.meta.url).href;\n'
+        'const resp=await fetch(targetUrl);\n'
+        'if(!resp.ok)throw new Error(`HTTP ${resp.status}`);\n'
+        'const buf=await resp.arrayBuffer();\n'
+        'if(cache&&ckey&&buf.byteLength>0){\n'
+        'try{cache.put(ckey,new Response(buf.slice(0),{headers:{"content-type":"application/octet-stream"}})).catch(()=>{});}catch(_){}\n'
+        '}\n'
+        'markDone();\n'
+        'return buf;\n'
+        '})().catch(err=>{markDone();_mkAssetMem.delete(rel);throw err;});\n'
+        'entry={promise,refs:0,delivered:0};\n'
+        '_mkAssetMem.set(rel,entry);\n'
+        'return entry;\n'
+        '}\n'
+        'function makepadReleaseStaticAsset(rel){\n'
+        'const e=_mkAssetMem.get(rel);\n'
+        'if(e&&e.refs<=0&&e.delivered>0)_mkAssetMem.delete(rel);\n'
+        '}\n'
+        '(()=>{\n'
+        'for(const rel of[\n'
+        '"makepad_kit/resources/fonts/Geist-Regular.ttf",\n'
+        '"makepad_kit/resources/fonts/Geist-Medium.ttf",\n'
+        '"makepad_kit/resources/fonts/Geist-SemiBold.ttf",\n'
+        '"makepad_kit/resources/fonts/KitText-Medium.ttf",\n'
+        '"makepad_widgets/resources/LiberationMono-Regular.ttf",\n'
+        '"makepad_widgets/resources/jetbrains_mono_variable.ttf",\n'
+        '"makepad_kit/resources/fonts/NotoSansSC-Tier0.ttf"\n'
+        '])if(MAKEPAD_ASSET_HASHES[rel])_mkFetchAsset(rel,null).promise.catch(()=>{});\n'
+        'setTimeout(async()=>{\n'
+        'const cache=await _mkOpenAssetCache();\n'
+        'if(!cache)return;\n'
+        'try{\n'
+        'const valid=new Set(Object.keys(MAKEPAD_ASSET_HASHES).map(_mkCacheKey));\n'
+        'for(const req of await cache.keys())if(req.url.includes("/__makepad_asset__/")&&!valid.has(req.url))cache.delete(req).catch(()=>{});\n'
+        '}catch(_){}\n'
+        '},3500);\n'
+        '})();'
+    )
+
+    web_js = replace_exact(
+        web_js,
+        'import{MakepadA11y}from"./a11y.js"',
+        'import{MakepadA11y}from"./a11y.js"\n' + asset_cache_runtime,
+        "web.js content-addressed CacheStorage & 3-tier NotoSansSC waterfall preloader",
+    )
+
     web_js = replace_exact(
         web_js,
         "const send=async(kind,data)=>{",
@@ -966,6 +1062,7 @@ def main() -> None:
         "this.flush_pending_mouse_move();\n"
         "this.flush_pending_wheel(frame_ms);\n"
         "}\n"
+        "expediteFullCjk(){makepadExpediteExtCjk();}\n"
         "FromWasmRequestAnimationFrameAt(args){",
         "web.js browser shortcut & coalesced input helpers",
     )
@@ -1291,6 +1388,74 @@ def main() -> None:
         "return false\n"
         "}",
         "web.js touchend text focus",
+    )
+    web_js = replace_exact(
+        web_js,
+        "fetch(entry.fetch_url,{\n"
+        "method:entry.method,\n"
+        "headers:entry.headers,\n"
+        "body:entry.body,\n"
+        "signal:entry.controller.signal,\n"
+        "redirect:\"manual\",\n"
+        "}).then(async response=>{",
+        "const _staticRel=(entry.method===\"GET\"&&!entry.is_archive_range)?makepadMatchStaticAsset(entry.fetch_url):null;\n"
+        "if(_staticRel){\n"
+        "const _ent=_mkFetchAsset(_staticRel,entry.fetch_url);\n"
+        "_ent.refs+=1;\n"
+        "_ent.promise.then(buf=>{\n"
+        "_ent.refs=Math.max(0,_ent.refs-1);_ent.delivered+=1;\n"
+        "if(entry.controller.signal.aborted)return;\n"
+        "arm_stall_timer();\n"
+        "const u8=new Uint8Array(buf);\n"
+        "const headers_u8=this.string_to_u8(\"content-type: application/octet-stream\\r\\n\");\n"
+        "const body_u8=this.array_to_u8(u8);\n"
+        "entry.response_bytes=u8.length;\n"
+        "this.exports.wasm_network_http_response(entry.request_id_lo,entry.request_id_hi,entry.metadata_id_lo,entry.metadata_id_hi,200,headers_u8.ptr,headers_u8.len,body_u8.ptr,body_u8.len);\n"
+        "queueMicrotask(()=>makepadReleaseStaticAsset(_staticRel));\n"
+        "}).catch(error=>{\n"
+        "_ent.refs=Math.max(0,_ent.refs-1);\n"
+        "console.error(\"[makepad][http][err]\",entry.method,entry.fetch_url,\"\"+error);\n"
+        "const message_u8=this.string_to_u8(\"\"+error);\n"
+        "this.exports.wasm_network_http_error(entry.request_id_lo,entry.request_id_hi,entry.metadata_id_lo,entry.metadata_id_hi,message_u8.ptr,message_u8.len);\n"
+        "}).finally(()=>{\n"
+        "this.network_http_finish(entry);\n"
+        "});\n"
+        "return;\n"
+        "}\n"
+        "fetch(entry.fetch_url,{\n"
+        "method:entry.method,\n"
+        "headers:entry.headers,\n"
+        "body:entry.body,\n"
+        "signal:entry.controller.signal,\n"
+        "redirect:\"manual\",\n"
+        "}).then(async response=>{",
+        "web.js network_http_dispatch CacheStorage & 3-tier NotoSansSC waterfall interception",
+    )
+    web_js = replace_exact(
+        web_js,
+        "FromWasmHTTPRequest(args){\nconst req=new XMLHttpRequest();",
+        "FromWasmHTTPRequest(args){\n"
+        "const _m=(args.method||\"GET\").toUpperCase();\n"
+        "const _rel=_m===\"GET\"?makepadMatchStaticAsset(args.url):null;\n"
+        "if(_rel){\n"
+        "const rlo=args.request_id_lo,rhi=args.request_id_hi,mlo=args.metadata_id_lo,mhi=args.metadata_id_hi,furl=args.url,fhdr=args.headers;\n"
+        "const ent=_mkFetchAsset(_rel,furl);\n"
+        "ent.refs+=1;\n"
+        "ent.promise.then(buf=>{\n"
+        "ent.refs=Math.max(0,ent.refs-1);ent.delivered+=1;\n"
+        "this.to_wasm.ToWasmHTTPResponse({request_id_lo:rlo,request_id_hi:rhi,metadata_id_lo:mlo,metadata_id_hi:mhi,status:200,body:buf,headers:\"content-type: application/octet-stream\\r\\n\"});\n"
+        "queueMicrotask(()=>makepadReleaseStaticAsset(_rel));\n"
+        "this.do_wasm_pump();\n"
+        "},()=>{\n"
+        "ent.refs=Math.max(0,ent.refs-1);\n"
+        "this._fromWasmHttpXhr({method:\"GET\",url:furl,headers:fhdr,body:{ptr:0,len:0},request_id_lo:rlo,request_id_hi:rhi,metadata_id_lo:mlo,metadata_id_hi:mhi});\n"
+        "});\n"
+        "return;\n"
+        "}\n"
+        "this._fromWasmHttpXhr(args);\n"
+        "}\n"
+        "_fromWasmHttpXhr(args){\nconst req=new XMLHttpRequest();",
+        "web.js FromWasmHTTPRequest CacheStorage & waterfall asset interception",
     )
     web_js_path.write_text(web_js, encoding="utf-8")
 
@@ -2011,6 +2176,7 @@ def main() -> None:
         "beginComposition(id,el){\n"
         "const node=this.nodes.get(id);\n"
         "if(!node||this.has(node,\"read_only\")||this.has(node,\"disabled\"))return;\n"
+        "this.app.expediteFullCjk?.();\n"
         "this.composing.add(id);\n"
         "const s0=el.selectionStart??el.value.length,s1=el.selectionEnd??s0;\n"
         "this.compState.set(el,{\n"
@@ -2113,12 +2279,15 @@ def main() -> None:
     )
     a11y_js_path.write_text(a11y_js, encoding="utf-8")
 
-    # Verify all required Geist / KitText font strikes and all bundled Lucide icons were packaged.
+    # Verify all required Geist / KitText / NotoSansSC font assets and bundled Lucide icons were packaged.
     required_assets = [
         "makepad_kit/resources/fonts/Geist-Regular.ttf",
         "makepad_kit/resources/fonts/Geist-Medium.ttf",
         "makepad_kit/resources/fonts/Geist-SemiBold.ttf",
         "makepad_kit/resources/fonts/KitText-Medium.ttf",
+        "makepad_kit/resources/fonts/NotoSansSC-Tier0.ttf",
+        "makepad_kit/resources/fonts/NotoSansSC-Core.ttf",
+        "makepad_kit/resources/fonts/NotoSansSC-Ext.ttf",
     ] + [
         f"makepad_kit/resources/icons/{svg.name}"
         for svg in sorted((ROOT / "crates/kit/resources/icons").glob("*.svg"))

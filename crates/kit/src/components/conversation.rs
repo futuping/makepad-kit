@@ -176,9 +176,9 @@ script_mod! {
             avatar_lbl := Label{
                 width: Fit
                 padding: 0
-                ink_centered: true
                 text: "MA"
                 draw_text +: {
+                    ink_centered: true
                     color: p.foreground
                     text_style: mod.kit.semibold{ font_size: 9.5, line_spacing: 1.0 }
                 }

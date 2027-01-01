@@ -35,3 +35,19 @@ nix develop .#fonts --no-update-lock-file --command python3 scripts/build-button
 ```
 
 Omit `--check` only for an intentional rebuild, then review the visual tests. The font inputs and Python tools are locked. CoreText is provided by the host and can change between OS versions. The M0 check used macOS 27.0.1 and fontTools 4.66.0, producing SHA-256 `d87f43ccecddfbab10a10af876d445eb5d3255f5e584dbe71d995575baa91f56`.
+
+## Google Noto Sans SC 3-tier CJK slices
+
+`NotoSansSC-Tier0.ttf`, `NotoSansSC-Core.ttf`, and `NotoSansSC-Ext.ttf` are deterministic static weight-400 TrueType (`glyf`) slices of Google's [Noto Sans SC variable TTF](https://github.com/google/fonts/blob/87a44ad3d4535f7b3a5a715a08e8944f144afd06/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf) (upstream SHA-256 `a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da`), distributed under the [SIL Open Font License 1.1](OFL.txt) (`(c) 2014-2021 Adobe, with Reserved Font Name 'Source'`).
+
+To eliminate `.notdef` (`☒`) fallback flashes on cold or hard-refreshed (`Ctrl+Shift+R`) WebGL2 loads while pairing `Geist` with modern sans-serif CJK UI typography across Web and Native Desktop, [scripts/build-cjk-fonts.py](../../../../scripts/build-cjk-fonts.py) partitions all non-ASCII glyphs into three disjoint tiers with `hhea`/`OS/2` line-box metrics (`1005 / -295` @ `1000 upem`) aligned 1:1 to `Geist`:
+
+- `NotoSansSC-Tier0.ttf` (`412,712` bytes, SHA-256 `13fc71dbecae9caa0210993299e1f50ee372ce7b1f404699bf5ea357b144760a`): Top ~1,850 highest-frequency Simplified & Traditional Chinese characters + full CJK punctuation, prefetched concurrently with WebAssembly startup.
+- `NotoSansSC-Core.ttf` (`2,590,160` bytes, SHA-256 `ccd1720c573683fcced75e3a7dddf0656f738b0470fae158f0eecb2ba1d5c0ba`): Disjoint remainder of GB2312 L1+L2, Big5 Level-1 Common Traditional, Hiragana, Katakana, and Bopomofo.
+- `NotoSansSC-Ext.ttf` (`7,453,620` bytes, SHA-256 `a7b7ec2fc6f41de53a6fd05dd10d5efd0eb17968204eb323a17895cc05310e3c`): Disjoint remainder of all 30,795 non-ASCII `Noto Sans SC` glyphs.
+
+Validate reproducibly with:
+
+```sh
+nix develop .#fonts --no-update-lock-file --command python3 scripts/build-cjk-fonts.py --check
+```

@@ -462,6 +462,19 @@ script_mod! {
                 return s.result
             }
         }
+
+        warm_semibold_style: mod.kit.semibold{
+            font_size: 10.0
+            line_spacing: 1.0
+        }
+        warm_mono_style: mod.kit.mono{
+            font_size: 10.0
+            line_spacing: 1.0
+        }
+        warm_button_style: mod.kit.button_text{
+            font_size: 10.0
+            line_spacing: 1.0
+        }
     }
 }
 
@@ -563,6 +576,12 @@ pub struct KitHost {
     draw_tip_text: DrawText,
     #[live]
     draw_menu_scrollbar: DrawKitMenuScrollbar,
+    #[live]
+    warm_semibold_style: TextStyle,
+    #[live]
+    warm_mono_style: TextStyle,
+    #[live]
+    warm_button_style: TextStyle,
 
     #[live(true)]
     #[visible]
@@ -636,6 +655,18 @@ pub struct KitHost {
     #[cfg(target_arch = "wasm32")]
     #[rust]
     shaders_prewarmed: bool,
+    #[cfg(target_arch = "wasm32")]
+    #[rust]
+    cjk_warmup_scheduled: bool,
+    #[cfg(target_arch = "wasm32")]
+    #[rust]
+    cjk_warmup_frame: NextFrame,
+    #[cfg(target_arch = "wasm32")]
+    #[rust]
+    cjk_shaper_ready: bool,
+    #[cfg(target_arch = "wasm32")]
+    #[rust]
+    last_cjk_resource_gen: u64,
 }
 
 impl ScriptHook for KitHost {
@@ -662,9 +693,16 @@ impl ScriptHook for KitHost {
         self.base_shortcut_ink = Some(self.draw_shortcut_text.color);
         self.base_section_ink = Some(self.draw_section_text.color);
         self.base_tip_ink = Some(self.draw_tip_text.color);
+        let _ = (
+            &self.warm_semibold_style,
+            &self.warm_mono_style,
+            &self.warm_button_style,
+        );
         #[cfg(target_arch = "wasm32")]
         {
             self.shaders_prewarmed = false;
+            self.cjk_warmup_scheduled = false;
+            self.cjk_shaper_ready = false;
         }
         let cx = vm.cx_mut();
         let _ = ensure_bus(cx);
@@ -2131,6 +2169,43 @@ impl KitHost {
             }
         }
     }
+
+    /// Warms all 5 `mod.kit.*` font families (`regular`, `medium`, `semibold`, `mono`,
+    /// `button_text`) for CJK rendering in the background after Frame 0 so the user's
+    /// first committed Chinese character renders synchronously on Frame 0 with zero
+    /// `.notdef` (`☒`) fallback flash.
+    #[cfg(target_arch = "wasm32")]
+    fn prewarm_cjk_font_families(&mut self, cx: &mut Cx) {
+        // Spans Tier 0 ('中', U+4E2D), Tier 1 Core ('筱', U+7B71), and Full ('龘', U+9F98)
+        // so each tier's `FontFace` and `rustybuzz` shape plan are compiled in the background
+        // the moment its HTTP / CacheStorage response lands in `CxScriptResources`.
+        const PROBE: &str = "\u{4E2D}\u{7B71}\u{9F98}";
+        let saved_style = self.draw_section_text.text_style.clone();
+        let styles = [
+            self.draw_item_text.text_style.clone(),
+            saved_style.clone(),
+            self.warm_semibold_style.clone(),
+            self.warm_mono_style.clone(),
+            self.warm_button_style.clone(),
+        ];
+        let mut all_complete = true;
+        for style in styles {
+            self.draw_section_text.text_style = style;
+            let laid =
+                self.draw_section_text
+                    .layout(cx, 0.0, 0.0, None, false, Align::default(), PROBE);
+            self.draw_section_text.text_style.ensure_fonts_loaded(cx);
+            let _ = self.draw_section_text.text_style.get_or_shape(cx, PROBE);
+            if laid.has_missing_glyph {
+                all_complete = false;
+            }
+        }
+        self.draw_section_text.text_style = saved_style;
+        self.last_cjk_resource_gen = cx.script_resource_generation();
+        if all_complete {
+            self.cjk_shaper_ready = true;
+        }
+    }
 }
 
 impl Widget for KitHost {
@@ -2617,6 +2692,18 @@ impl Widget for KitHost {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
         if !self.is_active || !self.visible {
             return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            if self.cjk_warmup_frame.is_event(event).is_some() {
+                self.prewarm_cjk_font_families(cx);
+            } else if !self.cjk_shaper_ready
+                && self.cjk_warmup_scheduled
+                && matches!(event, Event::NetworkResponses(_))
+                && cx.script_resource_generation() != self.last_cjk_resource_gen
+            {
+                self.prewarm_cjk_font_families(cx);
+            }
         }
         let pass_id = self.last_pass_id;
         if matches!(
@@ -3252,6 +3339,11 @@ impl Widget for KitHost {
                 self.draw_menu_scrollbar.open_t = 0.0;
                 self.draw_menu_scrollbar.draw_abs(cx, off);
                 self.draw_menu_scrollbar.open_t = saved_sb_t;
+            }
+            #[cfg(target_arch = "wasm32")]
+            if !self.cjk_warmup_scheduled && pass_size.x > 0.0 && pass_size.y > 0.0 {
+                self.cjk_warmup_scheduled = true;
+                self.cjk_warmup_frame = cx.cx.new_next_frame();
             }
             Self::end_layer_list(&mut host_list, cx);
             self.host_draw_list = Some(host_list);

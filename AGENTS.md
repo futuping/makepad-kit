@@ -113,6 +113,9 @@
 6. **WebGL2 `KHR_parallel_shader_compile` 异步链接导致首次展开 `Select` 等浮层短暂裸字无背景卡片陷阱**
    - **根因**：浏览器启用 `KHR_parallel_shader_compile` 后，WebGL2 着色器仅在首次发出绘制调用时入队后台编译，编译完成前 `web_gl.js` 直接丢弃对应 `FromWasmDrawCall`（`if (shader.pending) return`）。由于 `DrawText` 在首帧已编译完毕，而 `KitHost` 的 `draw_menu_surface` / `draw_menu_item` 等浮层着色器直到用户首次点开下拉框才触发编译，若此前连续浏览大量组件页占满 ANGLE 编译队列，会出现约 `100～200ms` 选项文字裸露在底层代码框上而无白色弹层卡片、高亮条和勾选符的闪烁帧。
    - **标准解法**：在 `KitHost::draw_walk`（`target_arch = "wasm32"`）首帧及每次 `LiveEdit` 主题重载后，于屏外 `(-256, -256)` 以 `open_t = 0.0` 预热 `draw_menu_surface`、`draw_menu_item`、`draw_context_item`、`draw_tip_surface` 与 `draw_menu_scrollbar`，确保所有浮层在用户首次交互第 0 帧即完整渲染。
+7. **`Ctrl+Shift+R` 强刷后首次输入汉字短暂显示交叉矩形（`.notdef` `☒`）再变汉字陷阱**
+   - **根因**：① 门户首屏改为纯英文后，启动阶段不再触发 `LazyFontFamily::Cjk`；② 上游默认中文字体为单文件 `19.1 MB` 手写楷体 `LXGWWenKaiRegular.ttf`，不仅与 `shadcn/ui` 的 `Geist` 无衬线风格不搭，且直到首个汉字 `compositionend` 上屏字形缺失时才首次发起 XHR 下载；③ `Ctrl+Shift+R` 绕过浏览器 HTTP 缓存（叠加 GitHub Pages `max-age=600`），下载期间 Wasm 只能回退渲染 `Geist` 的 `glyph 0`（交叉矩形 `☒`）。
+   - **标准解法**：统一采用 **Google `Noto Sans SC`（SIL OFL 1.1 现代无衬线黑体，`hhea` `1005/-295` 1:1 对齐 `Geist` 零基线偏移）** 并由 `scripts/build-cjk-fonts.py` 切分为三层无重叠静态 `.ttf`（`NotoSansSC-Tier0.ttf` `~280 KiB` gzipped 高频字+全标点、`NotoSansSC-Core.ttf` `~1.5 MiB` gzipped 简繁常用全集、`NotoSansSC-Ext.ttf` 罕用扩展全集）；`web.js` 基于构建期 SHA-256 清单通过 `window.caches`（`CacheStorage`，不受 `Ctrl+Shift+R` 清除且版本变更自动淘汰）持久化缓存全部静态资源，在模块加载 `t = 0ms` 与 Wasm 下载编译并发预取 `Tier0`，配合分级瀑布队列与 `KitHost` 第 1 帧后台 `FontFace` / `rustybuzz` 塑形计划预热，确保首次及强刷后汉字上屏第 0 帧即无损渲染。
 
 ### 3.6 自动化验证工具 (`ego-browser`、`makepad-remote`、`gh`) 规范
 

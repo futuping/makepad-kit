@@ -99,7 +99,7 @@ script_mod! {
         }
 
         draw_title +: {
-            text_style: theme.font_bold {
+            text_style: mod.kit.semibold {
                 font_size: 10.5
                 line_spacing: 1.25
             }
@@ -107,7 +107,7 @@ script_mod! {
         }
 
         draw_meta +: {
-            text_style: theme.font_regular {
+            text_style: mod.kit.regular {
                 font_size: 9.25
                 line_spacing: 1.25
             }
@@ -115,7 +115,7 @@ script_mod! {
         }
 
         draw_row_text +: {
-            text_style: theme.font_regular {
+            text_style: mod.kit.regular {
                 font_size: 10.0
                 line_spacing: 1.25
             }
