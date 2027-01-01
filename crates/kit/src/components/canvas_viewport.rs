@@ -900,7 +900,8 @@ impl Widget for KitCanvasViewport {
                         return;
                     }
                 }
-                if cx.has_key_focus(self.draw_surface.area())
+                if !self.draw_surface.area().is_empty()
+                    && cx.has_key_focus(self.draw_surface.area())
                     && !navigation::is_text_editor_focused(cx)
                 {
                     let step_pan = if ke.modifiers.shift { 64.0 } else { 20.0 };

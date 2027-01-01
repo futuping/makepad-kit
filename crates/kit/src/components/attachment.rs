@@ -80,6 +80,10 @@ script_mod! {
             svg: mod.kit.icons.close
             color: p.muted
         }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_ext_text +: {
             color: p.foreground
             text_style: mod.kit.mono{ font_size: 8.75, line_spacing: 1.0 }
@@ -101,7 +105,7 @@ script_mod! {
     }
 }
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitAttachment {
     #[uid]
     uid: WidgetUid,
@@ -112,7 +116,6 @@ pub struct KitAttachment {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live(false)]
     compact: bool,
@@ -151,8 +154,9 @@ pub struct KitAttachment {
     ring_color: Vec4,
 
     #[live]
-    #[redraw]
     draw_card: DrawKitEuclideanBox,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_badge: DrawKitEuclideanBox,
     #[live]
@@ -184,6 +188,70 @@ pub struct KitAttachment {
     hovered_remove: bool,
     #[rust]
     focus_visible: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitAttachment {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.draw_card.area()
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            if !visible {
+                self.text_spans.clear();
+            }
+            self.draw_card.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_card.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.draw_card.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitAttachment {
@@ -255,6 +323,16 @@ impl Widget for KitAttachment {
                 self.draw_card.redraw(cx);
             }
         }
+        if !self.draw_card.area().is_empty() && cx.has_key_focus(self.draw_card.area()) {
+            if let Event::TextCopy(tc) = event {
+                if tc.response.borrow().is_none() {
+                    let txt = self.text_spans.get_full_text(self.visible);
+                    if !txt.is_empty() {
+                        *tc.response.borrow_mut() = Some(txt);
+                    }
+                }
+            }
+        }
         match event.hits(cx, self.draw_card.area()) {
             Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
                 cx.set_cursor(MouseCursor::Hand);
@@ -289,6 +367,16 @@ impl Widget for KitAttachment {
                 }
             }
             Hit::KeyDown(ke) if !ke.is_repeat => match ke.key_code {
+                KeyCode::KeyC
+                    if (ke.modifiers.logo || ke.modifiers.control)
+                        && !ke.modifiers.alt
+                        && !ke.modifiers.shift =>
+                {
+                    let txt = self.text_spans.get_full_text(self.visible);
+                    if !txt.is_empty() {
+                        cx.copy_to_clipboard(&txt);
+                    }
+                }
                 KeyCode::Delete | KeyCode::Backspace => {
                     cx.widget_action(self.uid, KitAttachmentAction::Removed(self.file_id.clone()));
                 }
@@ -313,9 +401,11 @@ impl Widget for KitAttachment {
 
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         if !self.visible {
+            self.text_spans.clear();
             return DrawStep::done();
         }
         self.retry_rect = None;
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         let focused = self.focus_visible
             && !self.draw_card.area().is_empty()
             && cx.cx.cx.has_key_focus(self.draw_card.area());
@@ -344,7 +434,7 @@ impl Widget for KitAttachment {
                 .layout(cx, 0.0, 0.0, None, false, Align::default(), &self.ext_badge);
         let ew = (el.size_in_lpxs.width * self.draw_ext_text.font_scale) as f64;
         let eh = (el.size_in_lpxs.height * self.draw_ext_text.font_scale) as f64;
-        self.draw_ext_text.draw_walk_laidout(
+        let er = self.draw_ext_text.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(
@@ -354,6 +444,17 @@ impl Widget for KitAttachment {
                 ..Walk::fit()
             },
             &el,
+        );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            er,
+            el,
+            &self.ext_badge,
+            None,
+            self.draw_ext_text.font_scale,
+            false,
+            " ",
         );
 
         let tx = br.pos.x + br.size.x + 10.0;
@@ -373,13 +474,24 @@ impl Widget for KitAttachment {
         } else {
             o.y + 9.0
         };
-        self.draw_name_text.draw_walk_laidout(
+        let nr = self.draw_name_text.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(tx, ny)),
                 ..Walk::fit()
             },
             &nl,
+        );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            nr,
+            nl,
+            &self.filename,
+            None,
+            self.draw_name_text.font_scale,
+            false,
+            "\t",
         );
 
         if !self.compact {
@@ -403,13 +515,24 @@ impl Widget for KitAttachment {
                 Align::default(),
                 &meta,
             );
-            self.draw_meta_text.draw_walk_laidout(
+            let mr = self.draw_meta_text.draw_walk_laidout(
                 cx,
                 Walk {
                     abs_pos: Some(dvec2(tx, o.y + 27.0)),
                     ..Walk::fit()
                 },
                 &ml,
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                mr,
+                ml,
+                &meta,
+                None,
+                self.draw_meta_text.font_scale,
+                false,
+                " · ",
             );
             if self.phase == AttachmentPhase::Failed {
                 self.retry_rect = Some(Rect {

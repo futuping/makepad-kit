@@ -348,7 +348,8 @@ impl Widget for KitMiniMap {
                 if ke.key_code == KeyCode::Escape && self.frozen_drag_tf.take().is_some() {
                     return;
                 }
-                if cx.has_key_focus(self.draw_frame.area())
+                if !self.draw_frame.area().is_empty()
+                    && cx.has_key_focus(self.draw_frame.area())
                     && !navigation::is_text_editor_focused(cx)
                 {
                     if let Some(vp) = self.snapshot.viewport_world_rect {

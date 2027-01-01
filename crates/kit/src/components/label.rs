@@ -18,6 +18,9 @@ script_mod! {
         width: Fit
         height: Fit
         padding: 0
+        draw_selection +: {
+            color: p.selection
+        }
         draw_text +: {
             ink_centered: false
             color_dither: 0.0

@@ -102,6 +102,11 @@ script_mod! {
             }
         }
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_title +: {
             color: p.foreground
             text_style: mod.kit.medium{
@@ -195,6 +200,8 @@ pub struct KitToastCard {
     #[live]
     draw_bg: DrawKitToastCard,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_title: DrawText,
     #[live]
     draw_description: DrawText,
@@ -231,6 +238,8 @@ pub struct KitToastCard {
     visible_flag: bool,
     #[rust]
     spec: Option<ToastSpec>,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl WidgetNode for KitToastCard {
@@ -281,6 +290,35 @@ impl WidgetNode for KitToastCard {
         }
         self.action_btn.find_widgets_from_point(cx, point, found);
         self.close_btn.find_widgets_from_point(cx, point, found);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible_flag)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible_flag, Some(self.draw_bg.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible_flag)
     }
 }
 
@@ -351,6 +389,7 @@ impl Widget for KitToastCard {
         let Some(spec) = self.spec.clone() else {
             return DrawStep::done();
         };
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
 
         self.draw_bg.is_destructive = if spec.tone == ToastTone::Destructive {
             1.0
@@ -467,7 +506,18 @@ impl Widget for KitToastCard {
                 Align::default(),
                 &spec.title,
             );
-            self.draw_title.draw_walk_laidout(cx, Walk::fit(), &laid);
+            let rect = self.draw_title.draw_walk_laidout(cx, Walk::fit(), &laid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                rect,
+                laid,
+                &spec.title,
+                None,
+                self.draw_title.font_scale,
+                self.draw_title.ink_centered,
+                "\n",
+            );
         }
         if !spec.description.trim().is_empty() {
             let laid = self.draw_description.layout(
@@ -479,8 +529,20 @@ impl Widget for KitToastCard {
                 Align::default(),
                 &spec.description,
             );
-            self.draw_description
+            let rect = self
+                .draw_description
                 .draw_walk_laidout(cx, Walk::fit(), &laid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                rect,
+                laid,
+                &spec.description,
+                None,
+                self.draw_description.font_scale,
+                self.draw_description.ink_centered,
+                "\n",
+            );
         }
         cx.end_turtle();
 
@@ -600,6 +662,111 @@ impl WidgetNode for KitToast {
         for card in self.card_widgets.iter().take(vis_len) {
             card.find_widgets_from_point(cx, point, found);
         }
+    }
+
+    fn selection_text_len(&self) -> usize {
+        if !self.visible
+            || (crate::selection::in_selectable_host()
+                && !crate::selection::in_overlay_selection_query())
+        {
+            return 0;
+        }
+        let vis_len = self.queue.visible().len();
+        let parts = crate::selection::collect_child_selection_parts(
+            self.card_widgets
+                .iter()
+                .take(vis_len)
+                .map(|c| (c.clone(), "\n")),
+        );
+        crate::selection::parts_text_len(&parts)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if !self.visible
+            || (crate::selection::in_selectable_host()
+                && !crate::selection::in_overlay_selection_query())
+        {
+            return None;
+        }
+        let vis_len = self.queue.visible().len();
+        let parts = crate::selection::collect_child_selection_parts(
+            self.card_widgets
+                .iter()
+                .take(vis_len)
+                .map(|c| (c.clone(), "\n")),
+        );
+        crate::selection::parts_point_to_char_index(cx, self.area, &parts, abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        let vis_len = self.queue.visible().len();
+        let parts = crate::selection::collect_child_selection_parts(
+            self.card_widgets
+                .iter()
+                .take(vis_len)
+                .map(|c| (c.clone(), "\n")),
+        );
+        crate::selection::parts_selection_set(&parts, anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        crate::selection::parts_selection_clear(self.card_widgets.iter().cloned());
+    }
+
+    fn selection_select_all(&mut self) {
+        let vis_len = self.queue.visible().len();
+        let parts = crate::selection::collect_child_selection_parts(
+            self.card_widgets
+                .iter()
+                .take(vis_len)
+                .map(|c| (c.clone(), "\n")),
+        );
+        crate::selection::parts_selection_select_all(&parts);
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let vis_len = self.queue.visible().len();
+        let parts = crate::selection::collect_child_selection_parts(
+            self.card_widgets
+                .iter()
+                .take(vis_len)
+                .map(|c| (c.clone(), "\n")),
+        );
+        crate::selection::parts_get_text_for_range(&parts, start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let vis_len = self.queue.visible().len();
+        let parts = crate::selection::collect_child_selection_parts(
+            self.card_widgets
+                .iter()
+                .take(vis_len)
+                .map(|c| (c.clone(), "\n")),
+        );
+        crate::selection::parts_get_full_text(&parts)
+    }
+}
+
+impl KitToast {
+    pub fn active_selection_regions(&self) -> Vec<crate::selection::SelectableRegionSpec> {
+        if !self.visible {
+            return Vec::new();
+        }
+        let vis_len = self.queue.visible().len();
+        self.card_widgets
+            .iter()
+            .take(vis_len)
+            .filter(|c| !c.is_empty() && c.visible())
+            .map(|c| {
+                crate::selection::SelectableRegionSpec::overlay(c.clone(), None, None, None, false)
+            })
+            .collect()
     }
 }
 

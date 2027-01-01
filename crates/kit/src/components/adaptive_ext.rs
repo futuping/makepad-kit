@@ -228,6 +228,10 @@ script_mod! {
             svg: mod.kit.icons.chevron_right
             color: p.foreground
         }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_eyebrow +: {
             color: p.muted
             text_style: mod.kit.mono{ font_size: 9.0, line_spacing: 1.0 }
@@ -378,6 +382,9 @@ impl WidgetNode for KitSheet {
         self.view.set_visible(cx, visible);
     }
     fn redraw(&mut self, cx: &mut Cx) {
+        if let Some(dl) = &self.draw_list {
+            dl.redraw(cx);
+        }
         self.view.redraw(cx);
     }
     fn children(&self, visit: &mut dyn FnMut(LiveId, WidgetRef)) {
@@ -386,9 +393,68 @@ impl WidgetNode for KitSheet {
     fn find_widgets_from_point(&self, cx: &Cx, point: DVec2, found: &mut dyn FnMut(&WidgetRef)) {
         self.view.find_widgets_from_point(cx, point, found);
     }
+    fn selection_text_len(&self) -> usize {
+        if self.is_open {
+            self.view.selection_text_len()
+        } else {
+            0
+        }
+    }
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if self.is_open {
+            self.view.selection_point_to_char_index(cx, abs)
+        } else {
+            None
+        }
+    }
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        if self.is_open {
+            self.view.selection_set(anchor, cursor);
+        }
+    }
+    fn selection_clear(&mut self) {
+        self.view.selection_clear();
+    }
+    fn selection_select_all(&mut self) {
+        if self.is_open {
+            self.view.selection_select_all();
+        }
+    }
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if self.is_open {
+            self.view.selection_get_text_for_range(start, end)
+        } else {
+            String::new()
+        }
+    }
+    fn selection_get_full_text(&self) -> String {
+        if self.is_open {
+            self.view.selection_get_full_text()
+        } else {
+            String::new()
+        }
+    }
 }
 
 impl KitSheet {
+    pub fn active_selection_region(
+        &self,
+        cx: &mut Cx,
+    ) -> Option<crate::selection::SelectableRegionSpec> {
+        if !self.is_open {
+            return None;
+        }
+        let panel = self.view.widget(cx, ids!(panel));
+        let body = self.panel_direct_child(cx, live_id!(body));
+        Some(crate::selection::SelectableRegionSpec::overlay(
+            panel,
+            (!body.is_empty()).then_some(body),
+            Some(self.draw_scrim.area()),
+            None,
+            true,
+        ))
+    }
+
     pub fn set_side(&mut self, cx: &mut Cx, side: KitSheetSide) {
         self.runtime_side = side;
         self.side = side;
@@ -712,7 +778,7 @@ impl KitSheetRef {
 // 2. KitCarousel
 // ============================================================================
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitCarousel {
     #[uid]
     uid: WidgetUid,
@@ -723,7 +789,6 @@ pub struct KitCarousel {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live(false)]
     loop_slides: bool,
@@ -751,12 +816,13 @@ pub struct KitCarousel {
     ring_color: Vec4,
 
     #[live]
-    #[redraw]
     draw_card: DrawKitEuclideanBox,
     #[live]
     draw_nav_btn: DrawKitEuclideanBox,
     #[live]
     draw_dot: DrawKitEuclideanBox,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_prev: DrawSvg,
     #[live]
@@ -798,6 +864,68 @@ pub struct KitCarousel {
     hovered_next: bool,
     #[rust]
     focus_visible: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitCarousel {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.area
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.area.redraw(cx);
+        self.draw_card.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.area), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitCarousel {
@@ -906,7 +1034,22 @@ impl Widget for KitCarousel {
                 self.area.redraw(cx);
             }
         }
-        match event.hits(cx, self.area) {
+        let is_touch = matches!(event, Event::TouchUpdate(_));
+        let prev_rect = self.prev_rect;
+        let next_rect = self.next_rect;
+        let dots = self.dot_rects.clone();
+        let shift =
+            resolved_area_rect(cx, self.area).map_or(DVec2::default(), |r| r.pos - self.drawn_at);
+        match event.hits_with_test(cx, self.area, move |abs, rect, _| {
+            if !rect.contains(abs) {
+                return false;
+            }
+            if is_touch {
+                return true;
+            }
+            let pt = abs - shift;
+            prev_rect.contains(pt) || next_rect.contains(pt) || dots.iter().any(|r| r.contains(pt))
+        }) {
             Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
                 let pt = self.local_point(cx, fh.abs);
                 let hp = self.prev_rect.contains(pt) && self.state.can_prev();
@@ -993,6 +1136,7 @@ impl Widget for KitCarousel {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.dot_rects.clear();
         let focused =
             self.focus_visible && !self.area.is_empty() && cx.cx.cx.has_key_focus(self.area);
@@ -1024,13 +1168,24 @@ impl Widget for KitCarousel {
             let nl = self
                 .draw_number
                 .layout(cx, 0.0, 0.0, None, false, Align::default(), &num_txt);
-            self.draw_number.draw_walk_laidout(
+            let nrect = self.draw_number.draw_walk_laidout(
                 cx,
                 Walk {
                     abs_pos: Some(dvec2(card_x + 22.0, card_rect.pos.y + 20.0)),
                     ..Walk::fit()
                 },
                 &nl,
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                nrect,
+                nl,
+                &num_txt,
+                None,
+                self.draw_number.font_scale,
+                self.draw_number.ink_centered,
+                " ",
             );
             let el = self.draw_eyebrow.layout(
                 cx,
@@ -1041,13 +1196,24 @@ impl Widget for KitCarousel {
                 Align::default(),
                 &slide.eyebrow,
             );
-            self.draw_eyebrow.draw_walk_laidout(
+            let erect = self.draw_eyebrow.draw_walk_laidout(
                 cx,
                 Walk {
                     abs_pos: Some(dvec2(card_x + 54.0, card_rect.pos.y + 29.0)),
                     ..Walk::fit()
                 },
                 &el,
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                erect,
+                el,
+                &slide.eyebrow,
+                None,
+                self.draw_eyebrow.font_scale,
+                self.draw_eyebrow.ink_centered,
+                " ",
             );
             let tl = self.draw_title.layout(
                 cx,
@@ -1058,13 +1224,24 @@ impl Widget for KitCarousel {
                 Align::default(),
                 &slide.title,
             );
-            self.draw_title.draw_walk_laidout(
+            let trect = self.draw_title.draw_walk_laidout(
                 cx,
                 Walk {
                     abs_pos: Some(dvec2(card_x + 22.0, card_rect.pos.y + 66.0)),
                     ..Walk::fit()
                 },
                 &tl,
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                trect,
+                tl,
+                &slide.title,
+                None,
+                self.draw_title.font_scale,
+                self.draw_title.ink_centered,
+                "\n",
             );
             let dl = self.draw_desc.layout(
                 cx,
@@ -1075,13 +1252,24 @@ impl Widget for KitCarousel {
                 Align::default(),
                 &slide.description,
             );
-            self.draw_desc.draw_walk_laidout(
+            let drect = self.draw_desc.draw_walk_laidout(
                 cx,
                 Walk {
                     abs_pos: Some(dvec2(card_x + 22.0, card_rect.pos.y + 92.0)),
                     ..Walk::fit()
                 },
                 &dl,
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                drect,
+                dl,
+                &slide.description,
+                None,
+                self.draw_desc.font_scale,
+                self.draw_desc.ink_centered,
+                "\n",
             );
         }
 

@@ -829,7 +829,7 @@ def main() -> None:
         "html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #ffffff; }\n"
         "body { position: fixed; inset: 0; }\n"
         "canvas { display: block; width: 100%; height: 100%; outline: none; }\n"
-        ".canvas_loader { position: fixed; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background-color: #ffffff; color: #0a0a0a; z-index: 20; }\n",
+        ".canvas_loader { position: fixed; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; background-color: #ffffff; color: #0a0a0a; z-index: 20; pointer-events: none; }\n",
         encoding="utf-8",
     )
 
@@ -1024,7 +1024,7 @@ def main() -> None:
         "}\n"
         "is_app_pointer_target(e){\n"
         "const t=e?.target;\n"
-        "return !t||t===window||t===this.canvas||t===document.body||t===document.documentElement||t===this.a11y?.scrollProxy||Boolean(this.a11y?.layer?.contains(t));\n"
+        "return !t||t===window||t===this.canvas||t===document.body||t===document.documentElement||t===this.a11y?.scrollProxy||t===this.a11y?.selectionMirror||Boolean(this.a11y?.layer?.contains(t));\n"
         "}\n"
         "flush_pending_mouse_move(){\n"
         "if(this.pending_mouse_move){\n"
@@ -1110,26 +1110,33 @@ def main() -> None:
         "this.handlers.on_mouse_down=e=>{\n"
         "if(!this.is_app_pointer_target(e))return;\n"
         "this.resume_audio_from_gesture();\n"
-        "e.preventDefault();\n"
+        "const nativeInputCtx=e.button===2&&!this.a11y?.shouldSuppressNativeContextMenu?.(e.clientX,e.clientY)&&Boolean(this.a11y?.isFocusedTextInputElement?.(e.target));\n"
+        "if(!nativeInputCtx)e.preventDefault();\n"
         "this._lastPointerDownAt=performance.now();\n"
         "if(this.a11y)this.a11y._proxyActiveUntil=0;\n"
         "this.flush_pending_inputs();\n"
-        "this.a11y?.finishCompositionsBeforePointer?.();\n"
+        "if(!nativeInputCtx)this.a11y?.finishCompositionsBeforePointer?.();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)|(1<<e.button);\n"
-        "this.focus_keyboard_input();\n"
+        "if(!nativeInputCtx)this.focus_keyboard_input();\n"
         "this.to_wasm.ToWasmMouseDown({mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
-        "if(e.button===0)this.a11y?.focusTextAtPoint?.(e.clientX,e.clientY);\n"
+        "if(e.button===0){\n"
+        "this.a11y?.focusTextAtPoint?.(e.clientX,e.clientY);\n"
+        "this.a11y?.syncCanvasSelectionMirror?.(e.clientX,e.clientY);\n"
+        "}else if(e.button===2&&!nativeInputCtx){\n"
+        "this.a11y?.syncCanvasSelectionMirror?.(e.clientX,e.clientY);\n"
+        "}\n"
         "this.resume_audio_from_gesture();\n"
         "}\n"
         "this.handlers.on_mouse_up=e=>{\n"
         "if(((this.mouse_buttons_down||0)&(1<<e.button))===0&&!this.is_app_pointer_target(e))return;\n"
-        "e.preventDefault();\n"
+        "if(e.button!==2||this.a11y?.shouldSuppressNativeContextMenu?.(e.clientX,e.clientY))e.preventDefault();\n"
         "this._lastPointerUpAt=performance.now();\n"
         "this.flush_pending_inputs();\n"
         "this.mouse_buttons_down=(this.mouse_buttons_down||0)&~(1<<e.button);\n"
         "this.to_wasm.ToWasmMouseUp({mouse:mouse_to_wasm_wmouse(e)});\n"
         "this.do_wasm_pump();\n"
+        "if(e.button===0)this.a11y?.syncCanvasSelectionMirror?.(e.clientX,e.clientY);\n"
         "this._lastPointerUpAt=performance.now();\n"
         "}\n"
         "this.handlers.on_mouse_move=e=>{\n"
@@ -1141,6 +1148,7 @@ def main() -> None:
         "this.mouse_buttons_down&=~1;\n"
         "this.to_wasm.ToWasmMouseUp({mouse:{...mouse_to_wasm_wmouse(e),button:0}});\n"
         "this.do_wasm_pump();\n"
+        "this.a11y?.syncCanvasSelectionMirror?.(e.clientX,e.clientY);\n"
         "}\n"
         "this.pending_mouse_move={was_out:false,mouse:mouse_to_wasm_wmouse(e)};\n"
         "this.FromWasmRequestAnimationFrame();\n"
@@ -1162,9 +1170,22 @@ def main() -> None:
     )
     web_js = replace_exact(
         web_js,
+        "this.handlers.on_contextmenu=e=>{\n"
+        "e.preventDefault()\n"
+        "return false\n"
+        "}\n"
         "canvas.addEventListener('contextmenu',e=>this.handlers.on_contextmenu(e))",
+        "this.handlers.on_contextmenu=e=>{\n"
+        "if(this.a11y?.shouldSuppressNativeContextMenu?.(e.clientX,e.clientY)){\n"
+        "e.preventDefault();\n"
+        "return false;\n"
+        "}\n"
+        "if(!this.a11y?.isFocusedTextInputElement?.(e.target)){\n"
+        "this.a11y?.syncCanvasSelectionMirror?.(e.clientX,e.clientY);\n"
+        "}\n"
+        "}\n"
         "window.addEventListener('contextmenu',e=>{if(this.is_app_pointer_target(e))this.handlers.on_contextmenu(e);})",
-        "web.js bind contextmenu on window",
+        "web.js smart contextmenu allowing native browser Copy while preserving custom KitContextMenu",
     )
     web_js = replace_exact(
         web_js,
@@ -1483,7 +1504,7 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "this.composing.clear();\nthis.focus=0n;",
-        "this.composing.clear();\nthis.deferredPos.clear();\nif(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\nif(this.scrollSpacer){this._spacerH=0;this.scrollSpacer.style.height=\"0px\";}\nthis.focus=0n;",
+        "this.composing.clear();\nthis.deferredPos.clear();\nif(this.deferredPosTimer){clearTimeout(this.deferredPosTimer);this.deferredPosTimer=0;}\nif(this.scrollSpacer){this._spacerH=0;this.scrollSpacer.style.height=\"0px\";}\nthis.clearSelectionMirror?.();\nthis.focus=0n;",
         "a11y.js clear deferred positions and scroll spacer on full tree reset",
     )
     a11y_js = replace_exact(
@@ -1501,6 +1522,8 @@ def main() -> None:
         "@font-face{font-family:\"MakepadMono\";src:url(\"./makepad_widgets/resources/LiberationMono-Regular.ttf\") format(\"truetype\");font-weight:400 700;font-style:normal;}"
         "[data-makepad-scroll-proxy],[data-makepad-a11y],[data-makepad-a11y] *{background:transparent!important;color:transparent!important;caret-color:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;text-shadow:none!important;-webkit-text-fill-color:transparent!important;-webkit-appearance:none!important;appearance:none!important;}"
         "[data-makepad-a11y] ::placeholder,[data-makepad-a11y] ::selection{color:transparent!important;background:transparent!important;-webkit-text-fill-color:transparent!important;}"
+        "[data-makepad-selection-mirror]{user-select:text!important;-webkit-user-select:text!important;color:transparent!important;background:transparent!important;-webkit-text-fill-color:transparent!important;}"
+        "[data-makepad-selection-mirror]::selection{color:transparent!important;background:transparent!important;-webkit-text-fill-color:transparent!important;}"
         "[data-makepad-scroll-proxy]::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}';\n"
         "document.head.appendChild(st);\n"
         "}\n"
@@ -1512,6 +1535,11 @@ def main() -> None:
         "this.scrollSpacer.setAttribute(\"aria-hidden\",\"true\");\n"
         "this.scrollSpacer.style.cssText=\"width:1px;height:0px;pointer-events:none\";\n"
         "this.scrollProxy.appendChild(this.scrollSpacer);\n"
+        "this.selectionMirror=document.createElement(\"span\");\n"
+        "this.selectionMirror.dataset.makepadSelectionMirror=\"\";\n"
+        "this.selectionMirror.setAttribute(\"aria-hidden\",\"true\");\n"
+        "this.selectionMirror.style.cssText=\"position:fixed;left:0px;top:0px;width:6px;height:6px;overflow:hidden;pointer-events:none;white-space:pre;opacity:0.001;z-index:1001\";\n"
+        "this.scrollProxy.appendChild(this.selectionMirror);\n"
         "this.scrollProxy.hidden=!enabled;\n"
         "document.body.appendChild(this.scrollProxy);\n"
         "this.layer.style.cssText=\"position:fixed;pointer-events:none;opacity:1;overflow:hidden;z-index:1000\";\n"
@@ -1611,7 +1639,7 @@ def main() -> None:
         "}\n"
         "window.addEventListener(\"focus\",()=>this.syncFocus());\n"
         "window.addEventListener(\"blur\",()=>this.flushDeferredPositions());\n"
-        "window.addEventListener(\"keydown\",e=>{if((e.metaKey||e.ctrlKey)&&(e.key||\"\").toLowerCase()===\"f\")this.flushDeferredPositions();},true);\n"
+        "window.addEventListener(\"keydown\",e=>{if((e.metaKey||e.ctrlKey)&&(e.key||\"\").toLowerCase()===\"f\"){this.clearSelectionMirror();this.flushDeferredPositions();}},true);\n"
         "window.addEventListener(\"scroll\",e=>{if(e?.target!==this.scrollProxy&&e?.target!==this.layer)this.syncGeometry();},true);\n"
         "window.addEventListener(\"resize\",()=>this.syncGeometry());\n"
         "document.addEventListener(\"copy\",e=>{\n"
@@ -1711,10 +1739,12 @@ def main() -> None:
     )
     a11y_js = replace_exact(
         a11y_js,
-        "const action=[\"press\",\"toggle\",\"select\"].find(name=>this.supports(node,name));",
+        "const action=[\"press\",\"toggle\",\"select\"].find(name=>this.supports(node,name));\n"
+        "if(action)this.act(id,action);",
         "const action=[\"press\",\"toggle\",\"select\",\"expand\"].find(name=>this.supports(node,name));\n"
-        "this._proxyActiveUntil=0;",
-        "a11y.js include expand action in assistive activate()",
+        "this._proxyActiveUntil=0;\n"
+        "if(action){this.act(id,action);this.syncCanvasSelectionMirror();}",
+        "a11y.js include expand action and sync selection mirror in assistive activate()",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -1906,7 +1936,13 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "rawKey(event,down){\n"
-        "if(down)event.preventDefault();",
+        "if(down)event.preventDefault();\n"
+        "const key={key_code:event.keyCode,char_code:event.charCode,is_repeat:event.repeat,\n"
+        "time:event.timeStamp/1000,modifiers:(event.shiftKey?1:0)|(event.ctrlKey?2:0)\n"
+        "|(event.altKey?4:0)|(event.metaKey?8:0)};\n"
+        "this.app.to_wasm[down?\"ToWasmKeyDown\":\"ToWasmKeyUp\"]({key});\n"
+        "this.app.do_wasm_pump();\n"
+        "}",
         "rawKey(event,down){\n"
         "if(event.defaultPrevented||event.isComposing||event.keyCode===229||this.composing.size||this.app.is_browser_shortcut?.(event))return;\n"
         "this.app.flush_pending_inputs?.();\n"
@@ -1914,8 +1950,15 @@ def main() -> None:
         "if(down&&![\"Shift\",\"Control\",\"Alt\",\"Meta\",\"CapsLock\"].includes(event.key)&&("
         "[\" \",\"ArrowUp\",\"ArrowDown\",\"ArrowLeft\",\"ArrowRight\",\"PageUp\",\"PageDown\",\"Home\",\"End\",\"Backspace\",\"Escape\"].includes(event.key)"
         "||(cmd&&[\"a\",\"k\",\"s\",\"z\",\"y\",\"p\",\"e\"].includes(k))"
-        "))event.preventDefault();",
-        "a11y.js rawKey selective preventDefault and input flush",
+        "))event.preventDefault();\n"
+        "const key={key_code:event.keyCode,char_code:event.charCode,is_repeat:event.repeat,\n"
+        "time:event.timeStamp/1000,modifiers:(event.shiftKey?1:0)|(event.ctrlKey?2:0)\n"
+        "|(event.altKey?4:0)|(event.metaKey?8:0)};\n"
+        "this.app.to_wasm[down?\"ToWasmKeyDown\":\"ToWasmKeyUp\"]({key});\n"
+        "this.app.do_wasm_pump();\n"
+        "if(down&&((cmd&&k===\"a\")||event.key===\"Escape\"))this.syncCanvasSelectionMirror();\n"
+        "}",
+        "a11y.js rawKey selective preventDefault, input flush, and selectionMirror sync",
     )
     a11y_js = replace_exact(
         a11y_js,
@@ -2159,6 +2202,63 @@ def main() -> None:
         "for(const id of this.deferredPos)if(this.nodes.has(id))this.position(this.nodes.get(id));\n"
         "this.deferredPos.clear();\n"
         "}\n"
+        "isFocusedTextInputElement(target){\n"
+        "if(!this.enabled||!target)return false;\n"
+        "const fid=(this.gestureFocus!==null&&this.gestureFocus!==undefined)?this.gestureFocus:this.focus;\n"
+        "const fn=this.nodes.get(fid),fe=this.elements.get(fid);\n"
+        "return Boolean(fn&&fe&&target===fe&&document.activeElement===fe&&this.isText(fn));\n"
+        "}\n"
+        "shouldSuppressNativeContextMenu(clientX,clientY){\n"
+        "if(!this.enabled)return false;\n"
+        "const cr=this.canvasRect||this.app.canvas.getBoundingClientRect();\n"
+        "const px=(typeof clientX===\"number\"?clientX:0)-cr.left,py=(typeof clientY===\"number\"?clientY:0)-cr.top;\n"
+        "let dialogRoot=null,modalRoot=null;\n"
+        "for(const[id,node]of this.nodes){\n"
+        "if(this.has(node,\"hidden\"))continue;\n"
+        "const role=this.codec.roles[node.role];\n"
+        "if(role===\"menu\"&&node.bounds.w>1&&node.bounds.h>1)return true;\n"
+        "if(this.has(node,\"modal\"))modalRoot=id;\n"
+        "else if(role===\"dialog\"&&node.bounds.w>1&&node.bounds.h>1)dialogRoot=id;\n"
+        "}\n"
+        "const activeScope=dialogRoot!==null?dialogRoot:modalRoot;\n"
+        "const inScope=id=>{\n"
+        "if(activeScope===null)return true;\n"
+        "for(let cur=id;cur!==undefined;cur=this.parents.get(cur))if(cur===activeScope)return true;\n"
+        "return false;\n"
+        "};\n"
+        "for(const[id,node]of this.nodes){\n"
+        "if(this.has(node,\"hidden\")||this.has(node,\"disabled\")||!inScope(id))continue;\n"
+        "if((node.class===\"KitContextMenu\"||this.codec.roles[node.role]!==\"button\")&&this.supports(node,\"show_menu\")){\n"
+        "const b=node.bounds;\n"
+        "if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return true;\n"
+        "}\n"
+        "}\n"
+        "return false;\n"
+        "}\n"
+        "clearSelectionMirror(){\n"
+        "if(!this.selectionMirror||!this.selectionMirror.textContent)return;\n"
+        "const sel=window.getSelection?.();\n"
+        "if(sel&&sel.anchorNode&&this.selectionMirror.contains(sel.anchorNode))sel.removeAllRanges();\n"
+        "this.selectionMirror.textContent=\"\";\n"
+        "}\n"
+        "syncCanvasSelectionMirror(clientX,clientY){\n"
+        "if(!this.enabled||!this.selectionMirror)return;\n"
+        "const fid=(this.gestureFocus!==null&&this.gestureFocus!==undefined)?this.gestureFocus:this.focus;\n"
+        "const fn=this.nodes.get(fid),fe=this.elements.get(fid);\n"
+        "if(fn&&fe&&document.activeElement===fe&&this.isText(fn)){this.clearSelectionMirror();return;}\n"
+        "this.app.clear_copy_flavours?.();\n"
+        "this.app.to_wasm.ToWasmTextCopy();\n"
+        "this.app.do_wasm_pump();\n"
+        "const txt=this.app.text_copy_response||\"\";\n"
+        "if(!txt){this.clearSelectionMirror();return;}\n"
+        "const vx=typeof clientX===\"number\"?Math.max(0,Math.min((window.innerWidth||800)-6,Math.round(clientX-2))):4;\n"
+        "const vy=typeof clientY===\"number\"?Math.max(0,Math.min((window.innerHeight||600)-6,Math.round(clientY-2))):4;\n"
+        "this.selectionMirror.style.left=`${vx}px`;\n"
+        "this.selectionMirror.style.top=`${vy}px`;\n"
+        "if(this.selectionMirror.textContent!==txt)this.selectionMirror.textContent=txt;\n"
+        "const sel=window.getSelection?.(),tn=this.selectionMirror.firstChild;\n"
+        "if(sel&&tn){try{sel.setBaseAndExtent(tn,0,tn,tn.nodeValue.length);}catch(_){}}\n"
+        "}\n"
         "finishCompositionsBeforePointer(){\n"
         "if(!this.enabled||!this.composing.size)return;\n"
         "const ae=document.activeElement;\n"
@@ -2262,7 +2362,7 @@ def main() -> None:
     a11y_js = replace_exact(
         a11y_js,
         "syncFocus(){\nif(!this.enabled||!document.hasFocus())return;",
-        "syncFocus(){\nif(!this.enabled||!document.hasFocus())return;\nthis.flushDeferredPositions();\nif(this.gestureFocus!==null&&this.gestureFocus!==undefined&&this.elements.get(this.gestureFocus)===document.activeElement)return;",
+        "syncFocus(){\nif(!this.enabled||!document.hasFocus())return;\nthis.flushDeferredPositions();\nconst _fn=this.nodes.get(this.focus);if(_fn&&this.isText(_fn))this.clearSelectionMirror();\nif(this.gestureFocus!==null&&this.gestureFocus!==undefined&&this.elements.get(this.gestureFocus)===document.activeElement)return;",
         "a11y.js flush deferred positions and protect gestureFocus in syncFocus",
     )
     a11y_js = replace_exact(

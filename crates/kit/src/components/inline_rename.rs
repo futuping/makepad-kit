@@ -510,7 +510,10 @@ impl Widget for KitInlineRename {
         if !self.state.is_editing() {
             if self.enabled {
                 if let Event::KeyDown(ke) = event {
-                    if ke.key_code == KeyCode::F2 && cx.has_key_focus(self.trigger_btn.area()) {
+                    if ke.key_code == KeyCode::F2
+                        && !self.trigger_btn.area().is_empty()
+                        && cx.has_key_focus(self.trigger_btn.area())
+                    {
                         let _ = self.start_edit(cx);
                         return;
                     }

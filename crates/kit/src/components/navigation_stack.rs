@@ -734,6 +734,7 @@ impl Widget for KitNavigationStack {
                 // Keyboard navigation inside the built-in virtualized root record list:
                 if self.active_route_key() == self.page_0_key
                     && !self.list_items.is_empty()
+                    && !self.list_area.is_empty()
                     && cx.has_key_focus(self.list_area)
                 {
                     match ke.key_code {

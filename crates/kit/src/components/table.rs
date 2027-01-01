@@ -43,6 +43,10 @@ script_mod! {
     mod.kit.KitTableCellWidget = set_type_default() do mod.kit.KitTableCellWidgetBase{
         width: 100.0
         height: #(MD.row_height_px as f64)
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_header +: {
             color: p.foreground
             text_style: mod.kit.medium{
@@ -96,6 +100,10 @@ script_mod! {
         cell_template: mod.kit.KitTableCellWidget{}
         action_btn_template: mod.kit.KitTableRowActionBtn{}
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_empty +: {
             color: p.muted
             text_style: mod.kit.regular{
@@ -237,6 +245,8 @@ pub struct KitTableCellWidget {
     #[live]
     draw_bg: DrawQuad,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_header: DrawText,
     #[live]
     draw_cell: DrawText,
@@ -255,6 +265,8 @@ pub struct KitTableCellWidget {
     width_px: f64,
     #[rust]
     height_px: f64,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl KitTableCellWidget {
@@ -291,6 +303,35 @@ impl WidgetNode for KitTableCellWidget {
 
     fn redraw(&mut self, cx: &mut Cx) {
         self.draw_bg.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(true)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, true, Some(self.draw_bg.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(true)
     }
 }
 
@@ -337,6 +378,7 @@ impl Widget for KitTableCellWidget {
         };
         let top_pad = ((self.height_px - th) * 0.5).max(0.0);
 
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.draw_bg.begin(
             cx,
             Walk::fixed(self.width_px, self.height_px),
@@ -352,7 +394,18 @@ impl Widget for KitTableCellWidget {
                 ..Default::default()
             },
         );
-        dt.draw_walk_laidout(cx, Walk::fit(), &laid);
+        let rect = dt.draw_walk_laidout(cx, Walk::fit(), &laid);
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            rect,
+            laid,
+            &display,
+            Some(self.full_text.clone()),
+            dt.font_scale,
+            dt.ink_centered,
+            "",
+        );
         self.draw_bg.end(cx);
         DrawStep::done()
     }
@@ -370,6 +423,8 @@ pub struct KitTable {
     draw_card: DrawKitTableCard,
     #[live]
     draw_band: DrawKitTableBand,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_empty: DrawText,
     #[live]
@@ -408,6 +463,12 @@ pub struct KitTable {
     /// Active row action buttons: `(row_id, action_id, button_ref)`
     #[rust]
     mounted_action_btns: Vec<(String, String, WidgetRef)>,
+    #[rust]
+    mounted_cell_seps: Vec<&'static str>,
+    #[rust]
+    outer_area: Area,
+    #[rust]
+    extra_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl KitTable {
@@ -498,6 +559,15 @@ impl KitTable {
         *cursor += 1;
         Some(cell)
     }
+
+    fn cell_parts(&self) -> Vec<crate::selection::ChildSelectionPart> {
+        crate::selection::collect_child_selection_parts(self.mounted_cells.iter().enumerate().map(
+            |(i, c)| {
+                let sep = self.mounted_cell_seps.get(i).copied().unwrap_or("\n");
+                (c.clone(), sep)
+            },
+        ))
+    }
 }
 
 impl ScriptHook for KitTable {
@@ -547,7 +617,11 @@ impl WidgetNode for KitTable {
     }
 
     fn area(&self) -> Area {
-        self.draw_card.area()
+        if !self.outer_area.is_empty() {
+            self.outer_area
+        } else {
+            self.draw_card.area()
+        }
     }
 
     fn visible(&self) -> bool {
@@ -591,6 +665,105 @@ impl WidgetNode for KitTable {
         for (_, _, btn) in &self.mounted_action_btns {
             btn.find_widgets_from_point(cx, point, found);
         }
+    }
+
+    fn selection_text_len(&self) -> usize {
+        if !self.visible {
+            return 0;
+        }
+        let cells_len = crate::selection::parts_text_len(&self.cell_parts());
+        let extra_len = self.extra_spans.text_len(true);
+        match (cells_len, extra_len) {
+            (0, e) => e,
+            (c, 0) => c,
+            (c, e) => c + 1 + e,
+        }
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if !self.visible {
+            return None;
+        }
+        let parts = self.cell_parts();
+        let cells_len = crate::selection::parts_text_len(&parts);
+        for p in &parts {
+            if let Some(v) = p.child.selection_point_to_char_index(cx, abs) {
+                return Some(p.offset + v);
+            }
+        }
+        let extra_base = if cells_len > 0 { cells_len + 1 } else { 0 };
+        if let Some(ev) = self.extra_spans.point_to_char_index(cx, true, None, abs) {
+            return Some(extra_base + ev);
+        }
+        if cells_len > 0 {
+            return crate::selection::parts_point_to_char_index(cx, self.area(), &parts, abs);
+        }
+        self.extra_spans
+            .point_to_char_index(cx, true, Some(self.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        let parts = self.cell_parts();
+        let cells_len = crate::selection::parts_text_len(&parts);
+        let (a, b) = (anchor.min(cursor), anchor.max(cursor));
+        crate::selection::parts_selection_set(&parts, a, b.min(cells_len));
+        let extra_base = if cells_len > 0 { cells_len + 1 } else { 0 };
+        let extra_len = self.extra_spans.text_len(true);
+        if extra_len > 0 && b > extra_base {
+            self.extra_spans
+                .set_selection(a.saturating_sub(extra_base), b - extra_base);
+        } else {
+            self.extra_spans.clear_selection();
+        }
+    }
+
+    fn selection_clear(&mut self) {
+        crate::selection::parts_selection_clear(self.mounted_cells.iter().cloned());
+        self.extra_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        crate::selection::parts_selection_select_all(&self.cell_parts());
+        self.extra_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let parts = self.cell_parts();
+        let cells_len = crate::selection::parts_text_len(&parts);
+        let extra_len = self.extra_spans.text_len(true);
+        let total = self.selection_text_len();
+        let (a, b) = (start.min(end).min(total), start.max(end).min(total));
+        if a >= b {
+            return String::new();
+        }
+        let mut out = String::new();
+        if cells_len > 0 && a < cells_len {
+            out.push_str(&crate::selection::parts_get_text_for_range(
+                &parts,
+                a,
+                b.min(cells_len),
+            ));
+        }
+        let extra_base = if cells_len > 0 { cells_len + 1 } else { 0 };
+        if cells_len > 0 && extra_len > 0 && a <= cells_len && b > cells_len {
+            out.push('\n');
+        }
+        if extra_len > 0 && b > extra_base {
+            out.push_str(
+                &self
+                    .extra_spans
+                    .get_text_for_range(a.saturating_sub(extra_base), b - extra_base),
+            );
+        }
+        out
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        let len = self.selection_text_len();
+        self.selection_get_text_for_range(0, len)
     }
 }
 
@@ -642,6 +815,8 @@ impl Widget for KitTable {
         }
         let prev_cells_len = self.mounted_cells.len();
         self.mounted_cells.clear();
+        self.mounted_cell_seps.clear();
+        self.extra_spans.begin_draw(cx, &mut self.draw_selection);
         let mut cell_cursor = 0usize;
 
         cx.begin_turtle(
@@ -710,6 +885,8 @@ impl Widget for KitTable {
                         );
                     }
                     let _ = cell.draw_walk(cx, scope, Walk::fixed(w, header_h));
+                    self.mounted_cell_seps
+                        .push(if i == 0 { "\n" } else { "\t" });
                     self.mounted_cells.push(cell);
                 }
             }
@@ -726,6 +903,7 @@ impl Widget for KitTable {
                         );
                     }
                     let _ = cell.draw_walk(cx, scope, Walk::fixed(aspan.width_px, header_h));
+                    self.mounted_cell_seps.push("\t");
                     self.mounted_cells.push(cell);
                 }
             }
@@ -758,7 +936,18 @@ impl Widget for KitTable {
                     ..Default::default()
                 },
             );
-            self.draw_empty.draw_walk_laidout(cx, Walk::fit(), &elaid);
+            let erect = self.draw_empty.draw_walk_laidout(cx, Walk::fit(), &elaid);
+            self.extra_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                erect,
+                elaid,
+                &msg,
+                None,
+                self.draw_empty.font_scale,
+                self.draw_empty.ink_centered,
+                "\n",
+            );
             cx.end_turtle();
         } else {
             let cols = self.state.columns().to_vec();
@@ -799,6 +988,8 @@ impl Widget for KitTable {
                             );
                         }
                         let _ = cell.draw_walk(cx, scope, Walk::fixed(w, row_h));
+                        self.mounted_cell_seps
+                            .push(if c_idx == 0 { "\n" } else { "\t" });
                         self.mounted_cells.push(cell);
                     }
                 }
@@ -866,6 +1057,8 @@ impl Widget for KitTable {
                         );
                     }
                     let _ = cell.draw_walk(cx, scope, Walk::fixed(w, footer_h));
+                    self.mounted_cell_seps
+                        .push(if c_idx == 0 { "\n" } else { "\t" });
                     self.mounted_cells.push(cell);
                 }
             }
@@ -895,15 +1088,27 @@ impl Widget for KitTable {
                 &cap,
             );
             let ch = ((claid.size_in_lpxs.height * self.draw_caption.font_scale) as f64).max(16.0);
-            self.draw_caption
+            let crect = self
+                .draw_caption
                 .draw_walk_laidout(cx, Walk::fixed(max_w, ch), &claid);
+            self.extra_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                crect,
+                claid,
+                &cap,
+                None,
+                self.draw_caption.font_scale,
+                self.draw_caption.ink_centered,
+                "\n",
+            );
         }
 
         if self.mounted_cells.len() != prev_cells_len {
             cx.cx.widget_tree_mark_dirty(self.uid);
         }
 
-        cx.end_turtle();
+        cx.end_turtle_with_area(&mut self.outer_area);
         DrawStep::done()
     }
 }

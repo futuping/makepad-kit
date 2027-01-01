@@ -483,9 +483,86 @@ impl WidgetNode for KitDrawer {
     fn find_widgets_from_point(&self, cx: &Cx, point: DVec2, found: &mut dyn FnMut(&WidgetRef)) {
         self.view.find_widgets_from_point(cx, point, found);
     }
+
+    fn selection_text_len(&self) -> usize {
+        let active = self.state.is_open()
+            && (self.state.mode() == DrawerPresentationMode::Docked
+                || !crate::selection::in_selectable_host()
+                || crate::selection::in_overlay_selection_query());
+        if active {
+            self.view.selection_text_len()
+        } else {
+            0
+        }
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        let active = self.state.is_open()
+            && (self.state.mode() == DrawerPresentationMode::Docked
+                || !crate::selection::in_selectable_host()
+                || crate::selection::in_overlay_selection_query());
+        if active {
+            self.view.selection_point_to_char_index(cx, abs)
+        } else {
+            None
+        }
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        if self.state.is_open() {
+            self.view.selection_set(anchor, cursor);
+        }
+    }
+
+    fn selection_clear(&mut self) {
+        self.view.selection_clear();
+    }
+
+    fn selection_select_all(&mut self) {
+        if self.state.is_open() {
+            self.view.selection_select_all();
+        }
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if self.state.is_open() {
+            self.view.selection_get_text_for_range(start, end)
+        } else {
+            String::new()
+        }
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        let active = self.state.is_open()
+            && (self.state.mode() == DrawerPresentationMode::Docked
+                || !crate::selection::in_selectable_host()
+                || crate::selection::in_overlay_selection_query());
+        if active {
+            self.view.selection_get_full_text()
+        } else {
+            String::new()
+        }
+    }
 }
 
 impl KitDrawer {
+    pub fn active_selection_region(
+        &self,
+        cx: &mut Cx,
+    ) -> Option<crate::selection::SelectableRegionSpec> {
+        if !self.state.is_open() || self.state.mode() != DrawerPresentationMode::Modal {
+            return None;
+        }
+        let sheet = self.view.widget(cx, ids!(sheet));
+        let body = self.sheet_direct_child(cx, live_id!(body));
+        Some(crate::selection::SelectableRegionSpec::overlay(
+            sheet,
+            (!body.is_empty()).then_some(body),
+            Some(self.draw_scrim.area()),
+            None,
+            true,
+        ))
+    }
     fn decode_side(code: u32) -> DrawerSide {
         match code {
             0 => DrawerSide::Left,
@@ -1031,7 +1108,12 @@ impl Widget for KitDrawer {
                 Hit::FingerDown(fe) if fe.is_primary_hit() => {
                     self.press_started_on_sheet =
                         self.press_started_on_sheet || sheet_rect.contains(fe.abs);
-                    if self.press_started_on_sheet && self.swipe_press.is_none() {
+                    let selecting_text = crate::selection::in_selectable_host()
+                        && crate::selection::widget_hits_selectable_text_directly(
+                            cx, &sheet, fe.abs,
+                        );
+                    if self.press_started_on_sheet && self.swipe_press.is_none() && !selecting_text
+                    {
                         let scroll = self.body_scroll_pos(cx);
                         if self.state.begin_swipe(false, scroll.x, scroll.y) {
                             cx.claim_finger_drag(fe.digit_id);

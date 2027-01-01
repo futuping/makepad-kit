@@ -92,6 +92,10 @@ script_mod! {
             }
         }
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_label +: {
             ink_centered: false
             color_dither: 0.0
@@ -166,6 +170,8 @@ pub struct KitPropertyGrid {
     #[live]
     draw_card: DrawKitPropertyGridCard,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_label: DrawText,
     #[live]
     draw_caption: DrawText,
@@ -204,6 +210,19 @@ pub struct KitPropertyGrid {
     runtime_visible: bool,
     #[rust]
     runtime_enabled: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl KitPropertyGrid {
+    fn child_parts(&self) -> Vec<crate::selection::ChildSelectionPart> {
+        crate::selection::collect_child_selection_parts(
+            self.rows
+                .iter()
+                .filter(|r| !self.hidden_groups.contains(&r.group))
+                .map(|r| (r.control.widget().clone(), "\n")),
+        )
+    }
 }
 
 impl WidgetNode for KitPropertyGrid {
@@ -260,6 +279,108 @@ impl WidgetNode for KitPropertyGrid {
                     .find_widgets_from_point(cx, point, found);
             }
         }
+    }
+
+    fn selection_text_len(&self) -> usize {
+        if !self.visible {
+            return 0;
+        }
+        let own = self.text_spans.text_len(true);
+        let kids = crate::selection::parts_text_len(&self.child_parts());
+        match (own, kids) {
+            (0, k) => k,
+            (o, 0) => o,
+            (o, k) => o + 1 + k,
+        }
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if !self.visible {
+            return None;
+        }
+        let own = self.text_spans.text_len(true);
+        if let Some(v) = self.text_spans.point_to_char_index(cx, true, None, abs) {
+            return Some(v);
+        }
+        let parts = self.child_parts();
+        let kid_base = if own > 0 { own + 1 } else { 0 };
+        for p in &parts {
+            if let Some(v) = p.child.selection_point_to_char_index(cx, abs) {
+                return Some(kid_base + p.offset + v);
+            }
+        }
+        if !parts.is_empty() {
+            return crate::selection::parts_point_to_char_index(cx, self.area, &parts, abs)
+                .map(|v| kid_base + v);
+        }
+        self.text_spans
+            .point_to_char_index(cx, true, Some(self.area), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        let own = self.text_spans.text_len(true);
+        let (a, b) = (anchor.min(cursor), anchor.max(cursor));
+        if own > 0 && a < own {
+            self.text_spans.set_selection(a, b.min(own));
+        } else {
+            self.text_spans.clear_selection();
+        }
+        let parts = self.child_parts();
+        let kid_base = if own > 0 { own + 1 } else { 0 };
+        if !parts.is_empty() && b > kid_base {
+            crate::selection::parts_selection_set(&parts, a.saturating_sub(kid_base), b - kid_base);
+        } else {
+            crate::selection::parts_selection_clear(
+                self.rows.iter().map(|r| r.control.widget().clone()),
+            );
+        }
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+        crate::selection::parts_selection_clear(
+            self.rows.iter().map(|r| r.control.widget().clone()),
+        );
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+        crate::selection::parts_selection_select_all(&self.child_parts());
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let total = self.selection_text_len();
+        let (a, b) = (start.min(end).min(total), start.max(end).min(total));
+        if a >= b {
+            return String::new();
+        }
+        let own = self.text_spans.text_len(true);
+        let parts = self.child_parts();
+        let kids = crate::selection::parts_text_len(&parts);
+        let mut out = String::new();
+        if own > 0 && a < own {
+            out.push_str(&self.text_spans.get_text_for_range(a, b.min(own)));
+        }
+        let kid_base = if own > 0 { own + 1 } else { 0 };
+        if own > 0 && kids > 0 && a <= own && b > own {
+            out.push('\n');
+        }
+        if kids > 0 && b > kid_base {
+            out.push_str(&crate::selection::parts_get_text_for_range(
+                &parts,
+                a.saturating_sub(kid_base),
+                b - kid_base,
+            ));
+        }
+        out
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        let len = self.selection_text_len();
+        self.selection_get_text_for_range(0, len)
     }
 }
 
@@ -614,11 +735,13 @@ impl Widget for KitPropertyGrid {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
 
         self.draw_card.begin(cx, walk, self.layout);
         let avail_w = cx.turtle().inner_width().max(120.0);
 
         if self.state.targets().is_empty() {
+            let empty_msg = "Select one or more items to inspect and batch-edit properties.";
             self.draw_caption.color = self.muted_ink;
             let laid = self.draw_caption.layout(
                 cx,
@@ -627,9 +750,20 @@ impl Widget for KitPropertyGrid {
                 Some(avail_w as f32),
                 true,
                 Align::default(),
-                "Select one or more items to inspect and batch-edit properties.",
+                empty_msg,
             );
-            self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &laid);
+            let rect = self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &laid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                rect,
+                laid,
+                empty_msg,
+                None,
+                self.draw_caption.font_scale,
+                self.draw_caption.ink_centered,
+                "\n",
+            );
         } else {
             let row_count = self.rows.len();
             for idx in 0..row_count {
@@ -672,7 +806,18 @@ impl Widget for KitPropertyGrid {
                     let llaid =
                         self.draw_label
                             .layout(cx, 0.0, 0.0, None, false, Align::default(), &label);
-                    self.draw_label.draw_walk_laidout(cx, Walk::fit(), &llaid);
+                    let lrect = self.draw_label.draw_walk_laidout(cx, Walk::fit(), &llaid);
+                    self.text_spans.push_laidout(
+                        cx,
+                        &mut self.draw_selection,
+                        lrect,
+                        llaid,
+                        &label,
+                        None,
+                        self.draw_label.font_scale,
+                        self.draw_label.ink_centered,
+                        "\n",
+                    );
 
                     if !note.is_empty() {
                         self.draw_caption.color = if is_mixed {
@@ -689,7 +834,18 @@ impl Widget for KitPropertyGrid {
                             Align::default(),
                             &note,
                         );
-                        self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &nlaid);
+                        let nrect = self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &nlaid);
+                        self.text_spans.push_laidout(
+                            cx,
+                            &mut self.draw_selection,
+                            nrect,
+                            nlaid,
+                            &note,
+                            None,
+                            self.draw_caption.font_scale,
+                            self.draw_caption.ink_centered,
+                            " · ",
+                        );
                     }
                     cx.end_turtle();
                 } else if !note.is_empty() {
@@ -707,7 +863,18 @@ impl Widget for KitPropertyGrid {
                         Align::default(),
                         &note,
                     );
-                    self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &nlaid);
+                    let nrect = self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &nlaid);
+                    self.text_spans.push_laidout(
+                        cx,
+                        &mut self.draw_selection,
+                        nrect,
+                        nlaid,
+                        &note,
+                        None,
+                        self.draw_caption.font_scale,
+                        self.draw_caption.ink_centered,
+                        "\n",
+                    );
                 }
 
                 let ctrl = self.rows[idx].control.widget().clone();

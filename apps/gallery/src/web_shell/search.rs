@@ -450,14 +450,7 @@ impl PortalState {
     }
 
     pub(crate) fn any_text_editor_focused(cx: &Cx) -> bool {
-        #[cfg(feature = "workbench")]
-        {
-            is_text_editor_focused(cx)
-        }
-        #[cfg(not(feature = "workbench"))]
-        {
-            !cx.key_focus().is_empty()
-        }
+        is_text_editor_focused(cx)
     }
 }
 

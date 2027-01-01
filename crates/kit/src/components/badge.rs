@@ -56,6 +56,11 @@ script_mod! {
         text_color: p.primary_ink
         text_color_disabled: p.muted
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_text +: {
             color: p.primary_ink
             text_style: mod.kit.medium{
@@ -120,6 +125,11 @@ script_mod! {
 
     mod.kit.KitBadgeSecondary = mod.kit.KitBadge{
         text_color: p.secondary_ink
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_text +: { color: p.secondary_ink }
         draw_bg +: {
             fill_color: uniform(p.secondary)
@@ -129,6 +139,11 @@ script_mod! {
 
     mod.kit.KitBadgeOutline = mod.kit.KitBadge{
         text_color: p.foreground
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_text +: { color: p.foreground }
         draw_bg +: {
             border_width: 1.0
@@ -140,6 +155,11 @@ script_mod! {
 
     mod.kit.KitBadgeDestructive = mod.kit.KitBadge{
         text_color: p.destructive_ink
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_text +: { color: p.destructive_ink }
         draw_bg +: {
             fill_color: uniform(p.destructive)
@@ -171,7 +191,7 @@ pub struct DrawKitBadgePill {
     pub disabled: f32,
 }
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitBadge {
     #[uid]
     uid: WidgetUid,
@@ -181,15 +201,14 @@ pub struct KitBadge {
     walk: Walk,
     #[layout]
     layout: Layout,
-    #[redraw]
-    #[area]
     #[live]
     draw_bg: DrawKitBadgePill,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_text: DrawText,
 
     #[live(true)]
-    #[visible]
     pub visible: bool,
     #[live(true)]
     pub enabled: bool,
@@ -238,6 +257,73 @@ pub struct KitBadge {
     focus_visible: bool,
     #[rust]
     pointer_focus_pending: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitBadge {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.draw_bg.area()
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_bg.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans
+            .text_len(!self.interactive && self.is_effectively_visible())
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans.point_to_char_index(
+            cx,
+            !self.interactive && self.is_effectively_visible(),
+            None,
+            abs,
+        )
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans
+            .get_full_text(!self.interactive && self.is_effectively_visible())
+    }
 }
 
 impl ScriptHook for KitBadge {
@@ -572,8 +658,22 @@ impl Widget for KitBadge {
         layout.padding.top = ((MD.height_px as f64 - text_h) * 0.5).max(0.0);
         layout.padding.bottom = 0.0;
 
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.draw_bg.begin(cx, walk, layout);
-        self.draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
+        let trect = self.draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
+        if !self.interactive {
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                trect,
+                laid,
+                &fitted,
+                Some(disp.visual_text.clone()),
+                self.draw_text.font_scale,
+                self.draw_text.ink_centered,
+                "",
+            );
+        }
         self.draw_bg.end(cx);
 
         if self.interactive && self.enabled {

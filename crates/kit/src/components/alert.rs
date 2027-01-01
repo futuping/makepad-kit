@@ -81,6 +81,11 @@ script_mod! {
             }
         }
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_title +: {
             color: p.foreground
             text_style: mod.kit.medium{
@@ -210,6 +215,8 @@ pub struct KitAlert {
     #[live]
     draw_bg: DrawKitAlertChrome,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_title: DrawText,
     #[live]
     draw_description: DrawText,
@@ -262,6 +269,8 @@ pub struct KitAlert {
     announce_tracker: AlertAnnouncementTracker,
     #[rust]
     announcement_count: usize,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl WidgetNode for KitAlert {
@@ -319,6 +328,35 @@ impl WidgetNode for KitAlert {
         for (_, child) in self.named_slots() {
             child.find_widgets_from_point(cx, point, found);
         }
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.draw_bg.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
     }
 }
 
@@ -542,6 +580,7 @@ impl Widget for KitAlert {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.sync_slots(cx.cx);
 
         let scale = self.clamped_font_scale();
@@ -665,7 +704,18 @@ impl Widget for KitAlert {
                 Align::default(),
                 &self.title,
             );
-            self.draw_title.draw_walk_laidout(cx, Walk::fit(), &laid);
+            let rect = self.draw_title.draw_walk_laidout(cx, Walk::fit(), &laid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                rect,
+                laid,
+                &self.title,
+                None,
+                self.draw_title.font_scale,
+                self.draw_title.ink_centered,
+                "\n",
+            );
         }
         if !self.description.trim().is_empty() {
             let laid = self.draw_description.layout(
@@ -677,8 +727,20 @@ impl Widget for KitAlert {
                 Align::default(),
                 &self.description,
             );
-            self.draw_description
+            let rect = self
+                .draw_description
                 .draw_walk_laidout(cx, Walk::fit(), &laid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                rect,
+                laid,
+                &self.description,
+                None,
+                self.draw_description.font_scale,
+                self.draw_description.ink_centered,
+                "\n",
+            );
         }
         cx.end_turtle();
 

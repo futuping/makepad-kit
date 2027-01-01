@@ -63,65 +63,6 @@ pub fn format_code_with_line_numbers(raw: &str) -> (String, String) {
     (nums, lines.join("\n"))
 }
 
-fn word_bounds_at_byte(text: &str, idx: usize) -> (usize, usize) {
-    if text.is_empty() {
-        return (0, 0);
-    }
-    let bytes = text.as_bytes();
-    let mut pos = idx.min(bytes.len());
-    if pos == bytes.len() && pos > 0 {
-        pos -= 1;
-    }
-    while pos > 0 && !text.is_char_boundary(pos) {
-        pos -= 1;
-    }
-    let ch = text[pos..].chars().next().unwrap_or(' ');
-    let kind = |c: char| -> u8 {
-        if c.is_alphanumeric() || c == '_' {
-            1
-        } else if c == '\n' {
-            2
-        } else if c.is_whitespace() {
-            3
-        } else {
-            4
-        }
-    };
-    let target = kind(ch);
-    let mut start = pos;
-    while start > 0 {
-        let prev = text[..start]
-            .char_indices()
-            .next_back()
-            .map(|(i, c)| (i, kind(c)));
-        match prev {
-            Some((i, k)) if k == target => start = i,
-            _ => break,
-        }
-    }
-    let mut end = pos + ch.len_utf8();
-    while end < text.len() {
-        let next = text[end..].chars().next().map(|c| (c.len_utf8(), kind(c)));
-        match next {
-            Some((len, k)) if k == target => end += len,
-            _ => break,
-        }
-    }
-    (start, end)
-}
-
-fn line_bounds_at_byte(text: &str, idx: usize) -> (usize, usize) {
-    let mut clamped = idx.min(text.len());
-    while clamped > 0 && !text.is_char_boundary(clamped) {
-        clamped -= 1;
-    }
-    let start = text[..clamped].rfind('\n').map_or(0, |p| p + 1);
-    let end = text[clamped..]
-        .find('\n')
-        .map_or(text.len(), |p| clamped + p);
-    (start, end)
-}
-
 script_mod! {
     use mod.prelude.widgets_internal.*
     use mod.widgets.*
@@ -293,6 +234,7 @@ script_mod! {
                 width: Fit
                 padding: 0
                 text: ""
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.foreground
                     text_style: mod.kit.medium{ font_size: 9.5 }
@@ -303,6 +245,7 @@ script_mod! {
                 width: Fit
                 padding: 0
                 text: ""
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.muted
                     text_style: mod.kit.mono{ font_size: 9.0 }
@@ -437,7 +380,8 @@ impl KitCodeContainer {
     }
 
     fn clamped_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
-        if let Some(idx) = self.view.selection_point_to_char_index(cx, abs) {
+        let local_abs = crate::selection::screen_to_draw_list_local(cx, self.view.area(), abs);
+        if let Some(idx) = self.view.selection_point_to_char_index(cx, local_abs) {
             return Some(idx);
         }
         let mut clamped_pt = None;
@@ -447,8 +391,8 @@ impl KitCodeContainer {
                 if area.is_valid(cx) {
                     let r = area.rect(cx);
                     if r.size.x > 1.0 && r.size.y > 1.0 {
-                        let px = abs.x.clamp(r.pos.x + 0.5, r.pos.x + r.size.x - 0.5);
-                        let py = abs.y.clamp(r.pos.y + 0.5, r.pos.y + r.size.y - 0.5);
+                        let px = local_abs.x.clamp(r.pos.x + 0.5, r.pos.x + r.size.x - 0.5);
+                        let py = local_abs.y.clamp(r.pos.y + 0.5, r.pos.y + r.size.y - 0.5);
                         clamped_pt = Some(dvec2(px, py));
                     }
                 }
@@ -548,7 +492,7 @@ impl Widget for KitCodeContainer {
         }
 
         if let Event::TextCopy(tc) = event {
-            if cx.has_key_focus(self.view.area()) {
+            if !self.view.area().is_empty() && cx.has_key_focus(self.view.area()) {
                 if let Some(sel) = self.selected_text() {
                     *tc.response.borrow_mut() = Some(sel);
                     return;
@@ -592,7 +536,11 @@ impl Widget for KitCodeContainer {
             }
         }
 
-        if !hit_copy && cx.sweep_lock_area().is_none() && self.view.area().is_valid(cx) {
+        if !hit_copy
+            && !crate::selection::in_selectable_host()
+            && cx.sweep_lock_area().is_none()
+            && self.view.area().is_valid(cx)
+        {
             let copy_rect = if self.show_copy_button && self.draw_copy_bg.area().is_valid(cx) {
                 self.draw_copy_bg.area().clipped_rect(cx)
             } else {
@@ -605,17 +553,20 @@ impl Widget for KitCodeContainer {
                     }
                 }
                 Hit::FingerDown(fe) if fe.is_primary_hit() && !copy_rect.contains(fe.abs) => {
+                    if !fe.device.is_touch() {
+                        cx.claim_finger_drag(fe.digit_id);
+                    }
                     cx.set_key_focus(self.view.area());
                     let text = self.code_text();
                     if let Some(idx) = self.clamped_char_index(cx, fe.abs) {
                         if fe.tap_count >= 3 {
-                            let (l0, l1) = line_bounds_at_byte(&text, idx);
+                            let (l0, l1) = crate::selection::line_bounds_at_byte(&text, idx);
                             self.drag_anchor = None;
                             self.sel_range = (l0 < l1).then_some((l0, l1));
                             self.view.selection_set(l0, l1);
                             self.view.redraw(cx);
                         } else if fe.tap_count == 2 {
-                            let (w0, w1) = word_bounds_at_byte(&text, idx);
+                            let (w0, w1) = crate::selection::word_bounds_at_byte(&text, idx);
                             self.drag_anchor = None;
                             self.sel_range = (w0 < w1).then_some((w0, w1));
                             self.view.selection_set(w0, w1);

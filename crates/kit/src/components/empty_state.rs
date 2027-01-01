@@ -80,6 +80,11 @@ script_mod! {
             text: ""
         }
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_title +: {
             color: p.foreground
             text_style: mod.kit.medium{
@@ -193,6 +198,8 @@ pub struct KitEmptyState {
     #[live]
     draw_icon_box: DrawKitEmptyIconBox,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_title: DrawText,
     #[live]
     draw_description: DrawText,
@@ -241,6 +248,8 @@ pub struct KitEmptyState {
     runtime_kind: EmptyStateKind,
     #[rust]
     focus_return_target: WidgetWeakRef,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl KitEmptyState {
@@ -446,6 +455,39 @@ impl WidgetNode for KitEmptyState {
             self.action_btn.find_widgets_from_point(cx, point, found);
         }
     }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible && !self.loading)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans.point_to_char_index(
+            cx,
+            self.visible && !self.loading,
+            Some(self.draw_card.area()),
+            abs,
+        )
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible && !self.loading)
+    }
 }
 
 impl Widget for KitEmptyState {
@@ -504,6 +546,7 @@ impl Widget for KitEmptyState {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         let res = self.resolution();
         self.draw_card.loading = if res.suppress_for_loading { 1.0 } else { 0.0 };
 
@@ -573,8 +616,20 @@ impl Widget for KitEmptyState {
             &res.title,
         );
         let title_h = ((tlaid.size_in_lpxs.height * self.draw_title.font_scale) as f64).max(18.0);
-        self.draw_title
+        let trect = self
+            .draw_title
             .draw_walk_laidout(cx, Walk::fixed(max_text_w, title_h), &tlaid);
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            trect,
+            tlaid,
+            &res.title,
+            None,
+            self.draw_title.font_scale,
+            self.draw_title.ink_centered,
+            "\n",
+        );
 
         // Centered description
         if !res.description.is_empty() {
@@ -589,8 +644,22 @@ impl Widget for KitEmptyState {
             );
             let desc_h =
                 ((dlaid.size_in_lpxs.height * self.draw_description.font_scale) as f64).max(18.0);
-            self.draw_description
-                .draw_walk_laidout(cx, Walk::fixed(max_text_w, desc_h), &dlaid);
+            let drect = self.draw_description.draw_walk_laidout(
+                cx,
+                Walk::fixed(max_text_w, desc_h),
+                &dlaid,
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                drect,
+                dlaid,
+                &res.description,
+                None,
+                self.draw_description.font_scale,
+                self.draw_description.ink_centered,
+                "\n",
+            );
         }
 
         // Permitted CTA button (preserve its configured 32px height via `action_btn.walk`!)

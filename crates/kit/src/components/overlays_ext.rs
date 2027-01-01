@@ -418,6 +418,10 @@ script_mod! {
             border_radius: 19.0
             top_stage_mode: 0.0
         }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_trigger_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 10.5, line_spacing: 1.0 }
@@ -575,6 +579,9 @@ impl WidgetNode for KitAlertDialog {
         self.view.set_visible(cx, visible);
     }
     fn redraw(&mut self, cx: &mut Cx) {
+        if let Some(dl) = &self.draw_list {
+            dl.redraw(cx);
+        }
         self.view.redraw(cx);
     }
     fn children(&self, visit: &mut dyn FnMut(LiveId, WidgetRef)) {
@@ -583,11 +590,68 @@ impl WidgetNode for KitAlertDialog {
     fn find_widgets_from_point(&self, cx: &Cx, point: DVec2, found: &mut dyn FnMut(&WidgetRef)) {
         self.view.find_widgets_from_point(cx, point, found);
     }
+    fn selection_text_len(&self) -> usize {
+        if self.is_open {
+            self.view.selection_text_len()
+        } else {
+            0
+        }
+    }
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if self.is_open {
+            self.view.selection_point_to_char_index(cx, abs)
+        } else {
+            None
+        }
+    }
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        if self.is_open {
+            self.view.selection_set(anchor, cursor);
+        }
+    }
+    fn selection_clear(&mut self) {
+        self.view.selection_clear();
+    }
+    fn selection_select_all(&mut self) {
+        if self.is_open {
+            self.view.selection_select_all();
+        }
+    }
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if self.is_open {
+            self.view.selection_get_text_for_range(start, end)
+        } else {
+            String::new()
+        }
+    }
+    fn selection_get_full_text(&self) -> String {
+        if self.is_open {
+            self.view.selection_get_full_text()
+        } else {
+            String::new()
+        }
+    }
 }
 
 impl KitAlertDialog {
     pub fn is_open(&self) -> bool {
         self.is_open
+    }
+
+    pub fn active_selection_region(
+        &self,
+        cx: &mut Cx,
+    ) -> Option<crate::selection::SelectableRegionSpec> {
+        if !self.is_open {
+            return None;
+        }
+        Some(crate::selection::SelectableRegionSpec::overlay(
+            self.view.widget(cx, ids!(card)),
+            None,
+            Some(self.draw_scrim.area()),
+            None,
+            true,
+        ))
     }
 
     pub fn set_destructive(&mut self, cx: &mut Cx, destructive: bool) {
@@ -1688,7 +1752,7 @@ impl KitDropdownMenuRef {
 // 3. KitHoverCard
 // ============================================================================
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitHoverCard {
     #[uid]
     uid: WidgetUid,
@@ -1699,7 +1763,6 @@ pub struct KitHoverCard {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live(false)]
     open: bool,
@@ -1723,7 +1786,6 @@ pub struct KitHoverCard {
     ring_color: Vec4,
 
     #[live]
-    #[redraw]
     draw_trigger: DrawKitEuclideanBox,
     #[live]
     draw_underline: DrawColor,
@@ -1731,6 +1793,8 @@ pub struct KitHoverCard {
     draw_popup: DrawKitPopupSurface,
     #[live]
     draw_avatar: DrawKitEuclideanBox,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_trigger_text: DrawText,
     #[live]
@@ -1764,6 +1828,92 @@ pub struct KitHoverCard {
     anchor_rect: Rect,
     #[rust]
     card_rect: Rect,
+    #[rust]
+    popup_area: Area,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitHoverCard {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        if self.is_open && !self.popup_area.is_empty() {
+            self.popup_area
+        } else {
+            self.draw_trigger.area()
+        }
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_trigger.redraw(cx);
+        if let Some(dl) = &self.popup_list {
+            dl.redraw(cx);
+        }
+    }
+
+    fn selection_text_len(&self) -> usize {
+        let active = self.visible
+            && self.is_open
+            && (!crate::selection::in_selectable_host()
+                || crate::selection::in_overlay_selection_query());
+        self.text_spans.text_len(active)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        let active = self.visible
+            && self.is_open
+            && (!crate::selection::in_selectable_host()
+                || crate::selection::in_overlay_selection_query());
+        self.text_spans.point_to_char_index(
+            cx,
+            active,
+            (!self.popup_area.is_empty()).then_some(self.popup_area),
+            abs,
+        )
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        let active = self.visible
+            && self.is_open
+            && (!crate::selection::in_selectable_host()
+                || crate::selection::in_overlay_selection_query());
+        self.text_spans.get_full_text(active)
+    }
 }
 
 impl ScriptHook for KitHoverCard {
@@ -1817,6 +1967,22 @@ impl KitHoverCard {
     pub fn is_open(&self) -> bool {
         self.is_open
     }
+
+    pub fn active_selection_region(
+        &self,
+        self_ref: &WidgetRef,
+    ) -> Option<crate::selection::SelectableRegionSpec> {
+        if !self.visible || !self.is_open || self.popup_area.is_empty() {
+            return None;
+        }
+        Some(crate::selection::SelectableRegionSpec::overlay(
+            self_ref.clone(),
+            None,
+            None,
+            Some(self.popup_area),
+            false,
+        ))
+    }
 }
 
 impl Widget for KitHoverCard {
@@ -1842,7 +2008,11 @@ impl Widget for KitHoverCard {
         }
         if self.close_timer.is_event(event).is_some() {
             self.close_timer = Timer::empty();
-            if !self.over_trigger && !self.over_card && self.is_open {
+            if !self.over_trigger
+                && !self.over_card
+                && !self.text_spans.has_selection()
+                && self.is_open
+            {
                 self.set_open(cx, false);
                 cx.widget_action(self.uid, KitHoverCardAction::Closed);
             }
@@ -1974,6 +2144,7 @@ impl Widget for KitHoverCard {
             cx.begin_root_turtle(pass_size, Layout::default());
 
             if self.is_open {
+                self.text_spans.begin_draw(cx, &mut self.draw_selection);
                 let anchor =
                     resolved_area_rect(cx.cx, self.draw_trigger.area()).unwrap_or(self.anchor_rect);
                 self.anchor_rect = anchor;
@@ -2011,6 +2182,8 @@ impl Widget for KitHoverCard {
                 );
                 self.card_rect = placed.rect;
                 self.draw_popup.draw_abs(cx, self.card_rect);
+                self.popup_area = Area::Empty;
+                cx.add_rect_area(&mut self.popup_area, self.card_rect);
 
                 let ox = self.card_rect.pos.x + 16.0;
                 let oy = self.card_rect.pos.y + 14.0;
@@ -2063,7 +2236,7 @@ impl Widget for KitHoverCard {
                     Align::default(),
                     &self.card_handle,
                 );
-                self.draw_title_text.draw_walk_laidout(
+                let trect = self.draw_title_text.draw_walk_laidout(
                     cx,
                     Walk {
                         abs_pos: Some(dvec2(tx, oy)),
@@ -2071,7 +2244,18 @@ impl Widget for KitHoverCard {
                     },
                     &tl,
                 );
-                self.draw_bio_text.draw_walk_laidout(
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    trect,
+                    tl,
+                    &self.card_handle,
+                    None,
+                    self.draw_title_text.font_scale,
+                    self.draw_title_text.ink_centered,
+                    "\n",
+                );
+                let brect = self.draw_bio_text.draw_walk_laidout(
                     cx,
                     Walk {
                         abs_pos: Some(dvec2(tx, oy + 20.0)),
@@ -2079,7 +2263,18 @@ impl Widget for KitHoverCard {
                     },
                     &bio_laid,
                 );
-                self.draw_meta_text.draw_walk_laidout(
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    brect,
+                    bio_laid,
+                    &self.card_bio,
+                    None,
+                    self.draw_bio_text.font_scale,
+                    self.draw_bio_text.ink_centered,
+                    "\n",
+                );
+                let mrect = self.draw_meta_text.draw_walk_laidout(
                     cx,
                     Walk {
                         abs_pos: Some(dvec2(tx, oy + 26.0 + bio_h)),
@@ -2087,6 +2282,20 @@ impl Widget for KitHoverCard {
                     },
                     &ml,
                 );
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    mrect,
+                    ml,
+                    &self.card_meta,
+                    None,
+                    self.draw_meta_text.font_scale,
+                    self.draw_meta_text.ink_centered,
+                    "\n",
+                );
+            } else {
+                self.popup_area = Area::Empty;
+                self.text_spans.clear();
             }
 
             cx.end_pass_sized_turtle();

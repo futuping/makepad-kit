@@ -402,37 +402,85 @@ impl WidgetNode for KitPopover {
     }
 
     fn selection_text_len(&self) -> usize {
-        self.view.selection_text_len()
+        if !self.visible() {
+            return 0;
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.trigger_children().into_iter().map(|c| (c, "\n")),
+        );
+        crate::selection::parts_text_len(&parts)
     }
 
     fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
-        self.view.selection_point_to_char_index(cx, abs)
+        if !self.visible() {
+            return None;
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.trigger_children().into_iter().map(|c| (c, "\n")),
+        );
+        crate::selection::parts_point_to_char_index(cx, self.trigger_area(), &parts, abs)
     }
 
     fn selection_set(&mut self, anchor: usize, cursor: usize) {
-        self.view.selection_set(anchor, cursor)
+        let parts = crate::selection::collect_child_selection_parts(
+            self.trigger_children().into_iter().map(|c| (c, "\n")),
+        );
+        crate::selection::parts_selection_set(&parts, anchor, cursor);
     }
 
     fn selection_clear(&mut self) {
-        self.view.selection_clear()
+        crate::selection::parts_selection_clear(self.trigger_children());
     }
 
     fn selection_select_all(&mut self) {
-        self.view.selection_select_all()
+        let parts = crate::selection::collect_child_selection_parts(
+            self.trigger_children().into_iter().map(|c| (c, "\n")),
+        );
+        crate::selection::parts_selection_select_all(&parts);
     }
 
     fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
-        self.view.selection_get_text_for_range(start, end)
+        if !self.visible() {
+            return String::new();
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.trigger_children().into_iter().map(|c| (c, "\n")),
+        );
+        crate::selection::parts_get_text_for_range(&parts, start, end)
     }
 
     fn selection_get_full_text(&self) -> String {
-        self.view.selection_get_full_text()
+        if !self.visible() {
+            return String::new();
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.trigger_children().into_iter().map(|c| (c, "\n")),
+        );
+        crate::selection::parts_get_full_text(&parts)
     }
 }
 
 impl KitPopover {
     pub fn is_open(&self) -> bool {
         self.is_open
+    }
+
+    pub fn active_selection_region(
+        &self,
+        cx: &mut Cx,
+    ) -> Option<crate::selection::SelectableRegionSpec> {
+        if !self.is_open {
+            return None;
+        }
+        let panel = self.view.widget(cx, ids!(panel));
+        let body = self.view.widget(cx, ids!(body));
+        Some(crate::selection::SelectableRegionSpec::overlay(
+            panel,
+            (!body.is_empty()).then_some(body),
+            Some(self.draw_backdrop.area()),
+            None,
+            true,
+        ))
     }
 
     pub fn panel_rect(&self) -> Option<Rect> {

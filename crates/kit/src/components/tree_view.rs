@@ -88,6 +88,10 @@ script_mod! {
         draw_guide +: {
             color: p.separator
         }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_chev_right +: {
             svg: mod.kit.icons.chevron_right
             color: p.muted
@@ -275,6 +279,8 @@ pub struct KitTreeView {
     #[live]
     draw_row: DrawKitTreeRow,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_guide: DrawColor,
     #[live]
     draw_chev_right: DrawSvg,
@@ -345,6 +351,8 @@ pub struct KitTreeView {
     focus_visible: bool,
     #[rust]
     pointer_focus_pending: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl WidgetNode for KitTreeView {
@@ -370,6 +378,7 @@ impl WidgetNode for KitTreeView {
             self.visible = visible;
             if !visible {
                 self.hovered_id = None;
+                self.text_spans.clear();
             }
             self.redraw(cx);
         }
@@ -377,6 +386,35 @@ impl WidgetNode for KitTreeView {
 
     fn redraw(&mut self, cx: &mut Cx) {
         self.draw_surface.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.draw_surface.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
     }
 }
 
@@ -928,7 +966,36 @@ impl Widget for KitTreeView {
         }
 
         if !surf.is_empty() && cx.has_key_focus(surf) {
+            if let Event::TextCopy(tc) = event {
+                if tc.response.borrow().is_none() {
+                    if let Some(target_id) =
+                        self.state.selected_id().or_else(|| self.state.focused_id())
+                    {
+                        if let Some(row) =
+                            self.state.visible_rows().iter().find(|r| r.id == target_id)
+                        {
+                            *tc.response.borrow_mut() = Some(Self::format_accessible_name(row));
+                        }
+                    }
+                }
+            }
             if let Event::KeyDown(ke) = event {
+                if ke.key_code == KeyCode::KeyC
+                    && (ke.modifiers.logo || ke.modifiers.control)
+                    && !ke.modifiers.alt
+                    && !ke.modifiers.shift
+                {
+                    if let Some(target_id) =
+                        self.state.selected_id().or_else(|| self.state.focused_id())
+                    {
+                        if let Some(row) =
+                            self.state.visible_rows().iter().find(|r| r.id == target_id)
+                        {
+                            cx.copy_to_clipboard(&Self::format_accessible_name(row));
+                            return;
+                        }
+                    }
+                }
                 match ke.key_code {
                     KeyCode::ArrowDown => {
                         navigation::set_keyboard_modality(cx, true);
@@ -1098,9 +1165,11 @@ impl Widget for KitTreeView {
 
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         if !self.visible {
+            self.text_spans.clear();
             return DrawStep::done();
         }
         self.mounted_rows.clear();
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         let surf_before = self.draw_surface.area();
         let tree_focused = self.enabled && !surf_before.is_empty() && cx.has_key_focus(surf_before);
         self.draw_surface.focus = if tree_focused && self.focus_visible {
@@ -1160,13 +1229,55 @@ impl Widget for KitTreeView {
             );
             let et = self.empty_title.as_ref();
             if !et.is_empty() {
-                self.draw_empty_title
-                    .draw_walk(cx, Walk::fit(), Align::default(), et);
+                let laid = self.draw_empty_title.layout(
+                    cx.cx.cx,
+                    0.0,
+                    0.0,
+                    None,
+                    false,
+                    Align::default(),
+                    et,
+                );
+                let r = self
+                    .draw_empty_title
+                    .draw_walk_laidout(cx, Walk::fit(), &laid);
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    r,
+                    laid,
+                    et,
+                    None,
+                    self.draw_empty_title.font_scale,
+                    false,
+                    "\n",
+                );
             }
             let ed = self.empty_description.as_ref();
             if !ed.is_empty() {
-                self.draw_empty_desc
-                    .draw_walk(cx, Walk::fit(), Align::default(), ed);
+                let laid = self.draw_empty_desc.layout(
+                    cx.cx.cx,
+                    0.0,
+                    0.0,
+                    None,
+                    false,
+                    Align::default(),
+                    ed,
+                );
+                let r = self
+                    .draw_empty_desc
+                    .draw_walk_laidout(cx, Walk::fit(), &laid);
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    r,
+                    laid,
+                    ed,
+                    None,
+                    self.draw_empty_desc.font_scale,
+                    false,
+                    "\n",
+                );
             }
             cx.end_turtle();
             self.draw_surface.end(cx);
@@ -1270,6 +1381,7 @@ impl Widget for KitTreeView {
             let alpha = if row_en { 1.0 } else { 0.55 };
             let mut trail_w = 0.0;
             let mut retry_x_start = None;
+            let mut laid_badge = None;
             if let Some((t_txt, is_retry)) = trailing {
                 self.draw_badge.color = if is_retry {
                     self.danger_color
@@ -1291,18 +1403,10 @@ impl Widget for KitTreeView {
                 let bw = (blaid.size_in_lpxs.width * self.draw_badge.font_scale) as f64;
                 let bh = (blaid.size_in_lpxs.height * self.draw_badge.font_scale) as f64;
                 trail_w = bw + 10.0;
-                let bx = row_rect.pos.x + row_w - base_pad - bw;
-                self.draw_badge.draw_walk_laidout(
-                    cx,
-                    Walk {
-                        abs_pos: Some(dvec2(bx, y + (rh - bh) * 0.5)),
-                        ..Walk::fit()
-                    },
-                    &blaid,
-                );
                 if is_retry {
                     retry_x_start = Some(row_rect.pos.x + row_w - trail_w - 8.0);
                 }
+                laid_badge = Some((t_txt, blaid, bw, bh));
             }
 
             let text_x = left_x + 41.0;
@@ -1317,17 +1421,18 @@ impl Widget for KitTreeView {
                 w: self.fg_color.w * alpha,
                 ..self.fg_color
             };
+            let dt_scale = dt.font_scale;
             let llaid = dt.layout(
                 cx.cx.cx,
                 0.0,
                 0.0,
-                Some(max_label_w / dt.font_scale.max(0.0001)),
+                Some(max_label_w / dt_scale.max(0.0001)),
                 false,
                 Align::default(),
                 &frow.label,
             );
-            let th = (llaid.size_in_lpxs.height * dt.font_scale) as f64;
-            dt.draw_walk_laidout(
+            let th = (llaid.size_in_lpxs.height * dt_scale) as f64;
+            let lrect = dt.draw_walk_laidout(
                 cx,
                 Walk {
                     abs_pos: Some(dvec2(text_x, y + (rh - th) * 0.5)),
@@ -1335,6 +1440,40 @@ impl Widget for KitTreeView {
                 },
                 &llaid,
             );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                lrect,
+                llaid,
+                &frow.label,
+                None,
+                dt_scale,
+                false,
+                "\n",
+            );
+
+            if let Some((t_txt, blaid, bw, bh)) = laid_badge {
+                let bx = row_rect.pos.x + row_w - base_pad - bw;
+                let brect = self.draw_badge.draw_walk_laidout(
+                    cx,
+                    Walk {
+                        abs_pos: Some(dvec2(bx, y + (rh - bh) * 0.5)),
+                        ..Walk::fit()
+                    },
+                    &blaid,
+                );
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    brect,
+                    blaid,
+                    t_txt,
+                    None,
+                    self.draw_badge.font_scale,
+                    false,
+                    "\t",
+                );
+            }
 
             let chevron_x_range = has_chev.then_some((left_x - 4.0, left_x + 18.0));
             self.mounted_rows.push(MountedTreeRowHit {

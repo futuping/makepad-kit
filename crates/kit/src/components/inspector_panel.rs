@@ -143,6 +143,10 @@ script_mod! {
             }
         }
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_title +: {
             ink_centered: false
             color_dither: 0.0
@@ -184,6 +188,8 @@ pub struct KitInspectorPanel {
     draw_card: DrawKitPropertyGridCard,
     #[live]
     draw_banner: DrawKitPropertyGridCard,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_title: DrawText,
     #[live]
@@ -240,6 +246,8 @@ pub struct KitInspectorPanel {
     runtime_visible: bool,
     #[rust]
     runtime_enabled: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl WidgetNode for KitInspectorPanel {
@@ -319,6 +327,96 @@ impl WidgetNode for KitInspectorPanel {
         self.save_btn.find_widgets_from_point(cx, point, found);
         self.reset_btn.find_widgets_from_point(cx, point, found);
         self.property_grid.find_widgets_from_point(cx, point, found);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        if !self.visible {
+            return 0;
+        }
+        let own = self.text_spans.text_len(true);
+        let grid = self.property_grid.selection_text_len();
+        match (own, grid) {
+            (0, g) => g,
+            (o, 0) => o,
+            (o, g) => o + 1 + g,
+        }
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if !self.visible {
+            return None;
+        }
+        let own = self.text_spans.text_len(true);
+        if let Some(v) = self.text_spans.point_to_char_index(cx, true, None, abs) {
+            return Some(v);
+        }
+        let gbase = if own > 0 { own + 1 } else { 0 };
+        if let Some(gv) = self.property_grid.selection_point_to_char_index(cx, abs) {
+            return Some(gbase + gv);
+        }
+        self.text_spans
+            .point_to_char_index(cx, true, Some(self.area), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        let own = self.text_spans.text_len(true);
+        let (a, b) = (anchor.min(cursor), anchor.max(cursor));
+        if own > 0 && a < own {
+            self.text_spans.set_selection(a, b.min(own));
+        } else {
+            self.text_spans.clear_selection();
+        }
+        let gbase = if own > 0 { own + 1 } else { 0 };
+        if self.property_grid.selection_text_len() > 0 && b > gbase {
+            self.property_grid
+                .selection_set(a.saturating_sub(gbase), b - gbase);
+        } else {
+            self.property_grid.selection_clear();
+        }
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+        self.property_grid.selection_clear();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+        self.property_grid.selection_select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let total = self.selection_text_len();
+        let (a, b) = (start.min(end).min(total), start.max(end).min(total));
+        if a >= b {
+            return String::new();
+        }
+        let own = self.text_spans.text_len(true);
+        let grid = self.property_grid.selection_text_len();
+        let mut out = String::new();
+        if own > 0 && a < own {
+            out.push_str(&self.text_spans.get_text_for_range(a, b.min(own)));
+        }
+        let gbase = if own > 0 { own + 1 } else { 0 };
+        if own > 0 && grid > 0 && a <= own && b > own {
+            out.push('\n');
+        }
+        if grid > 0 && b > gbase {
+            out.push_str(
+                &self
+                    .property_grid
+                    .selection_get_text_for_range(a.saturating_sub(gbase), b - gbase),
+            );
+        }
+        out
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        let len = self.selection_text_len();
+        self.selection_get_text_for_range(0, len)
     }
 }
 
@@ -659,6 +757,7 @@ impl Widget for KitInspectorPanel {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
 
         self.draw_card.fill_color = self.surface_bg;
         self.draw_card.stroke_color = self.border_col;
@@ -712,7 +811,18 @@ impl Widget for KitInspectorPanel {
             let hlaid =
                 self.draw_title
                     .layout(cx, 0.0, 0.0, None, false, Align::default(), &disp_hdr);
-            self.draw_title.draw_walk_laidout(cx, Walk::fit(), &hlaid);
+            let hrect = self.draw_title.draw_walk_laidout(cx, Walk::fit(), &hlaid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                hrect,
+                hlaid,
+                &disp_hdr,
+                Some(header_txt),
+                self.draw_title.font_scale,
+                self.draw_title.ink_centered,
+                "\n",
+            );
             cx.end_turtle();
         }
         cx.end_turtle();
@@ -753,7 +863,18 @@ impl Widget for KitInspectorPanel {
                 Align::default(),
                 &msg,
             );
-            self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &mlaid);
+            let mrect = self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &mlaid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                mrect,
+                mlaid,
+                &msg,
+                None,
+                self.draw_caption.font_scale,
+                self.draw_caption.ink_centered,
+                "\n",
+            );
 
             cx.begin_turtle(
                 Walk::fill_fit(),
@@ -808,7 +929,18 @@ impl Widget for KitInspectorPanel {
                 Align::default(),
                 err,
             );
-            self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &elaid);
+            let erect = self.draw_caption.draw_walk_laidout(cx, Walk::fit(), &elaid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                erect,
+                elaid,
+                err,
+                None,
+                self.draw_caption.font_scale,
+                self.draw_caption.ink_centered,
+                "\n",
+            );
             self.draw_banner.end(cx);
         }
 

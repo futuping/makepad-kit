@@ -356,6 +356,9 @@ impl WidgetNode for KitDialog {
     }
 
     fn redraw(&mut self, cx: &mut Cx) {
+        if let Some(dl) = &self.draw_list {
+            dl.redraw(cx);
+        }
         self.view.redraw(cx)
     }
 
@@ -376,15 +379,25 @@ impl WidgetNode for KitDialog {
     }
 
     fn selection_text_len(&self) -> usize {
-        self.view.selection_text_len()
+        if self.is_open {
+            self.view.selection_text_len()
+        } else {
+            0
+        }
     }
 
     fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
-        self.view.selection_point_to_char_index(cx, abs)
+        if self.is_open {
+            self.view.selection_point_to_char_index(cx, abs)
+        } else {
+            None
+        }
     }
 
     fn selection_set(&mut self, anchor: usize, cursor: usize) {
-        self.view.selection_set(anchor, cursor)
+        if self.is_open {
+            self.view.selection_set(anchor, cursor);
+        }
     }
 
     fn selection_clear(&mut self) {
@@ -392,21 +405,49 @@ impl WidgetNode for KitDialog {
     }
 
     fn selection_select_all(&mut self) {
-        self.view.selection_select_all()
+        if self.is_open {
+            self.view.selection_select_all();
+        }
     }
 
     fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
-        self.view.selection_get_text_for_range(start, end)
+        if self.is_open {
+            self.view.selection_get_text_for_range(start, end)
+        } else {
+            String::new()
+        }
     }
 
     fn selection_get_full_text(&self) -> String {
-        self.view.selection_get_full_text()
+        if self.is_open {
+            self.view.selection_get_full_text()
+        } else {
+            String::new()
+        }
     }
 }
 
 impl KitDialog {
     pub fn is_open(&self) -> bool {
         self.is_open
+    }
+
+    pub fn active_selection_region(
+        &self,
+        cx: &mut Cx,
+    ) -> Option<crate::selection::SelectableRegionSpec> {
+        if !self.is_open {
+            return None;
+        }
+        let card = self.view.widget(cx, ids!(card));
+        let body = self.card_direct_child(cx, live_id!(body));
+        Some(crate::selection::SelectableRegionSpec::overlay(
+            card,
+            (!body.is_empty()).then_some(body),
+            Some(self.draw_scrim.area()),
+            None,
+            true,
+        ))
     }
 
     pub fn set_dismissable(&mut self, cx: &mut Cx, dismissable: bool) {

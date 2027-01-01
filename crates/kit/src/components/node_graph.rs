@@ -1088,7 +1088,8 @@ impl Widget for KitNodeGraph {
                         return;
                     }
                 }
-                if cx.has_key_focus(self.draw_surface.area())
+                if !self.draw_surface.area().is_empty()
+                    && cx.has_key_focus(self.draw_surface.area())
                     && !navigation::is_text_editor_focused(cx)
                 {
                     let step = if ke.modifiers.shift { 36.0 } else { 12.0 };
@@ -2020,8 +2021,9 @@ impl KitNodeGraphRef {
     }
 
     pub fn focused(&self, cx: &Cx) -> bool {
-        self.borrow()
-            .is_some_and(|g| cx.has_key_focus(g.draw_surface.area()))
+        self.borrow().is_some_and(|g| {
+            !g.draw_surface.area().is_empty() && cx.has_key_focus(g.draw_surface.area())
+        })
     }
 
     pub fn with_state<R>(&self, f: impl FnOnce(&NodeGraphState) -> R) -> Option<R> {

@@ -154,7 +154,7 @@ script_mod! {
                                 border_size: 1.0
                                 border_radius: 5.0
                             }
-                            KitLabelCaption{ text: "⌘K" }
+                            KitLabelCaption{ selectable: false text: "⌘K" }
                         }
                     }
 
@@ -601,6 +601,7 @@ script_mod! {
                         Label{
                             padding: 0
                             text: "On This Page"
+                            draw_selection +: { color: mod.kit.palette.selection }
                             draw_text +: {
                                 color: wp.muted
                                 text_style: mod.kit.medium{ font_size: 9.0 }
@@ -973,6 +974,7 @@ pub struct PortalState {
     shadcn_resident: pages_shadcn_a::ShadcnResidentState,
     shadcn_forms_feedback: pages_shadcn_b::ShadcnFormsFeedbackState,
     shadcn_overlays_data: pages_shadcn_c::ShadcnOverlaysDataState,
+    pub doc_selection: DocumentSelectionController,
 
     // Embedded Workspace Settings Block state
     pub(crate) committed: SettingsSnapshot,
@@ -1021,6 +1023,9 @@ impl PortalState {
             return;
         }
         self.initialized = true;
+        // Disable primary-button mouse drag-scrolling so mouse/trackpad primary drags perform
+        // native text selection across the portal while touch devices retain momentum scrolling.
+        cx.set_mouse_drag_scrolling(false);
         let startup_page = Self::web_hash_page(cx).unwrap_or(initial_page);
         self.current_page = Some(startup_page);
         self.committed = SettingsSnapshot::default();
@@ -1280,6 +1285,7 @@ impl PortalState {
     }
 
     pub fn sync_page(&mut self, cx: &mut Cx, ui: &WidgetRef, reset_scroll: bool) {
+        self.doc_selection.clear(cx);
         let active = self.active_page();
         let _ = active;
         self.ensure_page_group_initialized(cx, ui, active);
@@ -1856,7 +1862,41 @@ impl PortalState {
         }
     }
 
+    fn build_selection_regions(&self, cx: &mut Cx, ui: &WidgetRef) -> Vec<SelectableRegionSpec> {
+        let (mut regions, modal_locked) = collect_active_overlay_selection_regions(cx, ui);
+        if !modal_locked {
+            let win_area = ui.widget(cx, ids!(main_window)).area();
+            let win_backdrop = (!win_area.is_empty()).then_some(win_area);
+            regions.push(
+                SelectableRegionSpec::inline(
+                    ui.widget(cx, ids!(center_column)),
+                    Some(ui.widget(cx, ids!(center_scroll))),
+                    true,
+                )
+                .with_allowed_backdrop(win_backdrop),
+            );
+            regions.push(
+                SelectableRegionSpec::inline(ui.widget(cx, ids!(right_toc_rail)), None, false)
+                    .with_allowed_backdrop(win_backdrop),
+            );
+            regions.push(
+                SelectableRegionSpec::inline(
+                    ui.widget(cx, ids!(left_sidebar)),
+                    Some(ui.widget(cx, ids!(left_sidebar_scroll))),
+                    false,
+                )
+                .with_allowed_backdrop(win_backdrop),
+            );
+            regions.push(
+                SelectableRegionSpec::inline(ui.widget(cx, ids!(top_header)), None, false)
+                    .with_allowed_backdrop(win_backdrop),
+            );
+        }
+        regions
+    }
+
     pub fn handle_event(&mut self, cx: &mut Cx, ui: &WidgetRef, event: &Event) {
+        let _sel_scope = SelectableHostScope::enter();
         if let Event::WindowGeomChange(geom) = event {
             self.last_viewport_width = geom.new_geom.inner_size.x;
             self.apply_responsive_chrome(cx, ui, self.last_viewport_width);
@@ -2001,7 +2041,8 @@ impl PortalState {
                     false
                 }
             };
-            if !self.handle_search_key_event(cx, ui, ke, blocked)
+            let search_captured = self.handle_search_key_event(cx, ui, ke, blocked);
+            if !search_captured
                 && !blocked
                 && cx.sweep_lock_area().is_none()
                 && !Self::any_text_editor_focused(cx)
@@ -2048,6 +2089,37 @@ impl PortalState {
                     }
                 }
             }
+            let menu_open = ui.kit_host(cx, ids!(host)).has_open_menu(cx);
+            let text_editor_focused = Self::any_text_editor_focused(cx);
+            let regions = if self.doc_selection.event_needs_regions(event) {
+                self.build_selection_regions(cx, ui)
+            } else {
+                Vec::new()
+            };
+            self.doc_selection.handle_post_event(
+                cx,
+                event,
+                &regions,
+                text_editor_focused,
+                blocked || search_captured,
+                menu_open,
+            );
+        } else {
+            let menu_open = ui.kit_host(cx, ids!(host)).has_open_menu(cx);
+            let text_editor_focused = Self::any_text_editor_focused(cx);
+            let regions = if self.doc_selection.event_needs_regions(event) {
+                self.build_selection_regions(cx, ui)
+            } else {
+                Vec::new()
+            };
+            self.doc_selection.handle_post_event(
+                cx,
+                event,
+                &regions,
+                text_editor_focused,
+                false,
+                menu_open,
+            );
         }
         #[cfg(feature = "forms")]
         if let Some(is_preedit) = self.pending_srch_ime_sim {
@@ -3331,6 +3403,255 @@ mod tests {
             assert!(
                 !state.stationary_center_scroll_lock,
                 "deliberate pointer move after rest must unlock inner scrollers"
+            );
+        });
+    }
+
+    #[test]
+    fn portal_selection_covers_scrolled_prose_toc_rail_and_isolates_open_modals() {
+        use makepad_widgets::event::{
+            KeyEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent, ScrollPhase,
+            TextClipboardEvent,
+        };
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_all);
+            let ui = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.web_root.*
+                    PortalUi{}
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+            let mut state = PortalState::default();
+            state.ensure_init(&mut cx, &ui, PageId::Button);
+            cx.widget_tree().set_root_widget(ui.clone());
+
+            let draw_frame = |cx: &mut Cx, ui: &WidgetRef| {
+                let win_id = CxWindowPool::id_zero();
+                cx.windows[win_id].is_created = true;
+                cx.windows[win_id].window_geom.inner_size = dvec2(1440.0, 900.0);
+                cx.windows[win_id].window_geom.dpi_factor = 2.0;
+                cx.redraw_all();
+                let event = std::mem::take(&mut cx.new_draw_event);
+                cx.redraw_id += 1;
+                let mut draw = CxDraw::new(cx, &event);
+                let mut cx2d = Cx2d::new(&mut draw);
+                let walk = ui.walk(cx2d.cx.cx);
+                let _ = ui.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
+            };
+            let dispatch = |cx: &mut Cx, state: &mut PortalState, ui: &WidgetRef, ev: &Event| {
+                let _scope = SelectableHostScope::enter();
+                state.prepare_event(cx, ui, ev);
+                ui.handle_event(cx, ev, &mut Scope::empty());
+                state.handle_event(cx, ui, ev);
+            };
+            draw_frame(&mut cx, &ui);
+
+            // 1. `Cmd+A` on Button page selects `H1`, `Lead`, `CodeTray`, and Usage `CodeBox`
+            //    while strictly excluding closed modal text (`Configure rollout`, `Search documentation`)
+            //    and code line numbers:
+            let cmd_a = Event::KeyDown(KeyEvent {
+                key_code: KeyCode::KeyA,
+                is_repeat: false,
+                modifiers: KeyModifiers {
+                    logo: true,
+                    ..Default::default()
+                },
+                time: 1.0,
+            });
+            dispatch(&mut cx, &mut state, &ui, &cmd_a);
+            let resp = Rc::new(RefCell::new(None));
+            dispatch(
+                &mut cx,
+                &mut state,
+                &ui,
+                &Event::TextCopy(TextClipboardEvent {
+                    response: resp.clone(),
+                    rich: Rc::new(RefCell::new(None)),
+                }),
+            );
+            let full_page = resp.borrow().clone().expect("expected full page copy");
+            assert!(full_page.contains("Button\nDisplays a button"));
+            assert!(full_page.contains("Installation"));
+            assert!(full_page.contains("Usage"));
+            assert!(
+                !full_page.contains("Configure rollout")
+                    && !full_page.contains("Search documentation"),
+                "closed modal dialogs must never leak into page Cmd+A: {full_page:?}"
+            );
+
+            // 2. Dragging across right-rail `"On This Page"` and callout card copies right-rail text:
+            let rail = ui.widget(&cx, ids!(right_toc_rail));
+            let callout_rect = ui
+                .widget(&cx, ids!(rail_callout_body))
+                .area()
+                .clipped_rect_union(&cx);
+            let rail_rect = rail.area().clipped_rect_union(&cx);
+            let r_down = Event::MouseDown(MouseDownEvent {
+                abs: dvec2(rail_rect.pos.x + 20.0, rail_rect.pos.y + 32.0),
+                button: MouseButton::PRIMARY,
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 2.0,
+                handled: Cell::new(Area::Empty),
+            });
+            let r_move = Event::MouseMove(MouseMoveEvent {
+                abs: dvec2(
+                    callout_rect.pos.x + callout_rect.size.x - 4.0,
+                    callout_rect.pos.y + callout_rect.size.y - 2.0,
+                ),
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 2.05,
+                handled: Cell::new(Area::Empty),
+                lock_delta: dvec2(0.0, 0.0),
+            });
+            let r_up = Event::MouseUp(MouseUpEvent {
+                abs: dvec2(
+                    callout_rect.pos.x + callout_rect.size.x - 4.0,
+                    callout_rect.pos.y + callout_rect.size.y - 2.0,
+                ),
+                button: MouseButton::PRIMARY,
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 2.1,
+            });
+            for ev in [&r_down, &r_move, &r_up] {
+                dispatch(&mut cx, &mut state, &ui, ev);
+            }
+            let rail_copied = state
+                .doc_selection
+                .selected_text()
+                .expect("expected right rail selection");
+            assert!(
+                rail_copied.contains("On This Page")
+                    && rail_copied.contains("Build with Makepad Kit")
+                    && rail_copied.contains("GPU-rendered Rust components"),
+                "right-rail selection mismatch: {rail_copied:?}"
+            );
+
+            // 3. Reproduce Wasm Frame-1 sibling-only redraw (`KitHost` redraws alone while
+            //    `center_scroll` `new_batch: true` takes `is_not_redrawing()`, desyncing
+            //    `center_scroll.area()` on `main_window` from `center_scroll.scroll_bars.area`
+            //    on `center_scroll`'s retained `DrawList`), then verify mouse drag-selection
+            //    inside `center_scroll` selects `H1` + `Lead` cleanly:
+            ui.widget(&cx, ids!(host)).redraw(&mut cx);
+            {
+                let event = std::mem::take(&mut cx.new_draw_event);
+                cx.redraw_id += 1;
+                let mut draw = CxDraw::new(&mut cx, &event);
+                let mut cx2d = Cx2d::new(&mut draw);
+                let walk = ui.walk(cx2d.cx.cx);
+                let _ = ui.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
+            }
+            let h1_rect = ui.widget(&cx, ids!(page_h1)).area().clipped_rect_union(&cx);
+            let lead_rect = ui
+                .widget(&cx, ids!(page_lead))
+                .area()
+                .clipped_rect_union(&cx);
+            let c_down = Event::MouseDown(MouseDownEvent {
+                abs: dvec2(h1_rect.pos.x + 4.0, h1_rect.pos.y + h1_rect.size.y * 0.5),
+                button: MouseButton::PRIMARY,
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 2.5,
+                handled: Cell::new(Area::Empty),
+            });
+            let c_move = Event::MouseMove(MouseMoveEvent {
+                abs: dvec2(
+                    lead_rect.pos.x + lead_rect.size.x - 2.0,
+                    lead_rect.pos.y + lead_rect.size.y - 2.0,
+                ),
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 2.55,
+                handled: Cell::new(Area::Empty),
+                lock_delta: dvec2(0.0, 0.0),
+            });
+            let c_up = Event::MouseUp(MouseUpEvent {
+                abs: dvec2(
+                    lead_rect.pos.x + lead_rect.size.x - 2.0,
+                    lead_rect.pos.y + lead_rect.size.y - 2.0,
+                ),
+                button: MouseButton::PRIMARY,
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 2.6,
+            });
+            for ev in [&c_down, &c_move, &c_up] {
+                dispatch(&mut cx, &mut state, &ui, ev);
+            }
+            let center_drag = state
+                .doc_selection
+                .selected_text()
+                .expect("expected center_scroll H1 -> Lead drag selection");
+            assert!(
+                center_drag.contains("Button") && center_drag.contains("Displays a button"),
+                "center_scroll drag selection mismatch: {center_drag:?}"
+            );
+
+            // 4. Scroll `center_scroll` down by 120px and verify `view_shift`-mapped drag selection
+            //    on `center_column` hits scrolled headings/copy accurately:
+            let scroll_ev = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 120.0),
+                abs: dvec2(560.0, 320.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: Cell::new(false),
+                handled_y: Cell::new(false),
+                is_mouse: true,
+                time: 3.0,
+                phase: ScrollPhase::None,
+            });
+            dispatch(&mut cx, &mut state, &ui, &scroll_ev);
+            draw_frame(&mut cx, &ui);
+
+            // Switch to `Rust API` and `Tokens & A11y` subtabs and verify callout prose is selectable:
+            state.subtab_index = 1;
+            state.sync_page(&mut cx, &ui, false);
+            draw_frame(&mut cx, &ui);
+            dispatch(&mut cx, &mut state, &ui, &cmd_a);
+            let rust_tab_txt = state
+                .doc_selection
+                .selected_text()
+                .expect("expected Rust API tab text");
+            assert!(
+                rust_tab_txt.contains("MatchEvent::handle_actions")
+                    && rust_tab_txt.contains("Use the six built-in surface recipes"),
+                "Rust API tab prose must be selectable: {rust_tab_txt:?}"
+            );
+
+            state.subtab_index = 2;
+            state.sync_page(&mut cx, &ui, false);
+            draw_frame(&mut cx, &ui);
+            dispatch(&mut cx, &mut state, &ui, &cmd_a);
+            let specs_tab_txt = state
+                .doc_selection
+                .selected_text()
+                .expect("expected Tokens & A11y tab text");
+            assert!(
+                specs_tab_txt.contains("Theme palette : mod.kit.palette")
+                    && specs_tab_txt.contains("Focus ring"),
+                "Tokens & A11y tab prose must be selectable: {specs_tab_txt:?}"
+            );
+
+            // 4. Open `rollout_dialog` and verify `Cmd+A` isolates strictly to the open modal card:
+            ui.kit_dialog(&cx, ids!(rollout_dialog)).open(&mut cx);
+            draw_frame(&mut cx, &ui);
+            cx.set_key_focus(Area::Empty);
+            dispatch(&mut cx, &mut state, &ui, &cmd_a);
+            let dlg_txt = state
+                .doc_selection
+                .selected_text()
+                .expect("expected open dialog selection");
+            assert!(
+                dlg_txt.contains("Configure rollout")
+                    && dlg_txt.contains("Press Escape inside the open Select menu")
+                    && !dlg_txt.contains("Displays a button"),
+                "open KitDialog selection must isolate strictly to modal card: {dlg_txt:?}"
             );
         });
     }

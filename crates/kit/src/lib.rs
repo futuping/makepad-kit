@@ -7,6 +7,7 @@ use makepad_widgets::ScriptVmCx;
 pub mod candidates;
 pub mod components;
 mod navigation;
+pub mod selection;
 pub mod theme;
 
 /// Logical Latin & button font asset paths bundled by `makepad-kit` (preserved at 4 entries for backward compatibility).
@@ -473,6 +474,12 @@ pub mod prelude {
         },
     };
     pub use crate::makepad_widgets::*;
+    #[cfg(not(feature = "workbench"))]
+    pub use crate::navigation::is_text_editor_focused;
+    pub use crate::selection::{
+        collect_active_overlay_selection_regions, DocumentSelectionController, SelectableHostScope,
+        SelectableRegionSpec,
+    };
     pub use crate::{kit_app_main, KIT_CJK_FONT_ASSETS, KIT_FONT_ASSETS};
     #[cfg(feature = "graph")]
     pub use makepad_kit_model::{

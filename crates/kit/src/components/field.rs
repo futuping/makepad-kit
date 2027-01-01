@@ -191,6 +191,79 @@ impl WidgetNode for KitField {
             child.find_widgets_from_point(cx, point, found);
         }
     }
+
+    fn selection_text_len(&self) -> usize {
+        if !self.visible {
+            return 0;
+        }
+        crate::selection::parts_text_len(&crate::selection::collect_child_selection_parts([
+            (self.label_text.clone(), "\n"),
+            (self.description_label.clone(), "\n"),
+            (self.error_label.clone(), "\n"),
+        ]))
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if !self.visible {
+            return None;
+        }
+        let parts = crate::selection::collect_child_selection_parts([
+            (self.label_text.clone(), "\n"),
+            (self.description_label.clone(), "\n"),
+            (self.error_label.clone(), "\n"),
+        ]);
+        crate::selection::parts_point_to_char_index(cx, self.area, &parts, abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        let parts = crate::selection::collect_child_selection_parts([
+            (self.label_text.clone(), "\n"),
+            (self.description_label.clone(), "\n"),
+            (self.error_label.clone(), "\n"),
+        ]);
+        crate::selection::parts_selection_set(&parts, anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        crate::selection::parts_selection_clear([
+            self.label_text.clone(),
+            self.description_label.clone(),
+            self.error_label.clone(),
+        ]);
+    }
+
+    fn selection_select_all(&mut self) {
+        let parts = crate::selection::collect_child_selection_parts([
+            (self.label_text.clone(), "\n"),
+            (self.description_label.clone(), "\n"),
+            (self.error_label.clone(), "\n"),
+        ]);
+        crate::selection::parts_selection_select_all(&parts);
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let parts = crate::selection::collect_child_selection_parts([
+            (self.label_text.clone(), "\n"),
+            (self.description_label.clone(), "\n"),
+            (self.error_label.clone(), "\n"),
+        ]);
+        crate::selection::parts_get_text_for_range(&parts, start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let parts = crate::selection::collect_child_selection_parts([
+            (self.label_text.clone(), "\n"),
+            (self.description_label.clone(), "\n"),
+            (self.error_label.clone(), "\n"),
+        ]);
+        crate::selection::parts_get_full_text(&parts)
+    }
 }
 
 impl ScriptHook for KitField {

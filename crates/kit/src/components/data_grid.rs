@@ -98,6 +98,11 @@ script_mod! {
         muted_color: p.muted
         danger_color: p.destructive_ink
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
+
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.regular{
@@ -333,6 +338,8 @@ pub struct KitDataGridRowWidget {
     #[live]
     draw_cell: DrawKitGridCell,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_text: DrawText,
     #[live]
     fg_color: Vec4f,
@@ -353,6 +360,8 @@ pub struct KitDataGridRowWidget {
     row_summary: String,
     #[rust]
     visible_cells: Vec<BoundGridCell>,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl KitDataGridRowWidget {
@@ -426,6 +435,35 @@ impl WidgetNode for KitDataGridRowWidget {
 
     fn redraw(&mut self, cx: &mut Cx) {
         self.draw_row_bg.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(true)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, true, Some(self.draw_row_bg.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(true)
     }
 }
 
@@ -523,6 +561,7 @@ impl Widget for KitDataGridRowWidget {
         );
         let row_origin = cx.turtle().pos();
         let alpha = if self.enabled { 1.0 } else { 0.55 };
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
 
         for cell in &self.visible_cells {
             let cell_pos = dvec2(row_origin.x + cell.x_in_viewport, row_origin.y);
@@ -582,7 +621,18 @@ impl Widget for KitDataGridRowWidget {
                     ..Default::default()
                 },
             );
-            self.draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
+            let crect = self.draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                crect,
+                laid,
+                &display,
+                Some(cell.value.clone()),
+                self.draw_text.font_scale,
+                self.draw_text.ink_centered,
+                "\t",
+            );
             cx.end_turtle();
             let _ = (&cell.col_id, &cell.col_title);
         }
@@ -1037,6 +1087,64 @@ impl WidgetNode for KitDataGrid {
             row.find_widgets_from_point(cx, point, found);
         }
     }
+
+    fn selection_text_len(&self) -> usize {
+        if !self.visible {
+            return 0;
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.active_rows.iter().map(|r| (r.clone(), "\n")),
+        );
+        crate::selection::parts_text_len(&parts)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        if !self.visible {
+            return None;
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.active_rows.iter().map(|r| (r.clone(), "\n")),
+        );
+        crate::selection::parts_point_to_char_index(cx, self.draw_surface.area(), &parts, abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        let parts = crate::selection::collect_child_selection_parts(
+            self.active_rows.iter().map(|r| (r.clone(), "\n")),
+        );
+        crate::selection::parts_selection_set(&parts, anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        crate::selection::parts_selection_clear(self.active_rows.iter().cloned());
+    }
+
+    fn selection_select_all(&mut self) {
+        let parts = crate::selection::collect_child_selection_parts(
+            self.active_rows.iter().map(|r| (r.clone(), "\n")),
+        );
+        crate::selection::parts_selection_select_all(&parts);
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.active_rows.iter().map(|r| (r.clone(), "\n")),
+        );
+        crate::selection::parts_get_text_for_range(&parts, start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        if !self.visible {
+            return String::new();
+        }
+        let parts = crate::selection::collect_child_selection_parts(
+            self.active_rows.iter().map(|r| (r.clone(), "\n")),
+        );
+        crate::selection::parts_get_full_text(&parts)
+    }
 }
 
 impl Widget for KitDataGrid {
@@ -1335,9 +1443,30 @@ impl Widget for KitDataGrid {
             }
         }
 
-        // 5. Keyboard grid navigation (when surface has focus & not actively typing in editor)
+        // 5. Keyboard grid navigation & clipboard copy (when surface has focus & not actively typing in editor)
         if self.state.edit_session().is_none() {
+            if let Event::TextCopy(tc) = event {
+                let surf = self.draw_surface.area();
+                if !surf.is_empty() && cx.has_key_focus(surf) && tc.response.borrow().is_none() {
+                    if let Some(sel) = self.state.selected_cell() {
+                        if let Some(val) = self.state.cell_value(&sel.row_id, &sel.col_id) {
+                            *tc.response.borrow_mut() = Some(val.to_owned());
+                        }
+                    }
+                }
+            }
             if let Hit::KeyDown(ke) = event.hits(cx, self.draw_surface.area()) {
+                if ke.key_code == KeyCode::KeyC
+                    && (ke.modifiers.logo || ke.modifiers.control)
+                    && !ke.modifiers.alt
+                {
+                    if let Some(sel) = self.state.selected_cell() {
+                        if let Some(val) = self.state.cell_value(&sel.row_id, &sel.col_id) {
+                            cx.copy_to_clipboard(val);
+                        }
+                    }
+                    return;
+                }
                 let step = match ke.key_code {
                     KeyCode::ArrowUp => Some((-1, 0)),
                     KeyCode::ArrowDown => Some((1, 0)),

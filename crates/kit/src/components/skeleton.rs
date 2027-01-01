@@ -432,6 +432,34 @@ impl WidgetNode for KitSkeletonRegion {
     fn find_widgets_from_point(&self, cx: &Cx, point: DVec2, found: &mut dyn FnMut(&WidgetRef)) {
         self.view.find_widgets_from_point(cx, point, found);
     }
+
+    fn selection_text_len(&self) -> usize {
+        self.view.selection_text_len()
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.view.selection_point_to_char_index(cx, abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.view.selection_set(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.view.selection_clear();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.view.selection_select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.view.selection_get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.view.selection_get_full_text()
+    }
 }
 
 impl KitSkeletonRegion {

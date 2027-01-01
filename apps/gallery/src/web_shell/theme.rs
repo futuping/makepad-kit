@@ -65,6 +65,7 @@ script_mod! {
 
     mod.web_ui.H1 = Label{
         padding: 0
+        draw_selection +: { color: mod.kit.palette.selection }
         draw_text +: {
             color: wp.foreground
             text_style: mod.kit.semibold{
@@ -77,6 +78,7 @@ script_mod! {
     mod.web_ui.Lead = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: mod.kit.palette.selection }
         draw_text +: {
             color: wp.muted
             text_style: mod.kit.regular{
@@ -88,6 +90,7 @@ script_mod! {
 
     mod.web_ui.H2 = Label{
         padding: 0
+        draw_selection +: { color: mod.kit.palette.selection }
         draw_text +: {
             color: wp.foreground
             text_style: mod.kit.semibold{
@@ -99,6 +102,7 @@ script_mod! {
 
     mod.web_ui.H3 = Label{
         padding: 0
+        draw_selection +: { color: mod.kit.palette.selection }
         draw_text +: {
             color: wp.foreground
             text_style: mod.kit.semibold{
@@ -111,6 +115,7 @@ script_mod! {
     mod.web_ui.BodyCopy = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: mod.kit.palette.selection }
         draw_text +: {
             color: wp.muted
             text_style: mod.kit.regular{
@@ -122,6 +127,7 @@ script_mod! {
 
     mod.web_ui.SidebarSectionLabel = Label{
         padding: Inset{left: 10 right: 8 top: 6 bottom: 2}
+        draw_selection +: { color: mod.kit.palette.selection }
         draw_text +: {
             color: wp.muted
             text_style: mod.kit.medium{

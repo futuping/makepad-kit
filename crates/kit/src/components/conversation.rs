@@ -105,6 +105,7 @@ script_mod! {
                 width: Fit
                 padding: 0
                 text: ""
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.foreground
                     text_style: mod.kit.regular{ font_size: 10.25, line_spacing: 1.42 }
@@ -176,6 +177,7 @@ script_mod! {
             avatar_lbl := Label{
                 width: Fit
                 padding: 0
+                selectable: false
                 text: "MA"
                 draw_text +: {
                     ink_centered: true
@@ -205,6 +207,7 @@ script_mod! {
                     width: Fit
                     padding: 0
                     text: "Makepad Agent"
+                    draw_selection +: { color: p.selection }
                     draw_text +: {
                         color: p.foreground
                         text_style: mod.kit.semibold{ font_size: 10.0 }
@@ -214,6 +217,7 @@ script_mod! {
                     width: Fit
                     padding: 0
                     text: "03:24 AM"
+                    draw_selection +: { color: p.selection }
                     draw_text +: {
                         color: p.muted
                         text_style: mod.kit.mono{ font_size: 8.75 }
@@ -236,6 +240,7 @@ script_mod! {
                     width: Fill
                     padding: 0
                     text: ""
+                    draw_selection +: { color: p.selection }
                     draw_text +: {
                         color: p.foreground
                         text_style: mod.kit.regular{ font_size: 10.25, line_spacing: 1.4 }
@@ -331,6 +336,7 @@ script_mod! {
                     width: Fill
                     padding: 0
                     text: ""
+                    draw_selection +: { color: p.selection }
                     draw_text +: {
                         color: p.foreground
                         text_style: mod.kit.regular{ font_size: 10.0, line_spacing: 1.48 }
@@ -372,6 +378,10 @@ script_mod! {
             border_size: 0.0
             border_radius: 3.5
             top_stage_mode: 0.0
+        }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
         }
         draw_text +: {
             color: p.muted
@@ -434,6 +444,10 @@ script_mod! {
         draw_rail +: { color: p.separator }
         draw_chev_down +: { svg: mod.kit.icons.chevron_down, color: p.muted }
         draw_chev_right +: { svg: mod.kit.icons.chevron_right, color: p.muted }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_header +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 10.75, line_spacing: 1.1 }
@@ -1018,7 +1032,7 @@ impl KitMessageScrollerRef {
 // 4. KitMarker
 // ============================================================================
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitMarker {
     #[uid]
     uid: WidgetUid,
@@ -1029,7 +1043,6 @@ pub struct KitMarker {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live(0)]
     tone_code: u32,
@@ -1055,10 +1068,11 @@ pub struct KitMarker {
     #[live]
     draw_line: DrawColor,
     #[live]
-    #[redraw]
     draw_pill: DrawKitEuclideanBox,
     #[live]
     draw_dot: DrawKitEuclideanBox,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_text: DrawText,
 
@@ -1066,6 +1080,67 @@ pub struct KitMarker {
     seeded: bool,
     #[rust]
     runtime_visible: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitMarker {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.draw_pill.area()
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_pill.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, None, abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitMarker {
@@ -1107,6 +1182,7 @@ impl Widget for KitMarker {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         cx.begin_turtle(walk, Layout::default());
         let w = cx.turtle().inner_width().max(160.0);
         let h = 28.0;
@@ -1162,13 +1238,24 @@ impl Widget for KitMarker {
                 size: dvec2(7.0, 7.0),
             },
         );
-        self.draw_text.draw_walk_laidout(
+        let trect = self.draw_text.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(pr.pos.x + 21.0, pr.pos.y + (22.0 - th) * 0.5)),
                 ..Walk::fit()
             },
             &laid,
+        );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            trect,
+            laid,
+            &self.text,
+            None,
+            self.draw_text.font_scale,
+            self.draw_text.ink_centered,
+            "",
         );
         cx.end_turtle();
         DrawStep::done()
@@ -1179,7 +1266,7 @@ impl Widget for KitMarker {
 // 5. KitTrace
 // ============================================================================
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitTrace {
     #[uid]
     uid: WidgetUid,
@@ -1190,7 +1277,6 @@ pub struct KitTrace {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live]
     title: String,
@@ -1216,7 +1302,6 @@ pub struct KitTrace {
     muted_color: Vec4,
 
     #[live]
-    #[redraw]
     draw_card: DrawKitEuclideanBox,
     #[live]
     draw_row: DrawKitEuclideanBox,
@@ -1226,6 +1311,8 @@ pub struct KitTrace {
     draw_dot: DrawKitEuclideanBox,
     #[live]
     draw_rail: DrawColor,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_chev_down: DrawSvg,
     #[live]
@@ -1249,6 +1336,67 @@ pub struct KitTrace {
     row_rects: Vec<(Rect, String)>,
     #[rust]
     hovered_id: Option<String>,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitTrace {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.draw_card.area()
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_card.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.draw_card.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitTrace {
@@ -1322,7 +1470,16 @@ impl Widget for KitTrace {
         if !self.visible {
             return;
         }
-        match event.hits(cx, self.draw_card.area()) {
+        let rows = self.row_rects.clone();
+        let shift = resolved_area_rect(cx, self.draw_card.area())
+            .map_or(DVec2::default(), |r| r.pos - self.drawn_at);
+        match event.hits_with_test(cx, self.draw_card.area(), move |abs, rect, _| {
+            if !rect.contains(abs) {
+                return false;
+            }
+            let pt = abs - shift;
+            rows.iter().any(|(r, _)| r.contains(pt))
+        }) {
             Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
                 let shift = resolved_area_rect(cx, self.draw_card.area())
                     .map_or(DVec2::default(), |r| r.pos - self.drawn_at);
@@ -1369,6 +1526,7 @@ impl Widget for KitTrace {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.row_rects.clear();
         let steps = self.state.steps().to_vec();
         let est_w = match walk.width {
@@ -1409,13 +1567,24 @@ impl Widget for KitTrace {
         let hl = self
             .draw_header
             .layout(cx, 0.0, 0.0, None, false, Align::default(), &self.title);
-        self.draw_header.draw_walk_laidout(
+        let hrect = self.draw_header.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(o.x + 16.0, o.y + 13.0)),
                 ..Walk::fit()
             },
             &hl,
+        );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            hrect,
+            hl,
+            &self.title,
+            None,
+            self.draw_header.font_scale,
+            self.draw_header.ink_centered,
+            "\n",
         );
         let sum_txt = format!(
             "{} steps · {} ms",
@@ -1426,13 +1595,24 @@ impl Widget for KitTrace {
             .draw_mono
             .layout(cx, 0.0, 0.0, None, false, Align::default(), &sum_txt);
         let mw = (ml.size_in_lpxs.width * self.draw_mono.font_scale) as f64;
-        self.draw_mono.draw_walk_laidout(
+        let mrect = self.draw_mono.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(o.x + w - mw - 16.0, o.y + 14.0)),
                 ..Walk::fit()
             },
             &ml,
+        );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            mrect,
+            ml,
+            &sum_txt,
+            None,
+            self.draw_mono.font_scale,
+            self.draw_mono.ink_centered,
+            " · ",
         );
 
         let mut y = o.y + 40.0;
@@ -1540,13 +1720,24 @@ impl Widget for KitTrace {
             y += 34.0;
 
             if let Some((dtl, dh)) = &detail_layouts[step_idx] {
-                self.draw_mono.draw_walk_laidout(
+                let drect = self.draw_mono.draw_walk_laidout(
                     cx,
                     Walk {
                         abs_pos: Some(dvec2(o.x + 51.0, y + 2.0)),
                         ..Walk::fit()
                     },
                     dtl,
+                );
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    drect,
+                    dtl.clone(),
+                    &s.detail,
+                    None,
+                    self.draw_mono.font_scale,
+                    self.draw_mono.ink_centered,
+                    "\n",
                 );
                 y += *dh;
             }

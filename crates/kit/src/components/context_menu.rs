@@ -661,6 +661,7 @@ impl Widget for KitContextMenu {
                 let ctrl_enter = matches!(key.key_code, KeyCode::ReturnKey | KeyCode::NumpadEnter)
                     && key.modifiers.control;
                 let direct_activate = self.focusable_trigger
+                    && !self.view.area().is_empty()
                     && cx.has_key_focus(self.view.area())
                     && matches!(
                         key.key_code,

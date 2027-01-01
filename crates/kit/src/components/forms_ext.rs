@@ -164,6 +164,7 @@ script_mod! {
             col_title := Label{
                 width: Fill
                 padding: 0
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.foreground
                     text_style: mod.kit.medium{ font_size: 10.5 }
@@ -189,6 +190,7 @@ script_mod! {
             col_summary := Label{
                 width: Fill
                 padding: 0
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.muted
                     text_style: mod.kit.regular{ font_size: 10.0, line_spacing: 1.4 }
@@ -228,6 +230,10 @@ script_mod! {
         draw_chevron_right +: {
             svg: mod.kit.icons.chevron_right
             color: p.muted
+        }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
         }
         draw_title +: {
             color: p.foreground
@@ -378,6 +384,7 @@ script_mod! {
             visible: false
             width: Fit
             padding: 0
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.muted
                 text_style: mod.kit.regular{ font_size: 10.25 }
@@ -404,6 +411,7 @@ script_mod! {
             visible: false
             width: Fit
             padding: Inset{ left: 2.0, right: 6.0, top: 0.0, bottom: 0.0 }
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.muted
                 text_style: mod.kit.medium{ font_size: 9.75 }
@@ -631,6 +639,7 @@ script_mod! {
                 width: Fit
                 padding: 0
                 text: "Step 1 of 3"
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.muted
                     text_style: mod.kit.medium{ font_size: 9.5 }
@@ -641,6 +650,7 @@ script_mod! {
                 width: Fit
                 padding: 0
                 text: "Single choice"
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.muted
                     text_style: mod.kit.regular{ font_size: 9.25 }
@@ -652,6 +662,7 @@ script_mod! {
             width: Fill
             padding: 0
             text: ""
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.foreground
                 text_style: mod.kit.semibold{ font_size: 12.5, line_spacing: 1.3 }
@@ -662,6 +673,7 @@ script_mod! {
             width: Fill
             padding: 0
             text: ""
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.muted
                 text_style: mod.kit.regular{ font_size: 10.0, line_spacing: 1.35 }
@@ -698,6 +710,7 @@ script_mod! {
             width: Fill
             padding: 0
             text: ""
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.destructive_ink
                 text_style: mod.kit.medium{ font_size: 9.5 }
@@ -888,7 +901,7 @@ impl KitCollapsibleRef {
 // 2. KitAccordion
 // ----------------------------------------------------------------------------
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitAccordion {
     #[uid]
     uid: WidgetUid,
@@ -899,7 +912,6 @@ pub struct KitAccordion {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live(false)]
     multiple: bool,
@@ -916,6 +928,8 @@ pub struct KitAccordion {
     #[live]
     draw_sep: DrawColor,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_chevron_down: DrawSvg,
     #[live]
     draw_chevron_right: DrawSvg,
@@ -925,7 +939,6 @@ pub struct KitAccordion {
     draw_body: DrawText,
 
     #[rust]
-    #[redraw]
     area: Area,
     #[rust]
     seeded: bool,
@@ -943,6 +956,67 @@ pub struct KitAccordion {
     hovered_idx: Option<usize>,
     #[rust]
     focus_visible: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitAccordion {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.area
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.area.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.area), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitAccordion {
@@ -1106,7 +1180,16 @@ impl Widget for KitAccordion {
                 self.area.redraw(cx);
             }
         }
-        match event.hits(cx, self.area) {
+        let rows = self.row_rects.clone();
+        let shift =
+            resolved_area_rect(cx, self.area).map_or(DVec2::default(), |r| r.pos - self.drawn_at);
+        match event.hits_with_test(cx, self.area, move |abs, rect, _| {
+            if !rect.contains(abs) {
+                return false;
+            }
+            let pt = abs - shift;
+            rows.iter().any(|r| r.contains(pt))
+        }) {
             Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
                 let shift = resolved_area_rect(cx, self.area)
                     .map_or(DVec2::default(), |r| r.pos - self.drawn_at);
@@ -1189,6 +1272,7 @@ impl Widget for KitAccordion {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.row_rects.clear();
         self.row_areas.clear();
         let focused =
@@ -1294,13 +1378,24 @@ impl Widget for KitAccordion {
                 let bh = (laid_b.size_in_lpxs.height * self.draw_body.font_scale) as f64;
                 cx.begin_turtle(Walk::fixed(avail_w, bh + 12.0), Layout::default());
                 let bp = cx.turtle().pos();
-                self.draw_body.draw_walk_laidout(
+                let brect = self.draw_body.draw_walk_laidout(
                     cx,
                     Walk {
                         abs_pos: Some(dvec2(bp.x + 6.0, bp.y + 2.0)),
                         ..Walk::fit()
                     },
                     &laid_b,
+                );
+                self.text_spans.push_laidout(
+                    cx,
+                    &mut self.draw_selection,
+                    brect,
+                    laid_b,
+                    &item.body,
+                    None,
+                    self.draw_body.font_scale,
+                    self.draw_body.ink_centered,
+                    "\n",
                 );
                 cx.end_turtle();
             }
@@ -2477,7 +2572,7 @@ impl Widget for KitInputOtp {
             return;
         }
         if let Event::TextCopy(tc) = event {
-            if cx.has_key_focus(self.area) {
+            if !self.area.is_empty() && cx.has_key_focus(self.area) {
                 let v = self.state.value();
                 if !v.is_empty() {
                     *tc.response.borrow_mut() = Some(v);

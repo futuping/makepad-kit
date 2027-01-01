@@ -128,6 +128,10 @@ script_mod! {
             color: p.separator
         }
         draw_seg: mod.kit.DrawKitChartSegment{}
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_title +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 11.5, line_spacing: 1.15 }
@@ -150,7 +154,7 @@ script_mod! {
     mod.kit.KitChartArea = mod.kit.KitChart{ kind_code: 2 }
 }
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitChart {
     #[uid]
     uid: WidgetUid,
@@ -161,7 +165,6 @@ pub struct KitChart {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live(0)]
     kind_code: u32,
@@ -191,7 +194,6 @@ pub struct KitChart {
     pill_stroke: Vec4,
 
     #[live]
-    #[redraw]
     draw_card: DrawKitEuclideanBox,
     #[live]
     draw_bar: DrawKitEuclideanBox,
@@ -201,6 +203,8 @@ pub struct KitChart {
     draw_pill: DrawKitEuclideanBox,
     #[live]
     draw_grid: DrawColor,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_seg: DrawKitChartSegment,
     #[live]
@@ -226,6 +230,67 @@ pub struct KitChart {
     legend_rects: Vec<(Rect, String)>,
     #[rust]
     hovered_cat: Option<usize>,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitChart {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.draw_card.area()
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_card.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.draw_card.area()), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitChart {
@@ -302,7 +367,17 @@ impl Widget for KitChart {
         if !self.visible {
             return;
         }
-        match event.hits(cx, self.draw_card.area()) {
+        let plot_rect = self.plot_rect;
+        let legends = self.legend_rects.clone();
+        let shift = resolved_area_rect(cx, self.draw_card.area())
+            .map_or(DVec2::default(), |r| r.pos - self.drawn_at);
+        match event.hits_with_test(cx, self.draw_card.area(), move |abs, rect, _| {
+            if !rect.contains(abs) {
+                return false;
+            }
+            let pt = abs - shift;
+            plot_rect.contains(pt) || legends.iter().any(|(r, _)| r.contains(pt))
+        }) {
             Hit::FingerHoverIn(fh) | Hit::FingerHoverOver(fh) => {
                 let shift = resolved_area_rect(cx, self.draw_card.area())
                     .map_or(DVec2::default(), |r| r.pos - self.drawn_at);
@@ -362,6 +437,7 @@ impl Widget for KitChart {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.legend_rects.clear();
         walk.height = Size::Fixed(248.0);
         self.draw_card.begin(cx, walk, Layout::default());
@@ -373,7 +449,7 @@ impl Widget for KitChart {
         let tl = self
             .draw_title
             .layout(cx, 0.0, 0.0, None, false, Align::default(), &self.title);
-        self.draw_title.draw_walk_laidout(
+        let trect = self.draw_title.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(o.x + 18.0, o.y + 16.0)),
@@ -381,16 +457,38 @@ impl Widget for KitChart {
             },
             &tl,
         );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            trect,
+            tl,
+            &self.title,
+            None,
+            self.draw_title.font_scale,
+            self.draw_title.ink_centered,
+            "\n",
+        );
         let sl =
             self.draw_subtitle
                 .layout(cx, 0.0, 0.0, None, false, Align::default(), &self.subtitle);
-        self.draw_subtitle.draw_walk_laidout(
+        let srect = self.draw_subtitle.draw_walk_laidout(
             cx,
             Walk {
                 abs_pos: Some(dvec2(o.x + 18.0, o.y + 34.0)),
                 ..Walk::fit()
             },
             &sl,
+        );
+        self.text_spans.push_laidout(
+            cx,
+            &mut self.draw_selection,
+            srect,
+            sl,
+            &self.subtitle,
+            None,
+            self.draw_subtitle.font_scale,
+            self.draw_subtitle.ink_centered,
+            "\n",
         );
 
         let mut lx = o.x + w - 18.0;

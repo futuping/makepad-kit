@@ -139,6 +139,10 @@ script_mod! {
             }
         }
 
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_h1 +: {
             ink_centered: false
             color_dither: 0.0
@@ -225,6 +229,8 @@ pub struct KitMarkdownView {
     #[live]
     draw_block: DrawKitMarkdownCard,
     #[live]
+    draw_selection: DrawColor,
+    #[live]
     draw_h1: DrawText,
     #[live]
     draw_h2: DrawText,
@@ -288,6 +294,8 @@ pub struct KitMarkdownView {
     seeded: bool,
     #[rust]
     runtime_visible: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
 }
 
 impl WidgetNode for KitMarkdownView {
@@ -358,6 +366,35 @@ impl WidgetNode for KitMarkdownView {
         for (_, btn) in &self.resource_buttons {
             btn.find_widgets_from_point(cx, point, found);
         }
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, Some(self.area), abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
     }
 }
 
@@ -478,8 +515,11 @@ impl KitMarkdownView {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_wrapped_text(
         draw_text: &mut DrawText,
+        draw_selection: &mut DrawColor,
+        text_spans: Option<&mut crate::selection::LaidoutSpanGroup>,
         cx: &mut Cx2d,
         max_w: f64,
         color: Vec4f,
@@ -498,7 +538,20 @@ impl KitMarkdownView {
             Align::default(),
             text,
         );
-        draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
+        let rect = draw_text.draw_walk_laidout(cx, Walk::fit(), &laid);
+        if let Some(spans) = text_spans {
+            spans.push_laidout(
+                cx,
+                draw_selection,
+                rect,
+                laid,
+                text,
+                None,
+                draw_text.font_scale,
+                draw_text.ink_centered,
+                "\n",
+            );
+        }
     }
 }
 
@@ -602,6 +655,7 @@ impl Widget for KitMarkdownView {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
 
         self.draw_card.fill_color = self.surface_bg;
         self.draw_card.stroke_color = self.border_col;
@@ -627,15 +681,39 @@ impl Widget for KitMarkdownView {
             match block {
                 MarkdownBlock::Heading { level, text, spans } => {
                     if *level == 1 {
-                        Self::draw_wrapped_text(&mut self.draw_h1, cx, max_w, self.fg_ink, text);
+                        Self::draw_wrapped_text(
+                            &mut self.draw_h1,
+                            &mut self.draw_selection,
+                            Some(&mut self.text_spans),
+                            cx,
+                            max_w,
+                            self.fg_ink,
+                            text,
+                        );
                     } else {
-                        Self::draw_wrapped_text(&mut self.draw_h2, cx, max_w, self.fg_ink, text);
+                        Self::draw_wrapped_text(
+                            &mut self.draw_h2,
+                            &mut self.draw_selection,
+                            Some(&mut self.text_spans),
+                            cx,
+                            max_w,
+                            self.fg_ink,
+                            text,
+                        );
                     }
                     self.draw_inline_link_row(cx, scope, spans, &mut link_cursor);
                 }
                 MarkdownBlock::Paragraph { spans } => {
                     let body = Self::format_spans_text(spans);
-                    Self::draw_wrapped_text(&mut self.draw_body, cx, max_w, self.fg_ink, &body);
+                    Self::draw_wrapped_text(
+                        &mut self.draw_body,
+                        &mut self.draw_selection,
+                        Some(&mut self.text_spans),
+                        cx,
+                        max_w,
+                        self.fg_ink,
+                        &body,
+                    );
                     self.draw_inline_link_row(cx, scope, spans, &mut link_cursor);
                 }
                 MarkdownBlock::ListItem {
@@ -649,6 +727,8 @@ impl Widget for KitMarkdownView {
                     let body = format!("{prefix}{}", Self::format_spans_text(spans));
                     Self::draw_wrapped_text(
                         &mut self.draw_body,
+                        &mut self.draw_selection,
+                        Some(&mut self.text_spans),
                         cx,
                         (max_w - 8.0).max(32.0),
                         self.fg_ink,
@@ -683,6 +763,8 @@ impl Widget for KitMarkdownView {
                     let body = Self::format_spans_text(spans);
                     Self::draw_wrapped_text(
                         &mut self.draw_muted,
+                        &mut self.draw_selection,
+                        Some(&mut self.text_spans),
                         cx,
                         (max_w - 24.0).max(32.0),
                         self.muted_ink,
@@ -751,6 +833,8 @@ impl Widget for KitMarkdownView {
                         let dw = cx.turtle().inner_width().max(24.0);
                         Self::draw_wrapped_text(
                             &mut self.draw_muted,
+                            &mut self.draw_selection,
+                            None,
                             cx,
                             dw,
                             self.muted_ink,
@@ -774,6 +858,8 @@ impl Widget for KitMarkdownView {
                     let gutter = cb.numbered_gutter();
                     Self::draw_wrapped_text(
                         &mut self.draw_gutter,
+                        &mut self.draw_selection,
+                        None,
                         cx,
                         32.0,
                         self.muted_ink,
@@ -781,6 +867,8 @@ impl Widget for KitMarkdownView {
                     );
                     Self::draw_wrapped_text(
                         &mut self.draw_code,
+                        &mut self.draw_selection,
+                        Some(&mut self.text_spans),
                         cx,
                         (max_w - 64.0).max(48.0),
                         self.fg_ink,
@@ -840,6 +928,8 @@ impl Widget for KitMarkdownView {
                             let dw = cx.turtle().inner_width().max(32.0);
                             Self::draw_wrapped_text(
                                 &mut self.draw_muted,
+                                &mut self.draw_selection,
+                                Some(&mut self.text_spans),
                                 cx,
                                 dw,
                                 self.fg_ink,
@@ -852,6 +942,8 @@ impl Widget for KitMarkdownView {
                         let msg = format!("⚠ {note}: {} ({})", res.alt, res.raw_src);
                         Self::draw_wrapped_text(
                             &mut self.draw_muted,
+                            &mut self.draw_selection,
+                            Some(&mut self.text_spans),
                             cx,
                             (max_w - 24.0).max(48.0),
                             self.warn_ink,
@@ -883,6 +975,8 @@ impl Widget for KitMarkdownView {
                     );
                     Self::draw_wrapped_text(
                         &mut self.draw_muted,
+                        &mut self.draw_selection,
+                        Some(&mut self.text_spans),
                         cx,
                         (max_w - 24.0).max(48.0),
                         self.warn_ink,

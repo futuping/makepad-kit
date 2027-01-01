@@ -70,6 +70,7 @@ script_mod! {
     mod.kit.KitCardTitle = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{
@@ -82,6 +83,7 @@ script_mod! {
     mod.kit.KitCardDescription = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.muted
             text_style: mod.kit.regular{
@@ -131,6 +133,10 @@ script_mod! {
             border_radius: 5.0
             top_stage_mode: 0.0
         }
+        draw_selection +: {
+            draw_call_group: @selection
+            color: p.selection
+        }
         draw_text +: {
             color: p.muted
             text_style: mod.kit.medium{
@@ -156,6 +162,7 @@ script_mod! {
     mod.kit.KitTypoH1 = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 24.0, line_spacing: 1.15 }
@@ -165,6 +172,7 @@ script_mod! {
     mod.kit.KitTypoH2 = Label{
         width: Fill
         padding: Inset{ top: 0.0, bottom: 6.0, left: 0.0, right: 0.0 }
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 18.0, line_spacing: 1.2 }
@@ -174,6 +182,7 @@ script_mod! {
     mod.kit.KitTypoH3 = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 14.5, line_spacing: 1.25 }
@@ -183,6 +192,7 @@ script_mod! {
     mod.kit.KitTypoH4 = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 12.0, line_spacing: 1.3 }
@@ -192,6 +202,7 @@ script_mod! {
     mod.kit.KitTypoP = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.regular{ font_size: 10.5, line_spacing: 1.55 }
@@ -201,6 +212,7 @@ script_mod! {
     mod.kit.KitTypoLead = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.muted
             text_style: mod.kit.regular{ font_size: 13.0, line_spacing: 1.45 }
@@ -210,6 +222,7 @@ script_mod! {
     mod.kit.KitTypoLarge = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.semibold{ font_size: 12.5, line_spacing: 1.35 }
@@ -219,6 +232,7 @@ script_mod! {
     mod.kit.KitTypoSmall = Label{
         width: Fit
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.foreground
             text_style: mod.kit.medium{ font_size: 9.5, line_spacing: 1.0 }
@@ -228,6 +242,7 @@ script_mod! {
     mod.kit.KitTypoMuted = Label{
         width: Fill
         padding: 0
+        draw_selection +: { color: p.selection }
         draw_text +: {
             color: p.muted
             text_style: mod.kit.regular{ font_size: 9.75, line_spacing: 1.35 }
@@ -252,6 +267,7 @@ script_mod! {
             width: Fill
             padding: Inset{ top: 2.0, bottom: 2.0, left: 0.0, right: 0.0 }
             text: ""
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.muted
                 text_style: mod.kit.regular{ font_size: 10.5, line_spacing: 1.5 }
@@ -342,6 +358,7 @@ script_mod! {
             item_title := Label{
                 width: Fill
                 padding: 0
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.foreground
                     text_style: mod.kit.medium{ font_size: 10.5, line_spacing: 1.25 }
@@ -350,6 +367,7 @@ script_mod! {
             item_desc := Label{
                 width: Fill
                 padding: 0
+                draw_selection +: { color: p.selection }
                 draw_text +: {
                     color: p.muted
                     text_style: mod.kit.regular{ font_size: 9.75, line_spacing: 1.3 }
@@ -359,6 +377,7 @@ script_mod! {
         item_meta := Label{
             width: Fit
             padding: 0
+            draw_selection +: { color: p.selection }
             draw_text +: {
                 color: p.muted
                 text_style: mod.kit.medium{ font_size: 9.5, line_spacing: 1.0 }
@@ -497,7 +516,7 @@ script_mod! {
 // KitKbd
 // ----------------------------------------------------------------------------
 
-#[derive(Script, Widget)]
+#[derive(Script, WidgetRef, WidgetSet, WidgetRegister)]
 pub struct KitKbd {
     #[uid]
     uid: WidgetUid,
@@ -508,19 +527,80 @@ pub struct KitKbd {
     #[layout]
     layout: Layout,
     #[live(true)]
-    #[visible]
     visible: bool,
     #[live]
     text: ArcStringMut,
     #[live]
-    #[redraw]
     draw_bg: DrawKitEuclideanBox,
+    #[live]
+    draw_selection: DrawColor,
     #[live]
     draw_text: DrawText,
     #[rust]
     seeded: bool,
     #[rust]
     runtime_visible: bool,
+    #[rust]
+    text_spans: crate::selection::LaidoutSpanGroup,
+}
+
+impl WidgetNode for KitKbd {
+    fn widget_uid(&self) -> WidgetUid {
+        self.uid
+    }
+
+    fn walk(&mut self, _cx: &mut Cx) -> Walk {
+        self.walk
+    }
+
+    fn area(&self) -> Area {
+        self.draw_bg.area()
+    }
+
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
+        self.runtime_visible = visible;
+        if self.visible != visible {
+            self.visible = visible;
+            self.redraw(cx);
+        }
+    }
+
+    fn redraw(&mut self, cx: &mut Cx) {
+        self.draw_bg.redraw(cx);
+    }
+
+    fn selection_text_len(&self) -> usize {
+        self.text_spans.text_len(self.visible)
+    }
+
+    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+        self.text_spans
+            .point_to_char_index(cx, self.visible, None, abs)
+    }
+
+    fn selection_set(&mut self, anchor: usize, cursor: usize) {
+        self.text_spans.set_selection(anchor, cursor);
+    }
+
+    fn selection_clear(&mut self) {
+        self.text_spans.clear_selection();
+    }
+
+    fn selection_select_all(&mut self) {
+        self.text_spans.select_all();
+    }
+
+    fn selection_get_text_for_range(&self, start: usize, end: usize) -> String {
+        self.text_spans.get_text_for_range(start, end)
+    }
+
+    fn selection_get_full_text(&self) -> String {
+        self.text_spans.get_full_text(self.visible)
+    }
 }
 
 impl ScriptHook for KitKbd {
@@ -562,13 +642,25 @@ impl Widget for KitKbd {
         if !self.visible {
             return DrawStep::done();
         }
+        self.text_spans.begin_draw(cx, &mut self.draw_selection);
         self.draw_bg.begin(cx, walk, self.layout);
         if !self.text.as_ref().is_empty() {
-            self.draw_text.draw_walk(
+            let (rect, laid) = self.draw_text.draw_walk_keep(
                 cx,
                 Walk::fit(),
                 Align { x: 0.5, y: 0.5 },
                 self.text.as_ref(),
+            );
+            self.text_spans.push_laidout(
+                cx,
+                &mut self.draw_selection,
+                rect,
+                laid,
+                self.text.as_ref(),
+                None,
+                self.draw_text.font_scale,
+                self.draw_text.ink_centered,
+                "",
             );
         }
         self.draw_bg.end(cx);
