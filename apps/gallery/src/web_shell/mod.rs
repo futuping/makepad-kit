@@ -842,6 +842,10 @@ pub struct PortalState {
     scroll_goal_y: Option<(f64, f64)>,
     scroll_latch_dirty: bool,
     last_scroll_event_time: Option<f64>,
+    pre_event_center_scroll_y: Option<f64>,
+    stationary_center_scroll_lock: bool,
+    stationary_lock_anchor_abs: Option<Vec2d>,
+    last_center_scroll_time: Option<f64>,
 
     #[cfg(feature = "forms")]
     pub(crate) ta_hero_submits: usize,
@@ -1457,6 +1461,9 @@ impl PortalState {
             self.active_toc = 0;
             self.scroll_goal_y = None;
             self.scroll_latch_dirty = true;
+            self.pre_event_center_scroll_y = None;
+            self.stationary_center_scroll_lock = false;
+            self.stationary_lock_anchor_abs = None;
             toc_rail
                 .web_nav_button(cx, ids!(toc_0))
                 .set_active(cx, true);
@@ -1704,12 +1711,58 @@ impl PortalState {
     /// subsequent scrolls on a previously hovered pane (`left_sidebar_scroll` vs `center_scroll`),
     /// a hidden page's inner scroller after navigation, or an inner scroller pinned at its limit.
     pub fn prepare_event(&mut self, cx: &mut Cx, ui: &WidgetRef, event: &Event) {
+        match event {
+            Event::MouseDown(_) | Event::TouchUpdate(_) | Event::WindowLostFocus(_) => {
+                self.stationary_center_scroll_lock = false;
+                self.stationary_lock_anchor_abs = None;
+                return;
+            }
+            Event::MouseMove(mm) => {
+                if self.stationary_center_scroll_lock {
+                    let dt = self
+                        .last_center_scroll_time
+                        .map_or(1.0, |t| (mm.time - t).max(0.0));
+                    let moved = self
+                        .stationary_lock_anchor_abs
+                        .map_or(0.0, |a| (mm.abs - a).length());
+                    if (dt > 0.18 && moved > 3.0)
+                        || moved > 24.0
+                        || Self::is_over_left_sidebar(cx, ui, mm.abs)
+                    {
+                        self.stationary_center_scroll_lock = false;
+                        self.stationary_lock_anchor_abs = None;
+                    }
+                }
+                return;
+            }
+            Event::Scroll(_) => {}
+            _ => return,
+        }
         let Event::Scroll(se) = event else {
             return;
         };
+        self.pre_event_center_scroll_y = None;
         if cx.sweep_lock_area().is_some() || cx.fingers.blocked_scrolling_exception_area().is_some()
         {
+            self.stationary_center_scroll_lock = false;
+            self.stationary_lock_anchor_abs = None;
             return;
+        }
+        let over_left = Self::is_over_left_sidebar(cx, ui, se.abs);
+        if over_left {
+            self.stationary_center_scroll_lock = false;
+            self.stationary_lock_anchor_abs = None;
+        } else if self.stationary_center_scroll_lock {
+            let dt = self
+                .last_center_scroll_time
+                .map_or(1.0, |t| (se.time - t).max(0.0));
+            let moved = self
+                .stationary_lock_anchor_abs
+                .map_or(0.0, |a| (se.abs - a).length());
+            if (dt > 0.18 && moved > 3.0) || moved > 24.0 {
+                self.stationary_center_scroll_lock = false;
+                self.stationary_lock_anchor_abs = None;
+            }
         }
         let rested = self
             .last_scroll_event_time
@@ -1726,17 +1779,50 @@ impl PortalState {
             Self::release_scroll_latch_axis(cx, ui, se, owner_x, Vec2Index::X);
         }
         let owner_y = cx.scroll_owner(Vec2Index::Y);
-        if owner_y.is_empty() {
-            return;
+        if !owner_y.is_empty() {
+            let left_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
+            let center_area = ui.view(cx, ids!(center_scroll)).area();
+            let crossed_column = (owner_y == left_area) != over_left;
+            let is_inner_scroller = owner_y != center_area && owner_y != left_area;
+            let center_rested =
+                !self.stationary_center_scroll_lock && owner_y == center_area && rested;
+            if dirty
+                || !owner_y.is_valid(cx)
+                || crossed_column
+                || is_inner_scroller
+                || center_rested
+            {
+                Self::release_scroll_latch_axis(cx, ui, se, owner_y, Vec2Index::Y);
+            }
         }
-        let left_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
-        let center_area = ui.view(cx, ids!(center_scroll)).area();
-        let over_left = Self::is_over_left_sidebar(cx, ui, se.abs);
-        let crossed_column = (owner_y == left_area) != over_left;
-        let is_inner_scroller = owner_y != center_area && owner_y != left_area;
-        let center_rested = owner_y == center_area && rested;
-        if dirty || !owner_y.is_valid(cx) || crossed_column || is_inner_scroller || center_rested {
-            Self::release_scroll_latch_axis(cx, ui, se, owner_y, Vec2Index::Y);
+        if self.stationary_center_scroll_lock
+            && !over_left
+            && !se.modifiers.control
+            && !se.modifiers.logo
+            && se.scroll.y.abs() > f64::EPSILON
+            && se.scroll.y.abs() >= se.scroll.x.abs()
+        {
+            let center = ui.view(cx, ids!(center_scroll));
+            if let Some(ext) = center.scroll_extent() {
+                let max_y = ext.max().y;
+                if max_y > 0.5 {
+                    let next_y = (ext.pos.y + se.scroll.y).clamp(0.0, max_y);
+                    self.scroll_goal_y = None;
+                    self.last_center_scroll_time = Some(se.time);
+                    if (next_y - ext.pos.y).abs() > 0.01 {
+                        center.set_scroll_pos(cx, dvec2(0.0, next_y));
+                        center.redraw(cx);
+                    }
+                    se.handled_y.set(true);
+                    return;
+                }
+            }
+        }
+        if !over_left {
+            self.pre_event_center_scroll_y = ui
+                .view(cx, ids!(center_scroll))
+                .scroll_extent()
+                .map(|ext| ext.pos.y);
         }
     }
 
@@ -1770,6 +1856,19 @@ impl PortalState {
                             center.redraw(cx);
                             se.handled_y.set(true);
                         }
+                    }
+                }
+            }
+            if let Some(before_y) = self.pre_event_center_scroll_y.take() {
+                if let Some(after_y) = ui
+                    .view(cx, ids!(center_scroll))
+                    .scroll_extent()
+                    .map(|ext| ext.pos.y)
+                {
+                    if (after_y - before_y).abs() > 0.05 {
+                        self.stationary_center_scroll_lock = true;
+                        self.stationary_lock_anchor_abs = Some(se.abs);
+                        self.last_center_scroll_time = Some(se.time);
                     }
                 }
             }
@@ -3087,5 +3186,122 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(all(
+        feature = "forms",
+        feature = "overlays",
+        feature = "feedback",
+        feature = "workbench",
+        feature = "data",
+        feature = "dock"
+    ))]
+    #[test]
+    fn stationary_cursor_page_scroll_never_traps_in_sliding_inner_scrollers_until_pointer_moves() {
+        use makepad_widgets::event::{MouseMoveEvent, ScrollEvent, ScrollPhase};
+        makepad_widgets::test_cx::on_test_cx(|| {
+            let mut cx = makepad_widgets::test_cx::checkout_test_cx(register_all);
+            let ui = cx.with_vm(|vm| {
+                let val = script_eval!(vm, {
+                    use mod.web_root.*
+                    PortalUi{}
+                });
+                WidgetRef::script_from_value(vm, val)
+            });
+            let mut state = PortalState::default();
+            state.ensure_init(&mut cx, &ui, PageId::DataWorkbench);
+            cx.widget_tree().set_root_widget(ui.clone());
+
+            let pass = DrawPass::new(&mut cx);
+            cx.passes[pass.draw_pass_id()].dpi_factor = Some(2.0);
+            let mut list = DrawList2d::new(&mut cx);
+            let draw_frame = |cx: &mut Cx, list: &mut DrawList2d, ui: &WidgetRef| {
+                let event = DrawEvent::default();
+                let mut draw = CxDraw::new(cx, &event);
+                let mut cx2d = Cx2d::new(&mut draw);
+                cx2d.begin_pass(&pass, Some(2.0));
+                list.begin_always(&mut cx2d);
+                cx2d.begin_root_turtle(dvec2(1440.0, 900.0), Layout::flow_down());
+                let walk = ui.walk(cx2d.cx.cx);
+                let _ = ui.draw_walk(&mut cx2d, &mut Scope::empty(), walk);
+                cx2d.end_pass_sized_turtle();
+                list.end(&mut cx2d);
+                cx2d.end_pass(&pass);
+            };
+            draw_frame(&mut cx, &mut list, &ui);
+
+            // Scroll `center_scroll` down at a stationary pointer `(560, 260)` so `DataWorkbench`'s
+            // `KitTreeView` slides underneath `(560, 260)`.
+            let down1 = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, 490.0),
+                abs: dvec2(560.0, 260.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.0,
+                phase: ScrollPhase::None,
+            });
+            state.prepare_event(&mut cx, &ui, &down1);
+            ui.handle_event(&mut cx, &down1, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &down1);
+            draw_frame(&mut cx, &mut list, &ui);
+
+            let pos_down = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                pos_down > 400.0 && state.stationary_center_scroll_lock,
+                "expected center_scroll > 400px with stationary lock armed, got pos={pos_down}, lock={}",
+                state.stationary_center_scroll_lock
+            );
+
+            // Even after a 450ms reading pause with the pointer still stationary at `(560, 260)`,
+            // scrolling back UP must move `center_scroll` rather than getting swallowed by `KitTreeView`.
+            let up1 = Event::Scroll(ScrollEvent {
+                window_id: CxWindowPool::id_zero(),
+                scroll: dvec2(0.0, -320.0),
+                abs: dvec2(560.0, 260.0),
+                modifiers: KeyModifiers::default(),
+                handled_x: std::cell::Cell::new(false),
+                handled_y: std::cell::Cell::new(false),
+                is_mouse: true,
+                time: 1.45,
+                phase: ScrollPhase::None,
+            });
+            state.prepare_event(&mut cx, &ui, &up1);
+            ui.handle_event(&mut cx, &up1, &mut Scope::empty());
+            state.handle_event(&mut cx, &ui, &up1);
+            let pos_up = ui
+                .view(&cx, ids!(center_scroll))
+                .scroll_extent()
+                .unwrap()
+                .pos
+                .y;
+            assert!(
+                pos_up < pos_down - 250.0,
+                "stationary cursor scroll-up must move center_scroll instead of trapping in inner scroller: before={pos_down}, after={pos_up}"
+            );
+
+            // Once the user intentionally moves the pointer after resting (>180ms, >3px),
+            // `stationary_center_scroll_lock` must release cleanly for inner-widget scrolling.
+            let move_ev = Event::MouseMove(MouseMoveEvent {
+                abs: dvec2(510.0, 230.0),
+                window_id: CxWindowPool::id_zero(),
+                modifiers: KeyModifiers::default(),
+                time: 1.75,
+                handled: std::cell::Cell::new(Area::Empty),
+                lock_delta: dvec2(0.0, 0.0),
+            });
+            state.prepare_event(&mut cx, &ui, &move_ev);
+            assert!(
+                !state.stationary_center_scroll_lock,
+                "deliberate pointer move after rest must unlock inner scrollers"
+            );
+        });
     }
 }
