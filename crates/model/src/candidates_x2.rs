@@ -85,12 +85,12 @@ impl CodeEditorExperiment {
             if i == 25_000 {
                 out.push_str("let ultra_long_line = \"");
                 for _ in 0..2_000 {
-                    out.push_str("中英Code0123");
+                    out.push_str("ShardCode0");
                 }
                 out.push_str("\";");
             } else {
                 out.push_str(&format!(
-                    "fn shard_handler_{i:05}(ctx: &mut Context) -> usize {{ /* 分片处理 #{i} */ {i} }}"
+                    "fn shard_handler_{i:05}(ctx: &mut Context) -> usize {{ /* shard handler #{i} */ {i} }}"
                 ));
             }
         }
@@ -358,8 +358,8 @@ pub struct RichTextEditorExperiment {
 impl Default for RichTextEditorExperiment {
     fn default() -> Self {
         Self::new(vec![
-            RichParagraph::plain("Makepad Kit 结构化富文本实验"),
-            RichParagraph::plain("第二段支持跨段粘贴与样式往返。"),
+            RichParagraph::plain("Makepad Kit Structured Rich Text Editor"),
+            RichParagraph::plain("Paragraph two supports cross-block paste and style roundtrips."),
         ])
     }
 }

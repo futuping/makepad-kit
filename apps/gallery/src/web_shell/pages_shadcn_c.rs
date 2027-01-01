@@ -226,7 +226,7 @@ mod adaptive_ext_script {
                     body +: {
                         shx_sheet_name := KitField{
                             label: "Display name"
-                            input +: { text: "Noon · Makepad Kit" }
+                            input +: { text: "Acme · Makepad Kit" }
                         }
                         shx_sheet_handle := KitField{
                             label: "Handle"
@@ -375,7 +375,7 @@ mod conversation_script {
                     FlowView{
                         width: 500 height: Fit flow: Down spacing: 14
                         KitBubbleUser{
-                            text: "Can we ship all 66 shadcn/ui Base components in pure Rust + WebGL2?"
+                            text: "Can we ship all 90 Makepad Kit components in pure Rust + WebGL2?"
                         }
                         KitBubble{
                             text: "Yes — every control uses device-pixel-snapped Euclidean SDF shaders, sub-3ms selection, and zero-echo state machines."
@@ -406,7 +406,7 @@ mod conversation_script {
                         width: 500 height: Fit flow: Down spacing: 10
                         KitMarker{ text: "Today · 03:30 AM" }
                         KitMarkerInfo{ text: "Model switched to Rust WebGL2 pipeline" }
-                        KitMarkerSuccess{ text: "All 66 Base components verified" }
+                        KitMarkerSuccess{ text: "All 90 components & 5 blocks verified" }
                         KitMarkerWarning{ text: "Rate limit at 80% capacity" }
                         KitMarkerDestructive{ text: "Connection interrupted — reconnected" }
                         KitLabelCaption{

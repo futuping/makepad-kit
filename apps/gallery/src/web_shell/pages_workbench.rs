@@ -398,7 +398,7 @@ script_mod! {
     mod.web_pages.WorkbenchModals = FlowView{
         width: 0 height: 0
         wb_cmd_palette := KitCommandPalette{
-            placeholder: "Type a command or search (e.g. Save, Export, 保存)…"
+            placeholder: "Type a command or search (e.g. Save, Reload, Export)…"
         }
     }
 }
@@ -444,17 +444,17 @@ impl WorkbenchPagesState {
         let pal_ch = ShortcutChord::primary_shift_char('p').unwrap();
         let del_ch = ShortcutChord::primary_char('d').unwrap();
         vec![
-            CommandSpec::new("file.save", "Save Record (保存记录)")
+            CommandSpec::new("file.save", "Save Record")
                 .with_group("File")
-                .with_keywords("commit persist write 保存 存储")
+                .with_keywords("commit persist write store")
                 .with_shortcut(save_ch)
                 .allow_while_editing(true),
-            CommandSpec::new("file.reload", "Reload Snapshot (重新加载)")
+            CommandSpec::new("file.reload", "Reload Snapshot")
                 .with_group("File")
-                .with_keywords("refresh revert 刷新"),
-            CommandSpec::new("data.export", "Export CSV (导出表格)")
+                .with_keywords("refresh revert sync"),
+            CommandSpec::new("data.export", "Export CSV")
                 .with_group("Data")
-                .with_keywords("download table csv 导出")
+                .with_keywords("download table csv sheet")
                 .with_shortcut(export_ch),
             CommandSpec::new("panel.duplicate", "Duplicate Selected Row")
                 .with_group("Data")
@@ -512,7 +512,7 @@ impl WorkbenchPagesState {
                 } else if i == 19 {
                     "orders_2026.parquet".to_owned()
                 } else if i % 6 == 3 {
-                    "配置中心 — 生产集群".to_owned()
+                    "Config Center — Production Cluster".to_owned()
                 } else {
                     format!("folder-{i}")
                 };

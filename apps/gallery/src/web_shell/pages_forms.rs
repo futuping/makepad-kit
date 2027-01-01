@@ -374,7 +374,7 @@ script_mod! {
                     pw_reveal_sel := KitPasswordInput{
                         width: Fill
                         a11y_name: "Synthetic passphrase"
-                        text: "示例 口令👩‍💻01"
+                        text: "Demo 👩‍💻01"
                     }
                     FlowView{
                         width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 8
@@ -451,11 +451,11 @@ script_mod! {
                     srch_hero := KitSearchInput{
                         width: Fill
                         a11y_name: "Search workspace members"
-                        empty_text: "Search members (e.g. Lee, 陈默, Infra)..."
+                        empty_text: "Search members (e.g. Lee, Morgan, Infra)..."
                     }
                     srch_hero_matches := KitLabelMuted{
                         width: Fill
-                        text: "Matches (4): Lee (u7) · Lee (u9) · 陈默 (u12) · Priya Nair (u15)"
+                        text: "Matches (4): Lee (u7) · Lee (u9) · Morgan Chen (u12) · Priya Nair (u15)"
                     }
                     srch_hero_status := KitLabelCaption{
                         text: "search-input/default · Epoch: 0 · ActiveQuery: \"\""
@@ -598,8 +598,8 @@ script_mod! {
                     ta_ime := KitTextArea{
                         width: Fill
                         min_rows: 4
-                        a11y_name: "Bilingual release notes"
-                        text: "支持中文拼音回车落词 👩‍💻\nPlain Enter inserts a newline; Cmd/Ctrl+Enter submits once."
+                        a11y_name: "Release notes draft"
+                        text: "Release notes draft 👩‍💻\nPlain Enter inserts a newline; Cmd/Ctrl+Enter submits once."
                     }
                     FlowView{
                         width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 12
@@ -641,7 +641,7 @@ script_mod! {
                         width: Fill
                         min_rows: 2
                         a11y_name: "Audit policy"
-                        text: "只读合规条款：可选中复制，不可编辑。\nRead-only compliance notice: selectable, non-editable."
+                        text: "Read-only compliance notice: selectable and copyable, non-editable.\nAll audit snapshots are retained for 90 days."
                         is_read_only: true
                     }
                     ta_disabled := KitTextArea{
@@ -695,7 +695,7 @@ script_mod! {
             CodeTray{
                 CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6\n 7\n 8\n 9" }
                 CodeBody{
-                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nowner := KitComboBox{\n    width: 280\n    a11y_name: \"Project owner\"\n    option_ids: [\"u7\", \"u9\", \"u12\"]\n    options: [\"Lee\", \"Lee\", \"陈默 (Chen Mo)\"]\n}"
+                    text: "// Cargo.toml: makepad-kit = { ..., features = [\"forms\"] }\nuse mod.kit.*\n\nowner := KitComboBox{\n    width: 280\n    a11y_name: \"Project owner\"\n    option_ids: [\"u7\", \"u9\", \"u12\"]\n    options: [\"Lee\", \"Lee\", \"Morgan Chen\"]\n}"
                 }
             }
         }
@@ -795,7 +795,7 @@ script_mod! {
                         submitting_text: "Saving..."
                         cancel_text: "Cancel"
                         body +: {
-                            height: 214
+                            height: 264
                             clip_x: false
                             clip_y: true
                             scroll_bars: ScrollBars{ show_scroll_x: false show_scroll_y: true }
@@ -831,7 +831,7 @@ script_mod! {
                                     width: Fill
                                     a11y_name: "Project owner"
                                     option_ids: ["u7", "u9", "u-legacy", "u12"]
-                                    options: ["Lee", "Lee", "Legacy Owner (Disabled)", "陈默 (Chen Mo)"]
+                                    options: ["Lee", "Lee", "Legacy Owner (Disabled)", "Morgan Chen"]
                                     disabled_ids: ["u-legacy"]
                                     selected_id: "u-legacy"
                                 }

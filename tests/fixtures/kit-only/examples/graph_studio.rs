@@ -4,8 +4,8 @@
 //! Exercises:
 //! 1. Deterministic host-owned `GraphStudioWorkspace` with ordinary binary edges, 3-target
 //!    hyperedge (`he-events-fanout`, `0` synthetic nodes), duplicate node names
-//!    (`"特征归一化 Normalize"` on `n-norm` and `n-norm-b`), long CJK/Latin title
-//!    (`"分布式流式时间窗异常漂移拦截器 · StreamingWindowAnomalyGate"`), and `CycleDetected`
+//!    (`"Feature Normalize"` on `n-norm` and `n-norm-b`), long operator title
+//!    (`"Distributed Streaming Window Anomaly Drift Interceptor · StreamingWindowAnomalyGate"`), and `CycleDetected`
 //!    rejection (`n-sink.feedback -> n-norm.in_rows`, `0` history written).
 //! 2. Full workflow `"locate -> multi-select -> drag -> connect -> rename -> batch edit ->
 //!    step-by-step undo"` via BOTH mouse+keyboard and 100% pure keyboard, proving byte-for-byte
@@ -143,7 +143,7 @@ script_mod! {
                                 gs_rename := KitInlineRename{
                                     width: Fill
                                     target_id: "n-norm"
-                                    text: "特征归一化 Normalize"
+                                    text: "Feature Normalize"
                                     a11y_name: "Rename selected graph node"
                                 }
                                 gs_rename_btn := KitButtonOutline{

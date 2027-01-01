@@ -166,8 +166,8 @@ script_mod! {
                 View{
                     width: Fit height: Fit flow: Right spacing: 18
                     KitLabel{ text: "Typography & Qgp" }
-                    KitLabel{ text: "中文排版基线一致" }
-                    KitLabel{ text: "Kit v0.1 混合" }
+                    KitLabel{ text: "Baseline Aligned" }
+                    KitLabel{ text: "Kit v0.6 Metrics" }
                 }
                 KitLabelMuted{
                     width: 260
@@ -179,7 +179,7 @@ script_mod! {
             CodeTray{
                 CodeNums{ text: " 1\n 2" }
                 CodeBody{
-                    text: "KitLabel{ text: \"Typography & Qgp\" }  KitLabel{ text: \"中文排版基线一致\" }\nKitLabelMuted{ width: 260 max_lines: 1 text_overflow: TextOverflow.Ellipsis text: \"...\" }"
+                    text: "KitLabel{ text: \"Typography & Qgp\" }  KitLabel{ text: \"Baseline Aligned\" }\nKitLabelMuted{ width: 260 max_lines: 1 text_overflow: TextOverflow.Ellipsis text: \"...\" }"
                 }
             }
         }

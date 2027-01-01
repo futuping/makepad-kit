@@ -30,7 +30,7 @@ mod rename_script {
                         ir_hero := KitInlineRename{
                             width: Fill
                             target_id: "n-norm"
-                            text: "特征归一化 Normalize"
+                            text: "Feature Normalize"
                             a11y_name: "Rename operator node"
                         }
                         FlowView{
@@ -307,7 +307,7 @@ impl InspectorPagesState {
             ui.kit_inline_rename(cx, ids!(ir_hero)).bind_target(
                 cx,
                 "n-norm",
-                "特征归一化 Normalize",
+                "Feature Normalize",
                 1,
             );
         }
@@ -386,7 +386,7 @@ impl InspectorPagesState {
             }
             if ui.button(cx, ids!(ir_rebind_btn)).clicked(actions) {
                 self.ir_rev = 1;
-                ir.bind_target(cx, "n-audit", "异常检测 AnomalyGate", 1);
+                ir.bind_target(cx, "n-audit", "Anomaly Gate", 1);
                 ui.label(cx, ids!(ir_status)).set_text(
                     cx,
                     "inline-rename/default · Target: n-audit · Rev: 1 · Rebound cleanly",

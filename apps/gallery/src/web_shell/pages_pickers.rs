@@ -545,7 +545,7 @@ impl PickersPagesState {
         let ti = ui.kit_tag_input(cx, ids!(ti_hero));
         if ui.button(cx, ids!(ti_ime_sim_btn)).clicked(actions) {
             let before = ti.tags().len();
-            let rep = ti.paste_or_ingest(cx, "中文,预编辑", true);
+            let rep = ti.paste_or_ingest(cx, "draft,preedit", true);
             let after = ti.tags().len();
             self.sync_ti_status(
                 cx,

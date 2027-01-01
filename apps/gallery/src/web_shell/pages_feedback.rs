@@ -69,9 +69,9 @@ script_mod! {
                     FlowView{
                         width: 268 height: Fit flow: Down
                         alert_narrow := KitAlertWarning{
-                            title: "存储配额即将达到上限"
-                            description: "窄窗口长中文与放大字号下，操作按钮自动换行保持完全可触达。"
-                            action_text: "立即扩容配额"
+                            title: "Storage quota approaching limit"
+                            description: "In narrow viewports and 200% text scale, long descriptions wrap cleanly while keeping action buttons reachable."
+                            action_text: "Upgrade quota"
                             dismissable: true
                         }
                     }
@@ -95,7 +95,7 @@ script_mod! {
             CodeTray{
                 CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6" }
                 CodeBody{
-                    text: "KitAlertWarning{\n    title: \"存储配额即将达到上限\"\n    description: \"窄窗口长中文与放大字号下，操作按钮自动换行保持完全可触达。\"\n    action_text: \"立即扩容配额\"\n    font_scale: 2.0\n}"
+                    text: "KitAlertWarning{\n    title: \"Storage quota approaching limit\"\n    description: \"In narrow viewports and 200% text scale, action buttons wrap cleanly.\"\n    action_text: \"Upgrade quota\"\n    font_scale: 2.0\n}"
                 }
             }
         }

@@ -89,7 +89,7 @@ script_mod! {
                                     drw_draft_input := KitTextInput{
                                         width: Fill
                                         a11y_name: "Drawer live draft note"
-                                        text: "分片备注 R812 · Adaptive Draft"
+                                        text: "Shard Note R812 · Adaptive Draft"
                                     }
                                     drw_region_sel := KitSelect{
                                         width: Fill
@@ -111,7 +111,7 @@ script_mod! {
 
                     drw_status := KitLabelCaption{
                         width: Fill
-                        text: "drawer/default · Open: true · Mode: Docked · ScrimLock: false · Draft: 分片备注 R812 · Adaptive Draft"
+                        text: "drawer/default · Open: true · Mode: Docked · ScrimLock: false · Draft: Shard Note R812 · Adaptive Draft"
                     }
                 }
             }
@@ -177,7 +177,7 @@ script_mod! {
                             padding: Inset{ top: 8 bottom: 8 left: 4 right: 4 }
                             spacing: 10
                             navs_detail_label := KitLabelTitle{
-                                text: "Detail · R812 (流式分片记录 Shard #812)"
+                                text: "Detail · R812 (Streaming Shard #812)"
                             }
                             KitLabelMuted{
                                 width: Fill
@@ -246,7 +246,7 @@ impl AdaptivePagesState {
     fn seed_1000_items() -> Vec<NavListItem> {
         (0..1_000)
             .map(|i| {
-                NavListItem::new(format!("R{i}"), format!("流式分片记录 Shard #{i}"))
+                NavListItem::new(format!("R{i}"), format!("Streaming Shard #{i}"))
                     .with_subtitle(if i % 2 == 0 { "Healthy" } else { "Rebalancing" })
             })
             .collect()
@@ -321,7 +321,7 @@ impl AdaptivePagesState {
         let nav = ui.kit_navigation_stack(cx, ids!(navs_hero));
         let sel = nav.selected_list_id().unwrap_or_else(|| "none".to_owned());
         ui.label(cx, ids!(navs_detail_label))
-            .set_text(cx, &format!("Detail · {sel} (流式分片记录)"));
+            .set_text(cx, &format!("Detail · {sel} (Streaming Shard)"));
         ui.label(cx, ids!(navs_status)).set_text(
             cx,
             &format!(

@@ -1,6 +1,6 @@
 //! Standalone external consumer for `v0.5` Closeout Batch `D4`
 //! (`--features forms,feedback,adaptive,pickers,dropzone`):
-//! walks **one live record draft (`R812 · 亚太结算流 AP-Settlement`)** bidirectionally across
+//! walks **one live record draft (`R812 · APAC Settlement Stream`)** bidirectionally across
 //! wide desktop (`1380px` Docked), breakpoint edges (`900px` Docked vs `899px` Modal), tablet (`768px`),
 //! narrow mobile (`390px`, `320px`), and landscape + soft-keyboard occlusion (`667×375`) under both
 //! pointer+keyboard and 100% pure-keyboard operation (`Echoes: 0`).
@@ -115,7 +115,7 @@ script_mod! {
                             content_slot +: {
                                 spacing: 4.0
                                 skel_title := KitLabel{
-                                    text: "R812 · 亚太结算流 AP-Settlement · 99.98% SLA"
+                                    text: "R812 · APAC Settlement Stream · 99.98% SLA"
                                 }
                                 KitLabelCaption{
                                     width: Fill
@@ -142,7 +142,7 @@ script_mod! {
                             page_1 +: {
                                 padding: 12 spacing: 8
                                 detail_lbl := KitLabel{
-                                    text: "Detail · R812 · 亚太结算流 AP-Settlement"
+                                    text: "Detail · R812 · APAC Settlement Stream"
                                 }
                                 push_edit_btn := KitButtonOutline{
                                     height: 28 draw_bg.border_radius: 8.0 text: "Open Edit"
@@ -175,7 +175,7 @@ script_mod! {
                                         width: Fill
                                         label: "Record note"
                                         required: true
-                                        text: "分片草稿 R812 · Bidirectional Draft"
+                                        text: "Shard Draft R812 · Bidirectional Draft"
                                     }
                                     date_picker := KitDatePicker{
                                         width: Fill
@@ -247,7 +247,7 @@ impl App {
             .map(|i| {
                 let id = format!("R{i:03}");
                 let title = if i == 812 {
-                    "R812 · 亚太结算流 AP-Settlement".to_owned()
+                    "R812 · APAC Settlement Stream".to_owned()
                 } else {
                     format!("R{i:03} · Telemetry Stream #{i:03}")
                 };
@@ -427,7 +427,7 @@ impl App {
         }
         if self.ui.button(cx, ids!(btn_err_fix)).clicked(actions) {
             self.model
-                .edit_note("分片草稿 R812 · Updated Bidirectional", (4, 15));
+                .edit_note("Shard Draft R812 · Updated Bidirectional", (4, 15));
             self.apply_draft_to_widgets(cx);
             self.sync_status(cx);
             return;

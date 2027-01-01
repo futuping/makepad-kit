@@ -1234,7 +1234,7 @@ owner := KitComboBox{
     a11y_name: "Project owner"
     placeholder: "Search members..."
     option_ids: ["u7", "u9", "u12"]
-    options: ["Lee", "Lee", "陈默 (Chen Mo)"]
+    options: ["Lee", "Lee", "Morgan Chen"]
     selected_id: "u7"
 }"#,
         usage_code: r#"let owner = self.ui.kit_combo_box(cx, ids!(owner));
@@ -1774,7 +1774,7 @@ use mod.kit.*
 
 rename := KitInlineRename{
     target_id: "n-norm"
-    text: "特征归一化 Normalize"
+    text: "Feature Normalize"
 }"#,
         usage_code: r#"let rename = self.ui.kit_inline_rename(cx, ids!(rename));
 if let Some(ticket) = rename.commit_requested(actions) {
@@ -3191,7 +3191,7 @@ assert!(vlist.mounted_row_count() <= 18); // Bounded pool even for 10,000+ rows!
             ("Accessibility", 1260.0),
         ],
         keywords: "avatar kitavatar initials user profile status group feedback",
-        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nKitAvatar{ name: \"Claire Lee\", status: \"online\" }\nKitAvatarLg{ name: \"陈晨\", status: \"busy\" }",
+        hero_code: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nKitAvatar{ name: \"Claire Lee\", status: \"online\" }\nKitAvatarLg{ name: \"Sofia Davis\", status: \"busy\" }",
         usage_code: "self.ui.kit_avatar(cx, ids!(user)).set_status(cx, \"online\");",
     },
     #[cfg(feature = "feedback")]

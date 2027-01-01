@@ -1086,21 +1086,15 @@ pub fn sample_c3_property_descriptors() -> Vec<PropertyDescriptor> {
 }
 
 pub fn sample_c3_targets_mixed() -> (PropertyTargetSnapshot, PropertyTargetSnapshot) {
-    let a = PropertyTargetSnapshot::new("n-norm", "特征归一化 Normalize", 1)
-        .with_value(
-            "label",
-            PropertyValue::Text("特征归一化 Normalize".to_owned()),
-        )
+    let a = PropertyTargetSnapshot::new("n-norm", "Feature Normalize", 1)
+        .with_value("label", PropertyValue::Text("Feature Normalize".to_owned()))
         .with_value("parallelism", PropertyValue::Number(1.0))
         .with_value("timeout_sec", PropertyValue::Number(15.0))
         .with_value("checkpoint", PropertyValue::Bool(true))
         .with_value("codec", PropertyValue::Enum("arrow-ipc".to_owned()));
 
-    let b = PropertyTargetSnapshot::new("n-audit", "异常检测 AnomalyGate", 1)
-        .with_value(
-            "label",
-            PropertyValue::Text("异常检测 AnomalyGate".to_owned()),
-        )
+    let b = PropertyTargetSnapshot::new("n-audit", "Anomaly Gate", 1)
+        .with_value("label", PropertyValue::Text("Anomaly Gate".to_owned()))
         .with_value("parallelism", PropertyValue::Number(2.0))
         .with_value("timeout_sec", PropertyValue::Number(15.0))
         .with_value("checkpoint", PropertyValue::Bool(false))
@@ -1221,7 +1215,7 @@ mod tests {
         );
         assert_eq!(
             targets[0].values.get("label"),
-            Some(&PropertyValue::Text("特征归一化 Normalize".to_owned()))
+            Some(&PropertyValue::Text("Feature Normalize".to_owned()))
         );
 
         // Partial read-only target policy (`RejectAll` vs `ApplyWritableOnly`):

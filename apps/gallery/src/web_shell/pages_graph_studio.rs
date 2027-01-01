@@ -141,7 +141,7 @@ script_mod! {
                     gs_rename := KitInlineRename{
                         width: 320
                         target_id: "n-norm"
-                        text: "特征归一化 Normalize"
+                        text: "Feature Normalize"
                         a11y_name: "Rename selected graph node"
                     }
                     gs_rename_trigger_btn := KitButtonOutline{
@@ -171,7 +171,7 @@ script_mod! {
 
         H2{ text: "Host-Owned DAG, Hyperedges, Cycle Guard & Step-by-Step Undo Parity" }
         BodyCopy{
-            text: "`Graph Studio` unites all eight v0.4 components (`KitCanvasViewport`, `KitNodeGraph`, `KitMiniMap`, `KitGraphControls`, `KitInlineRename`, `KitPropertyGrid`, `KitInspectorPanel`, and `KitMarkdownView`) with `KitSearchInput` over a deterministic host-owned `GraphStudioWorkspace`. Duplicate-named nodes (`n-norm` and `n-norm-b`, both titled `特征归一化 Normalize`), long CJK/Latin titles, multi-branch hyperedge fanout (`he-events-fanout`, saving 0 synthetic business nodes), and `CycleDetected` rejection (`n-sink.feedback -> n-norm.in_rows`, 0 history entries) roundtrip byte-for-byte back to the initial serialized snapshot across step-by-step undo."
+            text: "`Graph Studio` unites all eight v0.4 components (`KitCanvasViewport`, `KitNodeGraph`, `KitMiniMap`, `KitGraphControls`, `KitInlineRename`, `KitPropertyGrid`, `KitInspectorPanel`, and `KitMarkdownView`) with `KitSearchInput` over a deterministic host-owned `GraphStudioWorkspace`. Duplicate-named nodes (`n-norm` and `n-norm-b`, both titled `Feature Normalize`), long operator titles, multi-branch hyperedge fanout (`he-events-fanout`, saving 0 synthetic business nodes), and `CycleDetected` rejection (`n-sink.feedback -> n-norm.in_rows`, 0 history entries) roundtrip byte-for-byte back to the initial serialized snapshot across step-by-step undo."
         }
     }
 }

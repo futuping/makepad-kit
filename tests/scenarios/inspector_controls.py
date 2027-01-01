@@ -145,7 +145,7 @@ def run_scale(scale):
             remote("key", "k=press", "c=Escape", "wait=1")
             settle()
             rn2 = by_suffix("rename_status")["name"]
-            if "editing=false" not in rn2 or "特征归一化 Normalize" not in rn2:
+            if "editing=false" not in rn2 or "Feature Normalize" not in rn2:
                 raise AssertionError(f"Expected Escape to cancel & restore original name: {rn2!r}")
 
             click_button("Edit Rename")
@@ -180,12 +180,12 @@ def run_scale(scale):
 
             # 4. K-048 MarkdownView: line-number-free code copy, host link intent, blocked link, doc switch:
             click_button("Copy rust")
-            click_button("架构文档 Architecture ↗")
+            click_button("Architecture Docs ↗")
             md1 = by_suffix("md_status")["name"]
             if "copied_no_nums=true" not in md1 or "last_link=https://ui.shadcn.com/docs" not in md1:
                 raise AssertionError(f"MarkdownView copy/link intent failed: {md1!r}")
 
-            click_button("⚠ 危险脚本链接 (Blocked)")
+            click_button("⚠ Dangerous Script Link (Blocked)")
             if "blocked:javascript:alert(1)" not in by_suffix("md_status")["name"]:
                 raise AssertionError(
                     f"Blocked link degradation failed: {by_suffix('md_status')['name']!r}"

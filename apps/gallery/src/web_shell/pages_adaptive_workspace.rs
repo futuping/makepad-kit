@@ -1,7 +1,7 @@
 //! End-to-end `v0.5` Closeout `Adaptive Workspace` Block (`blocks/adaptive-workspace`,
 //! `features = ["forms", "feedback", "adaptive", "pickers", "dropzone"]`).
 //!
-//! Walks **one live record draft (`R812 · 亚太结算流 AP-Settlement`)** bidirectionally across
+//! Walks **one live record draft (`R812 · APAC Settlement Stream`)** bidirectionally across
 //! wide desktop (`1380px` Docked), breakpoint edges (`900px` Docked vs `899px` Modal), tablet (`768px`),
 //! narrow mobile (`390px`, `320px`), and landscape + soft-keyboard occlusion (`667×375`), composing
 //! `KitNavigationStack`, `KitDrawer`, `KitSkeletonRegion`, `KitField`, `KitDatePicker`,
@@ -133,7 +133,7 @@ mod block_script {
                                 content_slot +: {
                                     spacing: 4.0
                                     awp_skel_title := KitLabel{
-                                        text: "R812 · 亚太结算流 AP-Settlement · 99.98% SLA"
+                                        text: "R812 · APAC Settlement Stream · 99.98% SLA"
                                     }
                                     awp_skel_body := KitLabelCaption{
                                         width: Fill
@@ -161,7 +161,7 @@ mod block_script {
                                 page_1 +: {
                                     padding: 12 spacing: 10
                                     awp_detail_lbl := KitLabel{
-                                        text: "Detail · R812 · 亚太结算流 AP-Settlement"
+                                        text: "Detail · R812 · APAC Settlement Stream"
                                     }
                                     KitLabelCaption{
                                         width: Fill
@@ -199,7 +199,7 @@ mod block_script {
                                             width: Fill
                                             label: "Record note"
                                             required: true
-                                            text: "分片草稿 R812 · Bidirectional Draft"
+                                            text: "Shard Draft R812 · Bidirectional Draft"
                                         }
                                         awp_date := KitDatePicker{
                                             width: Fill
@@ -310,7 +310,7 @@ impl AdaptiveWorkspaceBlockState {
             .map(|i| {
                 let id = format!("R{i:03}");
                 let title = if i == 812 {
-                    "R812 · 亚太结算流 AP-Settlement".to_owned()
+                    "R812 · APAC Settlement Stream".to_owned()
                 } else {
                     format!("R{i:03} · Telemetry Stream #{i:03}")
                 };

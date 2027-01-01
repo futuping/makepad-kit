@@ -675,12 +675,12 @@ impl KanbanBoardModel {
                     cards: vec![
                         KanbanCard {
                             id: "card-101".to_owned(),
-                            title: "校准 CJK 多选性能".to_owned(),
+                            title: "Calibrate sub-pixel drag selection".to_owned(),
                             tag: "Core".to_owned(),
                         },
                         KanbanCard {
                             id: "card-102".to_owned(),
-                            title: "补齐窄屏 320px 断点".to_owned(),
+                            title: "Verify 320px compact breakpoint".to_owned(),
                             tag: "Adaptive".to_owned(),
                         },
                     ],
@@ -691,7 +691,7 @@ impl KanbanBoardModel {
                     wip_limit: Some(2),
                     cards: vec![KanbanCard {
                         id: "card-201".to_owned(),
-                        title: "候选组件隔离验证".to_owned(),
+                        title: "Validate isolated component parity".to_owned(),
                         tag: "X3".to_owned(),
                     }],
                 },

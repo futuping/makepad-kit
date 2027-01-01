@@ -314,7 +314,7 @@ mod feedback_ext_script {
                             width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 14
                             KitAvatarSm{ name: "shadcn" }
                             KitAvatar{ name: "Claire Lee", status: "online" }
-                            KitAvatarLg{ name: "陈晨", status: "busy" }
+                            KitAvatarLg{ name: "Sofia Davis", status: "busy" }
                             KitAvatarSquare{ name: "Makepad Kit" }
                             KitAvatarGroup{
                                 KitAvatar{ name: "Alice Wong", ring: true }
@@ -323,20 +323,20 @@ mod feedback_ext_script {
                             }
                         }
                         KitLabelCaption{
-                            text: "avatar/default · CJK & Latin initials fallback, presence dots & AvatarGroup ring stack"
+                            text: "avatar/default · Grapheme-safe initials fallback, presence dots & AvatarGroup ring stack"
                         }
                     }
                 }
                 CodeTray{
                     CodeNums{ text: " 1\n 2\n 3\n 4\n 5\n 6" }
                     CodeBody{
-                        text: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nKitAvatar{ name: \"Claire Lee\", status: \"online\" }\nKitAvatarLg{ name: \"陈晨\", status: \"busy\" }\nKitAvatarGroup{ KitAvatar{ name: \"Alice\", ring: true } ... }"
+                        text: "// Cargo.toml: makepad-kit = { ..., features = [\"feedback\"] }\nuse mod.kit.*\n\nKitAvatar{ name: \"Claire Lee\", status: \"online\" }\nKitAvatarLg{ name: \"Sofia Davis\", status: \"busy\" }\nKitAvatarGroup{ KitAvatar{ name: \"Alice\", ring: true } ... }"
                     }
                 }
             }
             H2{ text: "Grapheme-Safe Initials & Presence Badges" }
             BodyCopy{
-                text: "`KitAvatar` extracts CJK/Latin initials cleanly (`\"Claire Lee\" -> \"CL\"`, `\"陈晨\" -> \"陈\"`), renders circular or rounded-square discs with cutout status dots, and stacks cleanly inside `KitAvatarGroup`."
+                text: "`KitAvatar` extracts initials cleanly (`\"Claire Lee\" -> \"CL\"`, `\"Sofia Davis\" -> \"SD\"`), renders circular or rounded-square discs with cutout status dots, and stacks cleanly inside `KitAvatarGroup`."
             }
         }
 

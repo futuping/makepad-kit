@@ -324,6 +324,10 @@ impl WebNavButton {
 
     pub fn set_visible(&mut self, cx: &mut Cx, visible: bool) {
         self.runtime_visible = visible;
+        if !visible {
+            self.hovered = false;
+            self.pointer_activating = false;
+        }
         if self.visible != visible {
             self.visible = visible;
             self.draw_bg.redraw(cx);
@@ -394,15 +398,27 @@ impl Widget for WebNavButton {
         if !self.visible {
             return;
         }
+        if self.hovered {
+            if let Event::Scroll(se) = event {
+                if se.scroll.y.abs() > 0.5 || se.scroll.x.abs() > 0.5 {
+                    self.hovered = false;
+                    self.draw_bg.redraw(cx);
+                }
+            }
+        }
         match event.hits(cx, self.draw_bg.area()) {
-            Hit::FingerHoverIn(_) => {
+            Hit::FingerHoverIn(_) | Hit::FingerHoverOver(_) => {
                 cx.set_cursor(MouseCursor::Hand);
-                self.hovered = true;
-                self.draw_bg.redraw(cx);
+                if !self.hovered {
+                    self.hovered = true;
+                    self.draw_bg.redraw(cx);
+                }
             }
             Hit::FingerHoverOut(_) => {
-                self.hovered = false;
-                self.draw_bg.redraw(cx);
+                if self.hovered {
+                    self.hovered = false;
+                    self.draw_bg.redraw(cx);
+                }
             }
             Hit::FingerDown(fe) if fe.is_primary_hit() => {
                 self.pointer_activating = true;

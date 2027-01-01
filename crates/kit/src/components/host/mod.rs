@@ -633,6 +633,9 @@ pub struct KitHost {
     tip_anim_start: Option<f64>,
     #[rust]
     tip_anim_t: f32,
+    #[cfg(target_arch = "wasm32")]
+    #[rust]
+    shaders_prewarmed: bool,
 }
 
 impl ScriptHook for KitHost {
@@ -659,6 +662,10 @@ impl ScriptHook for KitHost {
         self.base_shortcut_ink = Some(self.draw_shortcut_text.color);
         self.base_section_ink = Some(self.draw_section_text.color);
         self.base_tip_ink = Some(self.draw_tip_text.color);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.shaders_prewarmed = false;
+        }
         let cx = vm.cx_mut();
         let _ = ensure_bus(cx);
         self.redraw_layers(cx);
@@ -3210,6 +3217,42 @@ impl Widget for KitHost {
             Self::begin_layer_list(&mut host_list, cx, pass_size);
             cx.begin_turtle(Walk::fixed(0.0, 0.0), Layout::default());
             cx.end_turtle_with_area(&mut self.area);
+            // Pre-compile WebGL2 overlay shaders (`KHR_parallel_shader_compile`) on startup
+            // and after theme `LiveEdit` so the first popup/tooltip open renders its card
+            // surface, highlight pill, and checkmark immediately on Frame 0 without a
+            // naked-text flash while ANGLE finishes background program linking.
+            #[cfg(target_arch = "wasm32")]
+            if !self.shaders_prewarmed && pass_size.x > 0.0 && pass_size.y > 0.0 {
+                self.shaders_prewarmed = true;
+                let off = Rect {
+                    pos: dvec2(-256.0, -256.0),
+                    size: dvec2(1.0, 1.0),
+                };
+                let saved_surf_t = self.draw_menu_surface.open_t;
+                self.draw_menu_surface.open_t = 0.0;
+                self.draw_menu_surface.draw_abs(cx, off);
+                self.draw_menu_surface.open_t = saved_surf_t;
+
+                let saved_item_t = self.draw_menu_item.open_t;
+                self.draw_menu_item.open_t = 0.0;
+                self.draw_menu_item.draw_abs(cx, off);
+                self.draw_menu_item.open_t = saved_item_t;
+
+                let saved_ctx_t = self.draw_context_item.open_t;
+                self.draw_context_item.open_t = 0.0;
+                self.draw_context_item.draw_abs(cx, off);
+                self.draw_context_item.open_t = saved_ctx_t;
+
+                let saved_tip_t = self.draw_tip_surface.open_t;
+                self.draw_tip_surface.open_t = 0.0;
+                self.draw_tip_surface.draw_abs(cx, off);
+                self.draw_tip_surface.open_t = saved_tip_t;
+
+                let saved_sb_t = self.draw_menu_scrollbar.open_t;
+                self.draw_menu_scrollbar.open_t = 0.0;
+                self.draw_menu_scrollbar.draw_abs(cx, off);
+                self.draw_menu_scrollbar.open_t = saved_sb_t;
+            }
             Self::end_layer_list(&mut host_list, cx);
             self.host_draw_list = Some(host_list);
         }

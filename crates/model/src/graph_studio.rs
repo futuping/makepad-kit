@@ -103,28 +103,28 @@ impl Default for GraphStudioWorkspace {
 impl GraphStudioWorkspace {
     /// Builds the deterministic `C4` Graph Studio workspace containing:
     /// - Binary edges + a 3-target hyperedge (`he-events-fanout`, `0` extra saved business nodes)
-    /// - Duplicate node titles (`"特征归一化 Normalize"` on both `n-norm` and `n-norm-b`)
-    /// - Long CJK + Latin title (`"分布式流式时间窗异常漂移拦截器 · StreamingWindowAnomalyGate"`)
+    /// - Duplicate node titles (`"Feature Normalize"` on both `n-norm` and `n-norm-b`)
+    /// - Long operator title (`"Distributed Streaming Window Drift & Anomaly Gate · StreamingWindowAnomalyGate"`)
     /// - Unconnected valid typed ports (`n-source.metrics` -> `n-norm.in_scale`)
     /// - Cycle rejection candidate (`n-sink.feedback` -> `n-norm.in_rows`)
     pub fn new_c4_seed() -> Self {
         let groups = vec![
             ViewportGroupItem::new(
                 "grp-ingest",
-                "流式接入与配置区 · Ingest & Watermark",
+                "Ingest & Watermark",
                 WorldRect::new(-320.0, -170.0, 224.0, 344.0),
             ),
             ViewportGroupItem::new(
                 "grp-operators",
-                "算子融合与同名分片区 · Operator Shards",
+                "Operator Shards",
                 WorldRect::new(-64.0, -210.0, 246.0, 446.0),
             ),
         ];
 
         let n_source = GraphNodeSpec::new(
             "n-source",
-            "事件源 KafkaSource",
-            "UTF-8 多语种日志分区流",
+            "KafkaSource",
+            "Partitioned UTF-8 event stream",
             -300.0,
             -112.0,
             184.0,
@@ -141,8 +141,8 @@ impl GraphStudioWorkspace {
 
         let n_config = GraphNodeSpec::new(
             "n-config",
-            "阈值参数 Threshold",
-            "十进制定点窗口水位",
+            "Threshold",
+            "Fixed-point window watermark",
             -300.0,
             46.0,
             184.0,
@@ -153,11 +153,11 @@ impl GraphStudioWorkspace {
             vec![GraphPortSpec::output("limit", "limit (f64)", "f64")],
         );
 
-        // Two distinct nodes sharing the exact same initial title `"特征归一化 Normalize"`:
+        // Two distinct nodes sharing the exact same initial title `"Feature Normalize"`:
         let n_norm_a = GraphNodeSpec::new(
             "n-norm",
-            "特征归一化 Normalize",
-            "Shard A · z-score 在线标准化",
+            "Feature Normalize",
+            "Shard A · online z-score scaling",
             -44.0,
             -164.0,
             204.0,
@@ -173,8 +173,8 @@ impl GraphStudioWorkspace {
 
         let n_norm_b = GraphNodeSpec::new(
             "n-norm-b",
-            "特征归一化 Normalize",
-            "Shard B · 同名异键备用分片",
+            "Feature Normalize",
+            "Shard B · duplicate-title replica",
             -44.0,
             -18.0,
             204.0,
@@ -188,11 +188,11 @@ impl GraphStudioWorkspace {
             vec![GraphPortSpec::output("norm_out", "vec (Tensor)", "tensor")],
         );
 
-        // Long CJK + Latin title testing truncation, wrapping, and inspector title handling:
+        // Long operator title testing truncation, wrapping, and inspector title handling:
         let n_audit = GraphNodeSpec::new(
             "n-audit",
-            "分布式流式时间窗异常漂移拦截器 · StreamingWindowAnomalyGate",
-            "超界拦截与漂移审计策略",
+            "Distributed Streaming Window Drift & Anomaly Gate · StreamingWindowAnomalyGate",
+            "Outlier guard & drift audit policy",
             -44.0,
             116.0,
             204.0,
@@ -209,8 +209,8 @@ impl GraphStudioWorkspace {
 
         let n_sink = GraphNodeSpec::new(
             "n-sink",
-            "特征仓 FeatureSink",
-            "Parquet 快照与索引提交",
+            "FeatureSink",
+            "Parquet snapshot & index commit",
             226.0,
             -38.0,
             174.0,
@@ -404,7 +404,7 @@ impl GraphStudioWorkspace {
     pub fn markdown_for_selection(&self) -> String {
         match self.selected_ids.as_slice() {
             [] => format!(
-                "# Graph Studio · 拓扑总览\n\n当前版本 `rev {}`，共 **{}** 个业务节点、**{}** 条连接（含多端超边 `he-events-fanout`，保存时无额外虚拟节点）。\n\n- 在左侧检索框定位同名或长标题算子，支持点击与键盘多选。\n- 拖动端口连线会自动拒绝自环、重复边、类型不匹配与有向环（`CycleDetected`）。\n\n参阅 [图工作区契约](#graph-studio-contract) 。",
+                "# Graph Studio · Topology Overview\n\nActive revision `rev {}` with **{}** operator nodes and **{}** edges (including multi-branch hyperedge `he-events-fanout`, persisted with zero synthetic nodes).\n\n- Filter duplicate-named or long-title operators in the search input and multi-select via click or keyboard.\n- Port connections reject self-loops, duplicates, type mismatches, and directed cycles (`CycleDetected`).\n\nSee [Graph Studio Contract](#graph-studio-contract).",
                 self.doc.revision,
                 self.doc.nodes.len(),
                 self.doc.edges.len()
@@ -420,15 +420,15 @@ impl GraphStudioWorkspace {
                         })
                         .unwrap_or(1);
                     format!(
-                        "# {} (`{}`)\n\n{} · 标签 `{}` · 并行度 **{}**。\n\n```rust\n// Stable host ID `{}` (independent of duplicate display names)\nlet node = workspace.document().node(\"{}\").unwrap();\n```\n\n参阅 [算子端口说明](https://ui.shadcn.com/docs) 。",
+                        "# {} (`{}`)\n\n{} · Badge `{}` · Parallelism **{}**.\n\n```rust\n// Stable host ID `{}` (independent of duplicate display names)\nlet node = workspace.document().node(\"{}\").unwrap();\n```\n\nSee [Operator Port Reference](https://ui.shadcn.com/docs).",
                         n.title, n.id, n.subtitle, n.badge, par, n.id, n.id
                     )
                 } else {
-                    "# 未找到节点".to_owned()
+                    "# Node Not Found".to_owned()
                 }
             }
             many => format!(
-                "# 批量选择 · {} 个算子节点\n\n已选稳定 ID：`{}`。\n\n- 右侧检查器对不同值的属性显示 `Mixed`，不修改时不产生零值覆盖。\n- 提交任一属性修改或拖动所选节点均只写入 **1** 笔历史记录，可逐次无损撤销。",
+                "# Batch Selection · {} Operator Nodes\n\nSelected stable IDs: `{}`.\n\n- The property inspector displays `Mixed` for divergent values without writing zero-value overwrites.\n- Committing a property edit or dragging selected nodes appends strictly **1** undo history entry.",
                 many.len(),
                 many.join("`, `")
             ),
@@ -866,13 +866,13 @@ pub fn generate_benchmark_dag(node_count: usize, edge_count: usize) -> NodeGraph
             _ => ViewportNodeTone::Default,
         };
         let title = if i % 4 == 0 {
-            format!("特征归一化 Normalize #{i}")
+            format!("Feature Normalize #{i}")
         } else if i % 4 == 1 {
-            format!("窗口聚合 WindowAgg #{i}")
+            format!("Window Aggregate #{i}")
         } else if i % 4 == 2 {
-            format!("异常检测 AnomalyGate #{i}")
+            format!("Anomaly Gate #{i}")
         } else {
-            format!("索引写入 ParquetSink #{i}")
+            format!("Parquet Sink #{i}")
         };
         let node = GraphNodeSpec::new(
             format!("bn-{i}"),
@@ -962,7 +962,7 @@ mod tests {
         let initial_node_count = ws.document().nodes.len();
         assert_eq!(initial_node_count, 6);
 
-        // 1. Locate duplicate-named `"特征归一化 Normalize"` nodes via search:
+        // 1. Locate duplicate-named `"Feature Normalize"` nodes via search:
         ws.set_search_query("Normalize");
         let hits = ws.filtered_node_rows();
         assert_eq!(hits.len(), 2);
@@ -1004,15 +1004,15 @@ mod tests {
         assert_eq!(ws.undo_depth(), 2);
 
         // 4. Rename `n-norm` without touching duplicate-named sibling `n-norm-b`:
-        ws.apply_rename("n-norm", "主特征归一化 PrimaryNormalize")
+        ws.apply_rename("n-norm", "Primary Feature Normalize")
             .expect("rename n-norm");
         assert_eq!(
             ws.document().node("n-norm").unwrap().title,
-            "主特征归一化 PrimaryNormalize"
+            "Primary Feature Normalize"
         );
         assert_eq!(
             ws.document().node("n-norm-b").unwrap().title,
-            "特征归一化 Normalize"
+            "Feature Normalize"
         );
         assert_eq!(ws.undo_depth(), 3);
 

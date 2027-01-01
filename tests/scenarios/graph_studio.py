@@ -208,7 +208,7 @@ def run_scale(scale):
             # =========================================================================
             # PASS 1: Mouse + Keyboard Full Workflow & Step-by-Step Undo Proof
             # =========================================================================
-            # 1. Locate duplicate-named `"特征归一化 Normalize"` nodes via `KitSearchInput`:
+            # 1. Locate duplicate-named `"Feature Normalize"` nodes via `KitSearchInput`:
             srch_inp = by_suffix("gs_search.input")
             click_node(srch_inp)
             remote("text", "t=Normalize", "wait=1")
@@ -258,8 +258,8 @@ def run_scale(scale):
             v_ren1 = by_suffix("gs_verify_status")["name"]
             if (
                 "undo=3 " not in v_ren1
-                or "normA=特征归一化 Normalize_P1" not in v_ren1
-                or "normB=特征归一化 Normalize " not in v_ren1
+                or "normA=Feature Normalize_P1" not in v_ren1
+                or "normB=Feature Normalize " not in v_ren1
             ):
                 raise AssertionError(f"Pass 1 inline rename failed: {v_ren1!r}")
 
@@ -378,8 +378,8 @@ def run_scale(scale):
             v_ren2 = by_suffix("gs_verify_status")["name"]
             if (
                 "undo=3 " not in v_ren2
-                or "normA=特征归一化 Normalize_KB" not in v_ren2
-                or "normB=特征归一化 Normalize " not in v_ren2
+                or "normA=Feature Normalize_KB" not in v_ren2
+                or "normB=Feature Normalize " not in v_ren2
             ):
                 raise AssertionError(f"Pass 2 keyboard inline rename failed: {v_ren2!r}")
 

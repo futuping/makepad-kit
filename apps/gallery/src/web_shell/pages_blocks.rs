@@ -163,7 +163,7 @@ script_mod! {
                                 cp_owner := KitComboBox{
                                     width: Fill
                                     a11y_name: "Project owner"
-                                    placeholder: "Search member (Lee u7/u9, 陈默)..."
+                                    placeholder: "Search member (Lee u7/u9, Morgan)..."
                                     async_mode: true
                                 }
                                 cp_owner_err := KitFormErrorLabel{}
@@ -397,7 +397,7 @@ impl CreateProjectBlockState {
     pub fn directory_options(u9_removed: bool, query: &str) -> Vec<SelectOption> {
         let mut all = vec![
             SelectOption::new("u7", "Lee"),
-            SelectOption::new("u12", "陈默 (Chen Mo)"),
+            SelectOption::new("u12", "Morgan Chen"),
             SelectOption::new("u15", "Priya Nair"),
             SelectOption::disabled("u-bot", "Archived Service Bot"),
         ];
@@ -645,7 +645,7 @@ impl CreateProjectBlockState {
             let mut ticket_a = None;
             let mut ticket_b = None;
             let _ = cx.capture_actions(|cx| {
-                ticket_a = owner_cb.query_by_user(cx, "陈");
+                ticket_a = owner_cb.query_by_user(cx, "Morgan");
                 ticket_b = owner_cb.query_by_user(cx, "Lee");
             });
             if let Some(ref tb) = ticket_b {
@@ -653,7 +653,7 @@ impl CreateProjectBlockState {
                 let _ = owner_cb.apply_async_results(cx, tb, opts_b);
             }
             if let Some(ref ta) = ticket_a {
-                let opts_a = Self::directory_options(self.u9_removed.get(), "陈");
+                let opts_a = Self::directory_options(self.u9_removed.get(), "Morgan");
                 if owner_cb.apply_async_results(cx, ta, opts_a).is_err() {
                     self.ignored_stale += 1;
                 }

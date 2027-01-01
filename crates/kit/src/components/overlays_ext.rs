@@ -393,7 +393,7 @@ script_mod! {
         card_handle: "@makepad-kit · Base UI"
         card_bio: "GPU-accelerated Rust + WebGL2 component system aligned with shadcn/ui Base metrics and semantic tokens."
         card_meta: "Joined December 2026 · MIT / Apache-2.0"
-        card_width: 304.0
+        card_width: 320.0
         fg_color: p.foreground
         muted_color: p.muted
         ring_color: p.halo
@@ -1977,18 +1977,29 @@ impl Widget for KitHoverCard {
                 let anchor =
                     resolved_area_rect(cx.cx, self.draw_trigger.area()).unwrap_or(self.anchor_rect);
                 self.anchor_rect = anchor;
-                let cw = self.card_width.max(220.0);
+                let cw = self.card_width.max(240.0);
+                let col_w = (cw - 82.0).max(120.0) as f32;
                 let bio_laid = self.draw_bio_text.layout(
                     cx,
                     0.0,
                     0.0,
-                    Some((cw - 84.0) as f32),
+                    Some(col_w / self.draw_bio_text.font_scale.max(0.0001)),
                     true,
                     Align::default(),
                     &self.card_bio,
                 );
                 let bio_h = (bio_laid.size_in_lpxs.height * self.draw_bio_text.font_scale) as f64;
-                let ch = (74.0 + bio_h).max(108.0);
+                let ml = self.draw_meta_text.layout(
+                    cx,
+                    0.0,
+                    0.0,
+                    Some(col_w / self.draw_meta_text.font_scale.max(0.0001)),
+                    true,
+                    Align::default(),
+                    &self.card_meta,
+                );
+                let meta_h = (ml.size_in_lpxs.height * self.draw_meta_text.font_scale) as f64;
+                let ch = (58.0 + bio_h + meta_h).max(108.0);
                 let placed = place_anchored_overlay(
                     anchor,
                     dvec2(cw, ch),
@@ -2047,7 +2058,7 @@ impl Widget for KitHoverCard {
                     cx,
                     0.0,
                     0.0,
-                    Some((cw - 84.0) as f32),
+                    Some(col_w / self.draw_title_text.font_scale.max(0.0001)),
                     false,
                     Align::default(),
                     &self.card_handle,
@@ -2067,15 +2078,6 @@ impl Widget for KitHoverCard {
                         ..Walk::fit()
                     },
                     &bio_laid,
-                );
-                let ml = self.draw_meta_text.layout(
-                    cx,
-                    0.0,
-                    0.0,
-                    Some((cw - 84.0) as f32),
-                    false,
-                    Align::default(),
-                    &self.card_meta,
                 );
                 self.draw_meta_text.draw_walk_laidout(
                     cx,

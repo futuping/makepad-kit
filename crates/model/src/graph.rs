@@ -937,19 +937,19 @@ pub fn sample_c1_comparison_scene(origin: WorldPoint) -> ViewportScene {
     let groups = vec![
         ViewportGroupItem::new(
             "grp-pipeline",
-            "算子流水线 · Feature Pipeline Cluster",
+            "Feature Pipeline Cluster",
             WorldRect::new(ox - 280.0, oy - 140.0, 616.0, 280.0),
         ),
         ViewportGroupItem::new(
             "grp-nested-join",
-            "嵌套聚合子图 · Cross-Shard Join",
+            "Cross-Shard Join Subgraph",
             WorldRect::new(ox - 58.0, oy - 104.0, 214.0, 224.0),
         ),
     ];
     let n_ingest = ViewportNodeItem::new(
         "n-ingest",
-        "特征摄取 Ingest",
-        "Kafka · 多语种 UTF-8 流分片",
+        "Feature Ingest",
+        "Kafka · Partitioned Event Stream",
         WorldRect::new(ox - 262.0, oy - 86.0, 170.0, 68.0),
     )
     .with_badge("SRC")
@@ -957,31 +957,31 @@ pub fn sample_c1_comparison_scene(origin: WorldPoint) -> ViewportScene {
     .with_selected(true);
     let n_schema = ViewportNodeItem::new(
         "n-schema",
-        "维度校验 Schema",
-        "十进制定点与空值契约检查",
+        "Schema Validator",
+        "Fixed-point & null-contract checks",
         WorldRect::new(ox - 262.0, oy + 24.0, 170.0, 68.0),
     )
     .with_badge("CHK");
     let n_norm = ViewportNodeItem::new(
         "n-norm",
-        "跨区归一化 Normalize",
-        "均值方差对齐 · z-score R42",
+        "Cross-Region Normalize",
+        "Mean/variance alignment · z-score R42",
         WorldRect::new(ox - 42.0, oy - 74.0, 182.0, 68.0),
     )
     .with_badge("OP")
     .with_selected(true);
     let n_join = ViewportNodeItem::new(
         "n-join",
-        "双流关联 WindowJoin",
-        "5m 滑动窗口 · 水位线对齐",
+        "Dual-Stream WindowJoin",
+        "5m sliding window · watermark sync",
         WorldRect::new(ox - 42.0, oy + 32.0, 182.0, 68.0),
     )
     .with_badge("JOIN")
     .with_tone(ViewportNodeTone::Warning);
     let n_sink = ViewportNodeItem::new(
         "n-sink",
-        "实时特征仓 Sink",
-        "Parquet 快照与低延迟索引",
+        "Feature Store Sink",
+        "Parquet snapshots & low-latency index",
         WorldRect::new(ox + 178.0, oy - 22.0, 144.0, 72.0),
     )
     .with_badge("OUT")

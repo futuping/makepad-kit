@@ -72,7 +72,7 @@ script_mod! {
                         width: Fill height: Fit flow: Right align: Align{ y: 0.5 } spacing: 14
                         clip_x: false clip_y: false
                         rename_status := KitLabelCaption{
-                            text: "Rename: name=特征归一化 Normalize editing=false err=none"
+                            text: "Rename: name=Feature Normalize editing=false err=none"
                         }
                         grid_status := KitLabelCaption{
                             text: "Grid: commits=0 par=Mixed"
@@ -102,7 +102,7 @@ script_mod! {
                             rename := KitInlineRename{
                                 width: Fill
                                 target_id: "n-norm"
-                                text: "特征归一化 Normalize"
+                                text: "Feature Normalize"
                                 a11y_name: "Operator inline rename"
                             }
 
@@ -188,7 +188,7 @@ impl App {
         self.ui.kit_inline_rename(cx, ids!(rename)).bind_target(
             cx,
             "n-norm",
-            "特征归一化 Normalize",
+            "Feature Normalize",
             1,
         );
 

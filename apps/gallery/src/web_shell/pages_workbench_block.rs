@@ -473,8 +473,9 @@ impl DataWorkbenchBlockState {
                 )
                 .with_badge(if i % 2 == 0 { "OK" } else { "SYNC" });
                 if i % 4 == 0 {
-                    row =
-                        row.with_subtitle(format!("Checkpoint #{i} — 万行变高日志虚拟化池化复用"));
+                    row = row.with_subtitle(format!(
+                        "Checkpoint #{i} — Variable-height log row with pooled virtual recycling"
+                    ));
                 }
                 row
             })

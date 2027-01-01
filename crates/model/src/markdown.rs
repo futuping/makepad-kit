@@ -461,12 +461,12 @@ fn try_split_markdown_link(after_open_bracket: &str) -> Option<(&str, &str, &str
 }
 
 pub fn sample_c3_markdown_primary() -> &'static str {
-    r#"# 算子规范 · Operator Specification
+    r#"# Operator Specification
 
-本节描述 **流式特征归一化**（`NormalizeOp`）在 *双端同源* 环境下的契约。所有外部跳转与资源加载均只产生意图，由宿主决定是否打开。
+This document defines the **Streaming Feature Normalization** (`NormalizeOp`) contract across *desktop & WebGL2* runtimes. All external navigation and resource loads emit host-owned intents rather than executing directly.
 
-- 输入端口：`rows (Row)` 与 `scale (f64)`，支持 UTF-8 多语种字段与长标识符回绕换行。
-- 安全边界：默认拦截 `javascript:`、内嵌 `<script>` 及任意本地路径请求，异常链接局部降级而不阻塞正文。
+- Input ports: `rows (Row)` and `scale (f64)`, with full UTF-8 identifier wrapping and column clipping.
+- Security boundary: blocks `javascript:`, embedded `<script>`, and arbitrary local filesystem paths by default, degrading unsafe links locally without blocking sibling prose.
 
 <script>window.__never_executed = true;</script>
 
@@ -477,21 +477,21 @@ pub fn normalize_zscore(x: f64, mean: f64, std_dev: f64) -> f64 {
 }
 ```
 
-参阅 [架构文档 Architecture](https://ui.shadcn.com/docs) 、页内锚点 [跳至限制说明](#platform-limits) 以及被安全降级的坏链接 [危险脚本链接](javascript:alert(1)) 。
+See [Architecture Docs](https://ui.shadcn.com/docs), in-page anchor [Platform Limits](#platform-limits), and the safely degraded unsafe link [Dangerous Script Link](javascript:alert(1)).
 
-![拓扑示意图 Diagram](assets/operator-dag.svg)
+![Operator Topology Diagram](assets/operator-dag.svg)
 
-![本地越界资源 Blocked](file:///etc/passwd)
+![Local Resource Blocked](file:///etc/passwd)
 "#
 }
 
 pub fn sample_c3_markdown_secondary() -> &'static str {
-    r#"# 变更记录 · Release Notes v0.4
+    r#"# Release Notes v0.4
 
-切换文档后立即递增 `doc_epoch` 并清空上一篇文档的链接与代码块缓存，绝不闪回旧内容。
+Switching documents increments `doc_epoch` immediately and clears cached link and code-block state from the previous document without stale flashes.
 
-1. 原子移动与连线撤销栈往返一致性校验通过。
-2. 属性检查器支持多选 `Mixed` 显示与单笔批量写回。
+1. Atomic multi-node move and connection undo roundtrip parity verified.
+2. Property inspector supports multi-target `Mixed` display and single-commit batch writes.
 
 ```toml
 [dependencies]

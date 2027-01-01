@@ -3578,14 +3578,14 @@ impl KitQuestionnaire {
                         btn.set_visible(cx, true);
                         let mark = if ans.selected.contains(&slot) {
                             if multi {
-                                "[✓] "
+                                "[ ✓ ]  "
                             } else {
-                                "(•) "
+                                "( • )  "
                             }
                         } else if multi {
-                            "[ ] "
+                            "[   ]  "
                         } else {
-                            "( ) "
+                            "(   )  "
                         };
                         btn.set_text(cx, &format!("{mark}{label}"));
                     } else {

@@ -318,7 +318,7 @@ script_mod! {
                         height: 176.0
                         KitLabel{ text: "Release Tags" }
                         KitDivider{}
-                        KitLabelMuted{ text: "v0.6.0-shadcn.66 · Full 66/66 Base parity" }
+                        KitLabelMuted{ text: "v0.6.0-shadcn · Full 90-component Base parity" }
                         KitDivider{}
                         KitLabelMuted{ text: "v0.5.2-hig · 120fps Apple HIG scroll & Vimium C" }
                         KitDivider{}

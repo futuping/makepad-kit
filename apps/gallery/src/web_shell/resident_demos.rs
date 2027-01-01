@@ -15,7 +15,7 @@ impl PortalState {
                 SelectOption::new("u7", "Lee"),
                 SelectOption::new("u9", "Lee"),
                 SelectOption::disabled("u-legacy", "Legacy Owner (Disabled)"),
-                SelectOption::new("u12", "陈默 (Chen Mo)"),
+                SelectOption::new("u12", "Morgan Chen"),
                 SelectOption::new("u15", "Priya Nair"),
             ],
         );
@@ -881,7 +881,7 @@ impl PortalState {
             return true;
         }
         if ui.button(cx, ids!(pw_reset_btn)).clicked(actions) {
-            pw_sel.set_text_reset(cx, "示例 口令👩‍💻01");
+            pw_sel.set_text_reset(cx, "Demo 👩‍💻01");
             self.update_pw_sel_status(cx, ui);
             self.record_event(cx, ui, "Reset PasswordInput specimen (Masked)");
             return true;
@@ -1436,7 +1436,7 @@ impl PortalState {
         const MEMBERS: &[&str] = &[
             "Lee (u7 · Core)",
             "Lee (u9 · Security)",
-            "陈默 (u12 · Infra)",
+            "Morgan Chen (u12 · Infra)",
             "Priya Nair (u15 · Design)",
         ];
         let q = query.trim().to_lowercase();
@@ -1466,7 +1466,7 @@ impl PortalState {
         let all = [
             SelectOption::new("dir-u7", "Lee (Core Platform)"),
             SelectOption::new("dir-u9", "Lee (Security Ops)"),
-            SelectOption::new("dir-u12", "陈默 · Chen Mo"),
+            SelectOption::new("dir-u12", "Morgan Chen (Infra)"),
             SelectOption::new("dir-u15", "Priya Nair"),
             SelectOption::disabled("dir-archived", "Archived Bot (Disabled)"),
         ];

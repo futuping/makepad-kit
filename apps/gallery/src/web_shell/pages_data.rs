@@ -325,7 +325,7 @@ impl DataPagesState {
                 .with_badge(format!("P{}", i % 4));
                 if i % 3 == 0 {
                     r = r.with_subtitle(format!(
-                        "Variable-height payload #{i} — 变高多行日志与滚动锚点校准"
+                        "Variable-height payload #{i} — Multi-line diagnostic trace and scroll-anchor calibration"
                     ));
                 }
                 if i == 4200 {
@@ -439,7 +439,7 @@ impl DataPagesState {
                 "sh-us-01",
                 vec![
                     "us-east-01".to_owned(),
-                    "Primary OLTP ledger — 超长多语言描述严格隔离在列宽内绝不覆盖右侧操作按钮"
+                    "Primary OLTP ledger — Long description text strictly isolated within column bounds without overlapping row actions"
                         .to_owned(),
                     "14,820".to_owned(),
                 ],

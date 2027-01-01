@@ -1681,6 +1681,21 @@ impl PortalState {
             || (scroll_area.is_valid(cx) && scroll_area.clipped_rect(cx).contains(abs))
     }
 
+    fn same_sweep_owner(a: Area, b: Area) -> bool {
+        match (a, b) {
+            (Area::Instance(x), Area::Instance(y)) => {
+                x.draw_list_id == y.draw_list_id
+                    && x.draw_item_id == y.draw_item_id
+                    && x.instance_offset == y.instance_offset
+            }
+            (Area::Rect(x), Area::Rect(y)) => {
+                x.draw_list_id == y.draw_list_id && x.rect_id == y.rect_id
+            }
+            (Area::Empty, Area::Empty) => true,
+            _ => false,
+        }
+    }
+
     fn release_scroll_latch_axis(
         cx: &mut Cx,
         ui: &WidgetRef,
@@ -1696,7 +1711,7 @@ impl PortalState {
         let center_area = ui.view(cx, ids!(center_scroll)).area();
         let guard = [header_area, left_area, center_area]
             .into_iter()
-            .find(|g| g.is_valid(cx) && g.draw_list_id() != owner.draw_list_id());
+            .find(|g| g.is_valid(cx) && !Self::same_sweep_owner(*g, owner));
         if let Some(g) = guard {
             cx.sweep_lock(g);
             let _ = cx.is_scroll_owner(se, owner, axis, false);
@@ -1769,27 +1784,42 @@ impl PortalState {
             .is_none_or(|prev| se.time < prev || (se.time - prev) > 0.16);
         self.last_scroll_event_time = Some(se.time);
         let dirty = std::mem::take(&mut self.scroll_latch_dirty);
+        let root_dl = ui.view(cx, ids!(top_header)).area().draw_list_id();
+        let left_dl = ui
+            .view(cx, ids!(left_sidebar_scroll))
+            .borrow()
+            .and_then(|v| v.draw_list_id());
+        let center_dl = ui
+            .view(cx, ids!(center_scroll))
+            .borrow()
+            .and_then(|v| v.draw_list_id());
         let owner_x = cx.scroll_owner(Vec2Index::X);
-        if !owner_x.is_empty()
-            && (dirty
+        if !owner_x.is_empty() {
+            let ox_dl = owner_x.draw_list_id();
+            let ox_desynced = (root_dl.is_some() && ox_dl == root_dl)
+                || (left_dl.is_some() && ox_dl == left_dl)
+                || (center_dl.is_some() && ox_dl == center_dl);
+            if dirty
                 || rested
+                || ox_desynced
                 || !owner_x.is_valid(cx)
-                || !owner_x.clipped_rect(cx).contains(se.abs))
-        {
-            Self::release_scroll_latch_axis(cx, ui, se, owner_x, Vec2Index::X);
+                || !owner_x.clipped_rect(cx).contains(se.abs)
+            {
+                Self::release_scroll_latch_axis(cx, ui, se, owner_x, Vec2Index::X);
+            }
         }
         let owner_y = cx.scroll_owner(Vec2Index::Y);
         if !owner_y.is_empty() {
-            let left_area = ui.view(cx, ids!(left_sidebar_scroll)).area();
-            let center_area = ui.view(cx, ids!(center_scroll)).area();
-            let crossed_column = (owner_y == left_area) != over_left;
-            let is_inner_scroller = owner_y != center_area && owner_y != left_area;
-            let center_rested =
-                !self.stationary_center_scroll_lock && owner_y == center_area && rested;
+            let owner_dl = owner_y.draw_list_id();
+            let owner_is_left = left_dl.is_some() && owner_dl == left_dl;
+            let owner_is_center = center_dl.is_some() && owner_dl == center_dl;
+            let crossed_column = owner_is_left != over_left;
+            let is_inner_or_desynced = !owner_is_left && !owner_is_center;
+            let center_rested = !self.stationary_center_scroll_lock && owner_is_center && rested;
             if dirty
                 || !owner_y.is_valid(cx)
                 || crossed_column
-                || is_inner_scroller
+                || is_inner_or_desynced
                 || center_rested
             {
                 Self::release_scroll_latch_axis(cx, ui, se, owner_y, Vec2Index::Y);
@@ -2026,9 +2056,9 @@ impl PortalState {
                 self.pending_srch_ime_sim = None;
                 let ev = Event::TextInput(TextInputEvent {
                     input: if is_preedit {
-                        "项目".to_owned()
+                        "project".to_owned()
                     } else {
-                        "项目组".to_owned()
+                        "project-team".to_owned()
                     },
                     replace_last: is_preedit,
                     was_paste: false,

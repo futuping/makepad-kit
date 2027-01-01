@@ -85,7 +85,7 @@ script_mod! {
         flow: Down
         spacing: 6.0
         is_user: false
-        text: "All 66 shadcn/ui Base components render directly through Makepad shaders with sub-3ms pointer selection latency."
+        text: "All 90 Makepad Kit components render directly through GPU shaders with sub-3ms pointer selection latency."
         reactions_enabled: true
         bg_assistant: p.secondary
         bg_user: p.primary
@@ -160,15 +160,23 @@ script_mod! {
         timestamp: "03:24 AM"
         text: "Verified Euclidean 18px corners, 1-click code copy, and pixel-aligned Find-in-Page spans."
 
-        avatar_box := View{
+        avatar_box := RoundedView{
             width: 32.0
             height: 32.0
             clip_x: false
             clip_y: false
             align: Align{ x: 0.5, y: 0.5 }
+            draw_bg +: {
+                color_dither: 0.0
+                color: p.secondary
+                border_color: p.outline_stroke
+                border_size: 1.0
+                border_radius: 16.0
+            }
             avatar_lbl := Label{
                 width: Fit
                 padding: 0
+                ink_centered: true
                 text: "MA"
                 draw_text +: {
                     color: p.foreground
@@ -266,7 +274,7 @@ script_mod! {
 
     mod.kit.KitMessageUser = mod.kit.KitMessage{
         is_user: true
-        author: "Noon"
+        author: "Developer"
     }
 
     // ---- 3. KitMessageScroller ----
@@ -584,32 +592,43 @@ impl Widget for KitBubble {
         } else {
             self.bg_assistant
         };
+        self.draw_bubble.border_color = self.stroke_assistant;
         self.draw_bubble.border_size = if self.is_user { 0.0 } else { 1.0 };
         let ink = if self.is_user {
             self.fg_user
         } else {
             self.fg_assistant
         };
-        let mut lbl = self.view.widget(cx.cx, ids!(bubble_card.bubble_lbl));
-        cx.cx.with_vm(|vm| {
-            script_apply_eval!(vm, lbl, {
-                draw_text +: { color: #(ink) }
-            });
-        });
+        let lbl = self.view.widget(cx.cx, ids!(bubble_card.bubble_lbl));
 
         cx.begin_turtle(walk, self.view.layout);
         let max_w = (cx.turtle().inner_width() * 0.86).max(200.0);
+        let max_lbl_w = (max_w - 28.0).max(80.0);
+        let mut target_lbl_w = max_lbl_w;
         if let Some(mut lv) = lbl.borrow_mut::<Label>() {
-            lv.walk.width = Size::Fit {
-                min: None,
-                max: Some(FitBound::Abs(max_w - 28.0)),
-            };
+            lv.draw_text.color = ink;
+            let font_scale = lv.draw_text.font_scale.max(0.0001);
+            let laid = lv.draw_text.layout(
+                cx,
+                0.0,
+                0.0,
+                Some((max_lbl_w as f32) / font_scale),
+                true,
+                Align::default(),
+                &self.text,
+            );
+            target_lbl_w = ((laid.size_in_lpxs.width * font_scale) as f64 + 0.5)
+                .ceil()
+                .clamp(12.0, max_lbl_w);
+            lv.walk.width = Size::Fixed(target_lbl_w);
         }
         let card = self.view.view(cx.cx, ids!(bubble_card));
         self.draw_bubble.begin(
             cx,
             Walk::fit(),
             Layout {
+                clip_x: false,
+                clip_y: false,
                 padding: Inset {
                     left: 14.0,
                     right: 14.0,
@@ -619,9 +638,18 @@ impl Widget for KitBubble {
                 ..Layout::default()
             },
         );
-        let _ = card
-            .label(cx.cx, ids!(bubble_lbl))
-            .draw_walk(cx, scope, Walk::fit());
+        let _ = card.label(cx.cx, ids!(bubble_lbl)).draw_walk(
+            cx,
+            scope,
+            Walk {
+                width: Size::Fixed(target_lbl_w),
+                height: Size::Fit {
+                    min: None,
+                    max: None,
+                },
+                ..Walk::default()
+            },
+        );
         self.draw_bubble.end(cx);
 
         if self.reactions_enabled {
@@ -631,7 +659,7 @@ impl Widget for KitBubble {
                 .draw_walk(cx, scope, Walk::fit());
         }
         cx.end_turtle();
-        let _ = (self.stroke_assistant, self.pill_bg, self.pill_on);
+        let _ = (self.pill_bg, self.pill_on);
         DrawStep::done()
     }
 }
@@ -750,23 +778,8 @@ impl Widget for KitMessage {
         if !self.view.visible {
             return DrawStep::done();
         }
-        let res = self.view.draw_walk(cx, scope, walk);
-        let av = self.view.view(cx.cx, ids!(avatar_box)).area().rect(cx);
-        if av.size.x > 1.0 {
-            self.draw_avatar.draw_abs(cx, av);
-            let _ = self
-                .view
-                .label(cx.cx, ids!(avatar_box.avatar_lbl))
-                .draw_walk(
-                    cx,
-                    scope,
-                    Walk {
-                        abs_pos: Some(dvec2(av.pos.x + 8.0, av.pos.y + 9.0)),
-                        ..Walk::fit()
-                    },
-                );
-        }
-        res
+        let _ = &self.draw_avatar;
+        self.view.draw_walk(cx, scope, walk)
     }
 }
 
@@ -822,7 +835,7 @@ impl ScriptHook for KitMessageScroller {
                 ChatTurnSpec {
                     author: "Agent".into(),
                     time: "03:21".into(),
-                    text: "Extracted all 66 official Base components; implementing the 34 missing controls.".into(),
+                    text: "Verified all 90 Makepad Kit components and 5 interactive application blocks.".into(),
                     is_user: false,
                 },
                 ChatTurnSpec {
@@ -1258,7 +1271,7 @@ impl ScriptHook for KitTrace {
                     kind_badge: "THINK".into(),
                     title: "Compare makepad-kit catalog against ui.shadcn.com Base".into(),
                     detail:
-                        "Enumerated 66 official Base components; mapped 32 existing & 34 additions."
+                        "Verified all 90 components and 5 interactive blocks against shadcn/ui Base tokens."
                             .into(),
                     duration_ms: 42,
                     status: TraceStatus::Completed,
@@ -1358,11 +1371,33 @@ impl Widget for KitTrace {
         }
         self.row_rects.clear();
         let steps = self.state.steps().to_vec();
+        let est_w = match walk.width {
+            Size::Fixed(px) => px,
+            _ => cx.turtle().inner_width(),
+        }
+        .max(260.0);
+        let detail_max_w =
+            ((est_w - 68.0).max(60.0) as f32) / self.draw_mono.font_scale.max(0.0001);
+        let mut detail_layouts = Vec::with_capacity(steps.len());
         let mut total_h = 48.0;
         for s in &steps {
             total_h += 34.0;
             if self.state.is_expanded(&s.id) {
-                total_h += 28.0;
+                let dtl = self.draw_mono.layout(
+                    cx,
+                    0.0,
+                    0.0,
+                    Some(detail_max_w),
+                    true,
+                    Align::default(),
+                    &s.detail,
+                );
+                let dh =
+                    ((dtl.size_in_lpxs.height * self.draw_mono.font_scale) as f64 + 12.0).max(26.0);
+                total_h += dh;
+                detail_layouts.push(Some((dtl, dh)));
+            } else {
+                detail_layouts.push(None);
             }
         }
         walk.height = Size::Fixed(total_h);
@@ -1413,7 +1448,7 @@ impl Widget for KitTrace {
             );
         }
 
-        for s in &steps {
+        for (step_idx, s) in steps.iter().enumerate() {
             let exp = self.state.is_expanded(&s.id);
             let rr = Rect {
                 pos: dvec2(o.x + 10.0, y),
@@ -1504,25 +1539,16 @@ impl Widget for KitTrace {
             self.row_rects.push((rr, s.id.clone()));
             y += 34.0;
 
-            if exp {
-                let dtl = self.draw_mono.layout(
-                    cx,
-                    0.0,
-                    0.0,
-                    Some((w - 72.0).max(60.0) as f32),
-                    false,
-                    Align::default(),
-                    &s.detail,
-                );
+            if let Some((dtl, dh)) = &detail_layouts[step_idx] {
                 self.draw_mono.draw_walk_laidout(
                     cx,
                     Walk {
                         abs_pos: Some(dvec2(o.x + 51.0, y + 2.0)),
                         ..Walk::fit()
                     },
-                    &dtl,
+                    dtl,
                 );
-                y += 28.0;
+                y += *dh;
             }
         }
 

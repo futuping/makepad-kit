@@ -90,11 +90,11 @@ impl AdaptiveRecordDraft {
         Self {
             entity_id: entity_id.to_owned(),
             title: if entity_id == "R812" {
-                "R812 · 亚太结算流 AP-Settlement".to_owned()
+                "R812 · APAC Settlement Stream".to_owned()
             } else {
                 format!("{entity_id} · Regional Pipeline #{num}")
             },
-            note: format!("分片草稿 {entity_id} · Bidirectional Draft"),
+            note: format!("Shard Draft {entity_id} · Bidirectional Draft"),
             note_selection: (0, 12),
             release_date: CalendarDate::try_new(2024, 2, 29).unwrap(),
             cutoff_time: LocalTime::END_OF_DAY,
@@ -490,7 +490,7 @@ mod tests {
         ws.edit_note("", (0, 0));
         assert!(ws.commit_draft().is_err());
         assert!(ws.is_first_error_visible());
-        ws.edit_note("分片草稿 R812 · Updated Mobile+KB", (4, 15));
+        ws.edit_note("Shard Draft R812 · Updated Mobile+KB", (4, 15));
         assert!(ws.active_draft().validation_error.is_none());
 
         // 3. Edit Date, Time, Tag, and preview + cancel Color on narrow screen:

@@ -494,13 +494,13 @@ script_mod! {
                 View{
                     width: 380 height: Fit flow: Down spacing: 14
                     KitDivider{ text: "OR CONTINUE WITH" }
-                    KitDivider{ text: "OR · 或" }
+                    KitDivider{ text: "OR" }
                 }
             }
             CodeTray{
                 CodeNums{ text: " 1\n 2" }
                 CodeBody{
-                    text: "KitDivider{ text: \"OR CONTINUE WITH\" }\nKitDivider{ text: \"OR · 或\" }"
+                    text: "KitDivider{ text: \"OR CONTINUE WITH\" }\nKitDivider{ text: \"OR\" }"
                 }
             }
         }

@@ -1953,20 +1953,20 @@ pub fn sample_c2_node_graph_document(origin: WorldPoint) -> NodeGraphDocument {
     let groups = vec![
         ViewportGroupItem::new(
             "grp-stream",
-            "实时图计算拓扑 · Streaming Feature DAG",
+            "Streaming Feature DAG",
             WorldRect::new(ox - 300.0, oy - 160.0, 660.0, 336.0),
         ),
         ViewportGroupItem::new(
             "grp-transform",
-            "算子融合区 · Operator Stage",
+            "Operator Fusion Stage",
             WorldRect::new(ox - 54.0, oy - 126.0, 220.0, 280.0),
         ),
     ];
 
     let n1 = GraphNodeSpec::new(
         "n-source",
-        "事件源 KafkaSource",
-        "多语种日志 UTF-8 分区流",
+        "KafkaSource",
+        "Partitioned UTF-8 event stream",
         ox - 280.0,
         oy - 96.0,
         178.0,
@@ -1983,8 +1983,8 @@ pub fn sample_c2_node_graph_document(origin: WorldPoint) -> NodeGraphDocument {
 
     let n2 = GraphNodeSpec::new(
         "n-config",
-        "阈值参数 Threshold",
-        "十进制定点窗口水位",
+        "Threshold Config",
+        "Fixed-point window watermark",
         ox - 280.0,
         oy + 42.0,
         178.0,
@@ -1997,8 +1997,8 @@ pub fn sample_c2_node_graph_document(origin: WorldPoint) -> NodeGraphDocument {
 
     let n3 = GraphNodeSpec::new(
         "n-norm",
-        "特征归一化 Normalize",
-        "z-score 在线标准化",
+        "Feature Normalize",
+        "Online z-score standardization",
         ox - 36.0,
         oy - 102.0,
         184.0,
@@ -2014,8 +2014,8 @@ pub fn sample_c2_node_graph_document(origin: WorldPoint) -> NodeGraphDocument {
 
     let n4 = GraphNodeSpec::new(
         "n-audit",
-        "异常检测 AnomalyGate",
-        "超界拦截与漂移告警",
+        "AnomalyGate",
+        "Outlier guard & drift alerts",
         ox - 36.0,
         oy + 38.0,
         184.0,
@@ -2032,8 +2032,8 @@ pub fn sample_c2_node_graph_document(origin: WorldPoint) -> NodeGraphDocument {
 
     let n5 = GraphNodeSpec::new(
         "n-sink",
-        "特征仓 FeatureSink",
-        "Parquet 快照与索引写入",
+        "FeatureSink",
+        "Parquet snapshot & index writer",
         ox + 194.0,
         oy - 32.0,
         152.0,
